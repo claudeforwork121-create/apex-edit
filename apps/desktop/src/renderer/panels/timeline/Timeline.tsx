@@ -4,7 +4,7 @@ import type { Track, Flicks, Sequence, Clip } from "@apex/contract";
 import { FLICKS_PER_SECOND, secondsToFlicks, flicksToSeconds, snapToFrame, frameDuration } from "@apex/contract";
 import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
-import { run, seekTo, addAssetToTimeline } from "../../commands";
+import { run, seekTo, addAssetToTimeline, importPaths } from "../../commands";
 import { Icon } from "../../ui/icons";
 import { showContextMenu, useElementSize } from "../../ui/common";
 import { shortcutFor } from "../../shortcuts";
@@ -365,7 +365,6 @@ export function Timeline() {
     }
     const paths = [...e.dataTransfer.files].map((f) => window.apex.pathForFile(f)).filter(Boolean);
     if (paths.length) {
-      const { importPaths } = await import("../../commands");
       await importPaths(paths, { trackIndex: row?.index ?? 0, kind: row?.kind ?? "video", t });
     }
   };

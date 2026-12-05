@@ -36,11 +36,13 @@ const bridge: ApexBridge = {
   getRecentProjects: () => ipcRenderer.invoke("apex:recent-get"),
   addRecentProject: (p, name) => ipcRenderer.invoke("apex:recent-add", p, name),
   getAutosaveDir: () => ipcRenderer.invoke("apex:autosave-dir"),
+  getDefaultExportDir: () => ipcRenderer.invoke("apex:videos-dir"),
   getSetting: (key, fallback) => ipcRenderer.invoke("apex:setting-get", key, fallback),
   setSetting: (key, value) => ipcRenderer.invoke("apex:setting-set", key, value),
   setTitle: (t) => ipcRenderer.send("apex:set-title", t),
   setDocumentEdited: (e) => ipcRenderer.send("apex:set-edited", e),
   onCloseRequest: (cb) => { closeHandler = cb; },
+  askSaveChanges: (name) => ipcRenderer.invoke("apex:ask-save", name),
   onMenuCommand: (cb) => {
     const h = (_e: Electron.IpcRendererEvent, cmd: string) => cb(cmd);
     ipcRenderer.on("apex:menu", h);

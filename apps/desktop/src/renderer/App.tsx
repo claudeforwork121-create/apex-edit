@@ -1,0 +1,169 @@
+import { useEffect, useState } from "react";
+import type { JobStatus } from "@apex/contract";
+import { useEditor, activeSequence } from "./state/store";
+import { engine } from "./engine";
+import { run, autosave, saveProjectCmd, openProjectPath } from "./commands";
+import { installShortcuts } from "./shortcuts";
+import { Split, ContextMenuHost, Toasts } from "./ui/common";
+import { Icon } from "./ui/icons";
+import { MediaBin } from "./panels/MediaBin";
+import { Monitor } from "./panels/Monitor";
+import { Inspector } from "./panels/inspector/Inspector";
+import { Timeline } from "./panels/timeline/Timeline";
+import { AudioMeters } from "./panels/AudioMeters";
+import { Scopes } from "./panels/Scopes";
+import { SceneEditor } from "./panels/scene/SceneEditor";
+import { Dialogs } from "./panels/Dialogs";
+import { Welcome } from "./panels/Welcome";
+
+function TopBar() {
+  const workspace = useEditor((s) => s.workspace);
+  const name = useEditor((s) => s.project.name);
+  const dirty = useEditor((s) => s.dirty);
+  const canUndo = useEditor((s) => s.past.length > 0);
+  const canRedo = useEditor((s) => s.future.length > 0);
+  const undoLabel = useEditor((s) => s.past[s.past.length - 1]?.label);
+  const redoLabel = useEditor((s) => s.future[0]?.label);
+  return (
+    <div className="topbar">
+      <div className="brand"><span className="brand-mark" /> Apex Edit</div>
+      <div className="ws-tabs" role="tablist">
+        <button className={`ws-tab ${workspace === "edit" ? "active" : ""}`} onClick={() => run("view.edit")} title="Ctrl+1">Edit</button>
+        <button className={`ws-tab ${workspace === "color" ? "active" : ""}`} onClick={() => run("view.color")} title="Ctrl+2">Color</button>
+        <button className={`ws-tab ${workspace === "scene" ? "active" : ""}`} onClick={() => run("view.scene")} title="Ctrl+3">3D</button>
+      </div>
+      <span className="spacer" />
+      <span className="project-name">{name}{dirty && <span className="dirty" title="Unsaved changes">●</span>}</span>
+      <span className="spacer" />
+      <button className="icon-btn" disabled={!canUndo} title={undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : "Undo"} onClick={() => run("edit.undo")}><Icon name="undo" /></button>
+      <button className="icon-btn" disabled={!canRedo} title={redoLabel ? `Redo ${redoLabel} (Ctrl+Shift+Z)` : "Redo"} onClick={() => run("edit.redo")}><Icon name="redo" /></button>
+      <button className="icon-btn" title="Keyboard shortcuts" onClick={() => run("edit.shortcuts")}><Icon name="settings" /></button>
+      <button className="btn primary" onClick={() => run("file.export")}><Icon name="export" /> Export</button>
+    </div>
+  );
+}
+
+function StatusBar() {
+  const playing = useEditor((s) => s.playing);
+  const sel = useEditor((s) => s.selectedClips.length);
+  const seq = useEditor(activeSequence);
+  const path = useEditor((s) => s.projectPath);
+  const [jobs, setJobs] = useState<Map<string, JobStatus>>(new Map());
+  const [gpu, setGpu] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => { try { const c = engine.getCapabilities(); setGpu(`${c.gpuName} · ${c.renderBackend.toUpperCase()}`); } catch { /* engine not ready */ } }, 1500);
+    const off = engine.on("job", (j) => setJobs((m) => {
+      const n = new Map(m);
+      if (j.state === "done" || j.state === "cancelled") n.delete(j.id); else n.set(j.id, j);
+      if (j.state === "failed") useEditor.getState().toast("error", `${j.label} failed`, j.error);
+      return n;
+    }));
+    return () => { clearTimeout(t); off(); };
+  }, []);
+  const running = [...jobs.values()].filter((j) => j.state === "running" || j.state === "queued");
+  return (
+    <div className="statusbar">
+      <span className={playing ? "ok" : ""}>{playing ? "● Playing" : "Ready"}</span>
+      <span>{seq.settings.width}×{seq.settings.height} @ {(seq.settings.fps.num / seq.settings.fps.den).toFixed(2).replace(/\.00$/, "")} fps</span>
+      {sel > 0 && <span>{sel} clip{sel > 1 ? "s" : ""} selected</span>}
+      {running.length > 0 && <span className="warn">{running[0]!.label} {Math.round(running[0]!.progress * 100)}%{running.length > 1 ? ` (+${running.length - 1} more)` : ""}</span>}
+      <span className="spacer" />
+      <span title={path ?? ""}>{path ? path.split(/[\\/]/).pop() : "Not saved yet"}</span>
+      <span>{gpu}</span>
+    </div>
+  );
+}
+
+function EditLayout({ left }: { left: "media" | "scopes" }) {
+  return (
+    <Split dir="col" initial={330} min={160} persistKey="tl-height" second>
+      <Split dir="row" initial={310} min={200} persistKey="left-panel">
+        {left === "media" ? <MediaBin /> : <Scopes />}
+        <Split dir="row" initial={330} min={240} persistKey="inspector" second>
+          <Monitor />
+          <Inspector />
+        </Split>
+      </Split>
+      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+        <Timeline />
+        <AudioMeters />
+      </div>
+    </Split>
+  );
+}
+
+export function App() {
+  const workspace = useEditor((s) => s.workspace);
+  const [welcome, setWelcome] = useState(true);
+  const dirty = useEditor((s) => s.dirty);
+  const name = useEditor((s) => s.project.name);
+
+  // Global wiring: shortcuts, native menu, file-open, close guard.
+  useEffect(() => installShortcuts(), []);
+  useEffect(() => window.apex.onMenuCommand((cmd) => run(cmd)), []);
+  useEffect(() => window.apex.onOpenFile((p) => { setWelcome(false); void openProjectPath(p); }), []);
+  useEffect(() => {
+    window.apex.onCloseRequest(async () => {
+      const st = useEditor.getState();
+      if (!st.dirty) return true;
+      const choice = await window.apex.askSaveChanges(st.project.name);
+      if (choice === "save") return saveProjectCmd(false);
+      return choice === "discard";
+    });
+  }, []);
+  useEffect(() => {
+    window.apex.setTitle(`${dirty ? "● " : ""}${name} — Apex Edit`);
+    window.apex.setDocumentEdited(dirty);
+  }, [dirty, name]);
+
+  // Autosave
+  useEffect(() => {
+    let id = 0;
+    const arm = () => {
+      clearInterval(id);
+      const min = Number(localStorage.getItem("autosaveMinutes") ?? "2");
+      if (min > 0) id = window.setInterval(() => void autosave(), min * 60_000);
+    };
+    arm();
+    window.addEventListener("apex:prefs-changed", arm);
+    return () => { clearInterval(id); window.removeEventListener("apex:prefs-changed", arm); };
+  }, []);
+
+  // Unhandled errors become toasts instead of silent failures.
+  useEffect(() => {
+    const onErr = (e: ErrorEvent) => useEditor.getState().toast("error", "Unexpected error", String(e.message));
+    const onRej = (e: PromiseRejectionEvent) => useEditor.getState().toast("error", "Unexpected error", String((e.reason as Error)?.message ?? e.reason));
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
+    return () => { window.removeEventListener("error", onErr); window.removeEventListener("unhandledrejection", onRej); };
+  }, []);
+
+  // Stop playback when leaving the timeline workspaces.
+  useEffect(() => { if (workspace === "scene" && engine.getState() === "playing") engine.pause(); }, [workspace]);
+
+  return (
+    <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+      <TopBar />
+      <div className="workspace">
+        {/* The edit layout stays mounted (hidden) so the program monitor and engine keep their canvas. */}
+        <div style={{ display: workspace === "scene" ? "none" : "flex", flex: 1, minHeight: 0 }}>
+          <EditLayout left={workspace === "color" ? "scopes" : "media"} />
+        </div>
+        {workspace === "scene" && (
+          <Split dir="row" initial={330} min={240} persistKey="scene-inspector" second>
+            <Split dir="row" initial={260} min={180} persistKey="scene-media">
+              <MediaBin />
+              <SceneEditor />
+            </Split>
+            <Inspector />
+          </Split>
+        )}
+      </div>
+      <StatusBar />
+      <Dialogs />
+      <ContextMenuHost />
+      <Toasts />
+      {welcome && <Welcome onClose={() => setWelcome(false)} />}
+    </div>
+  );
+}

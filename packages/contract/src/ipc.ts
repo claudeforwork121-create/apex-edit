@@ -34,6 +34,8 @@ export interface ApexBridge {
   getRecentProjects(): Promise<{ path: string; name: string; openedAt: string }[]>;
   addRecentProject(path: string, name: string): Promise<void>;
   getAutosaveDir(): Promise<string>;
+  /** The user's Videos folder (default export location). */
+  getDefaultExportDir(): Promise<string>;
 
   getSetting<T>(key: string, fallback: T): Promise<T>;
   setSetting<T>(key: string, value: T): Promise<void>;
@@ -42,6 +44,8 @@ export interface ApexBridge {
   setDocumentEdited(edited: boolean): void;
   /** Main process asks the renderer whether it may close (unsaved changes). */
   onCloseRequest(cb: () => Promise<boolean>): void;
+  /** Native "Save changes?" box. */
+  askSaveChanges(projectName: string): Promise<"save" | "discard" | "cancel">;
   /** Native menu → renderer command ids, e.g. "file.save", "edit.undo". */
   onMenuCommand(cb: (command: string) => void): () => void;
   /** File opened via double-click on .apex or command line. */

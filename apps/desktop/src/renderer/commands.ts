@@ -32,7 +32,9 @@ let clipboard: { clips: { clip: Clip; kind: "video" | "audio"; trackIndex: numbe
 
 async function confirmDiscard(): Promise<boolean> {
   if (!ed().dirty) return true;
-  return window.confirm("You have unsaved changes. Discard them?");
+  const choice = await window.apex.askSaveChanges(ed().project.name);
+  if (choice === "save") return saveProjectCmd(false);
+  return choice === "discard";
 }
 
 export async function newProjectCmd() {
@@ -363,7 +365,9 @@ function addSceneObject(kind: "camera" | "light" | "empty") {
   if (!s.editingSceneId) { openSceneEditor(); }
   const sceneId = ed().editingSceneId;
   if (!sceneId) return;
-  const obj = kind === "camera" ? newCamera(`Camera ${Date.now() % 1000}`) : kind === "light" ? newLight("point", "Point Light") : newEmpty();
+  const existing = ed().project.scenes.find((x) => x.id === sceneId)?.objects ?? [];
+  const n = existing.filter((o) => o.kind === kind).length + 1;
+  const obj = kind === "camera" ? newCamera(`Camera ${n}`) : kind === "light" ? newLight("point", `Point Light ${n}`) : newEmpty(`Empty ${n}`);
   ed().apply(`Add ${kind}`, (d) => { d.scenes.find((x) => x.id === sceneId)?.objects.push(obj); });
   ed().set({ selectedObjects: [obj.id] });
 }

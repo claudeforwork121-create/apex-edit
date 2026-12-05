@@ -1,0 +1,14 @@
+[
+  { "name": "02-new-project", "js": "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'New project').click()", "waitMs": 1200 },
+  { "name": "03-text-solid", "js": "const a = window.__apex; a.run('clip.addSolid'); a.store.getState().set({ playhead: 0 }); a.run('clip.addText'); a.run('view.zoomFit');", "waitMs": 900 },
+  { "name": "04-split-undo", "js": "const a = window.__apex; a.store.getState().set({ playhead: 2117000000, selectedClips: [] }); a.run('clip.split'); a.run('edit.undo'); a.run('edit.redo'); a.run('sequence.addMarker'); a.run('sequence.markIn');", "waitMs": 700 },
+  { "name": "05-select-inspector", "js": "const a = window.__apex; const s = a.store.getState(); const q = s.project.sequences[0]; const c = q.videoTracks.flatMap(t => t.clips).find(c => c.type === 'text'); s.set({ selectedClips: [c.id], playhead: c.start + 100000000 });", "waitMs": 900 },
+  { "name": "06-color", "js": "window.__apex.run('view.color')", "waitMs": 900 },
+  { "name": "07-scene", "js": "window.__apex.run('scene.new')", "waitMs": 1500 },
+  { "name": "08-scene-camera", "js": "const a = window.__apex; a.run('scene.addCamera'); a.store.getState().set({ autoKey: true });", "waitMs": 900 },
+  { "name": "09-graph", "js": "[...document.querySelectorAll('.panel-tab')].find(b => b.textContent.includes('Graph')).click()", "waitMs": 700 },
+  { "name": "10-export", "js": "const a = window.__apex; a.run('view.edit'); a.run('file.export');", "waitMs": 900 },
+  { "name": "11-export-run", "js": "[...document.querySelectorAll('.modal .btn.primary')].find(b => b.textContent.trim() === 'Export').click()", "waitMs": 4500 },
+  { "name": "12-shortcuts", "js": "const a = window.__apex; a.store.getState().openDialog('export', false); a.run('edit.shortcuts');", "waitMs": 700 },
+  { "name": "13-seq-settings", "js": "const a = window.__apex; a.store.getState().openDialog('shortcuts', false); a.run('sequence.settings');", "waitMs": 700 }
+]

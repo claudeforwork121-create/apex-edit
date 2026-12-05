@@ -5,3 +5,5 @@ Initial contract: time model (flicks), project model (sequences, tracks, clips, 
 
 ## 2026-12-05 — UI account
 Added `ApexBridge.writeBinaryFile(path, data)` (additive) for exporting still frames.
+Added `ApexBridge.askSaveChanges(name)` (additive) for a native Save / Don't Save / Cancel prompt.
+Added `ApexBridge.getDefaultExportDir()` (additive).

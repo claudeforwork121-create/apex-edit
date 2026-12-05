@@ -77,8 +77,16 @@ export function installShortcuts(): () => void {
 }
 
 /** Human-readable shortcut for a command (first match). */
+export function formatCombo(combo: string): string {
+  // "+" is itself a key, so split on "+" only between modifier names.
+  const parts: string[] = [];
+  let rest = combo;
+  for (const mod of ["ctrl+", "shift+", "alt+"]) if (rest.startsWith(mod)) { parts.push(mod.slice(0, -1)); rest = rest.slice(mod.length); }
+  parts.push(rest);
+  return parts.map((p) => (p === " " ? "Space" : p.length <= 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1))).join("+");
+}
+
 export function shortcutFor(command: string): string | undefined {
   const combo = Object.entries(SHORTCUTS).find(([, c]) => c === command)?.[0];
-  if (!combo) return undefined;
-  return combo.split("+").map((p) => (p === " " ? "Space" : p.length === 1 ? p.toUpperCase() : p[0]!.toUpperCase() + p.slice(1))).join("+");
+  return combo ? formatCombo(combo) : undefined;
 }

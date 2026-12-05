@@ -181,11 +181,56 @@ function createWindow(settings: Settings) {
     if (choice === 0) mainWindow?.reload(); else { allowClose = true; app.quit(); }
   });
 
+  if (process.env.APEX_SMOKE) runSmokeTest(mainWindow, process.env.APEX_SMOKE);
+
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     void mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
     void mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
   }
+}
+
+/* ---------------- smoke test (CI / final check) ---------------- */
+
+/**
+ * APEX_SMOKE=<dir>: log every renderer console message, run a scripted UI pass,
+ * save screenshots into <dir>, then quit with exit code 1 if any error was logged.
+ */
+function runSmokeTest(win: BrowserWindow, outDir: string) {
+  const errors: string[] = [];
+  fs.mkdirSync(outDir, { recursive: true });
+  const log = fs.createWriteStream(path.join(outDir, "console.log"));
+  win.webContents.on("console-message", (_e, level, message, line, sourceId) => {
+    log.write(`[${level}] ${message} (${sourceId}:${line})\n`);
+    if (level >= 3) errors.push(message);
+  });
+  win.webContents.on("render-process-gone", (_e, d) => errors.push(`renderer gone: ${d.reason}`));
+  win.webContents.once("did-finish-load", async () => {
+    const shot = async (name: string) => {
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, `${name}.png`), img.toPNG());
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      await wait(1500);
+      await shot("01-welcome");
+      const script = process.env.APEX_SMOKE_SCRIPT;
+      if (script) {
+        const steps = JSON.parse(fs.readFileSync(script, "utf8")) as { name: string; js: string; waitMs?: number }[];
+        for (const st of steps) {
+          try { await win.webContents.executeJavaScript(`(() => { ${st.js} })()`, true); } catch (err) { errors.push(`step ${st.name}: ${String(err)}`); }
+          await wait(st.waitMs ?? 600);
+          await shot(st.name);
+        }
+      }
+    } catch (err) {
+      errors.push(String(err));
+    }
+    fs.writeFileSync(path.join(outDir, "errors.json"), JSON.stringify(errors, null, 2));
+    log.end();
+    allowClose = true;
+    app.exit(errors.length ? 1 : 0);
+  });
 }
 
 /* ---------------- IPC: app shell services ---------------- */
@@ -238,8 +283,18 @@ function registerIpc(settings: Settings) {
     await fsp.mkdir(dir, { recursive: true });
     return dir;
   });
+  ipcMain.handle("apex:videos-dir", () => app.getPath("videos"));
   ipcMain.handle("apex:setting-get", (_e, key: string, fallback: unknown) => settings.get(String(key), fallback));
   ipcMain.handle("apex:setting-set", (_e, key: string, value: unknown) => settings.set(String(key), value));
+  ipcMain.handle("apex:ask-save", async (_e, name: string) => {
+    if (!mainWindow) return "discard";
+    const r = await dialog.showMessageBox(mainWindow, {
+      type: "warning", title: APP_NAME, message: `Save changes to "${String(name)}"?`,
+      detail: "Your changes will be lost if you don't save them.",
+      buttons: ["Save", "Don't Save", "Cancel"], defaultId: 0, cancelId: 2, noLink: true,
+    });
+    return (["save", "discard", "cancel"] as const)[r.response] ?? "cancel";
+  });
   ipcMain.on("apex:set-title", (_e, title: string) => mainWindow?.setTitle(String(title)));
   ipcMain.on("apex:set-edited", (_e, edited: boolean) => mainWindow?.setDocumentEdited(Boolean(edited)));
   ipcMain.on("apex:close-response", (_e, ok: boolean) => {

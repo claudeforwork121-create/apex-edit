@@ -129,3 +129,13 @@ describe("edit operations", () => {
     expect(snap(150, [0, 100, 200], 5)).toEqual({ t: 150, snapped: false });
   });
 });
+
+import { formatCombo } from "../src/renderer/shortcuts";
+describe("shortcut labels", () => {
+  it("formats every combo including the plus key", () => {
+    expect(formatCombo("+")).toBe("+");
+    expect(formatCombo("ctrl+shift+z")).toBe("Ctrl+Shift+Z");
+    expect(formatCombo(" ")).toBe("Space");
+    expect(formatCombo("shift+arrowleft")).toBe("Shift+Arrowleft");
+  });
+});

@@ -1,0 +1,303 @@
+import { useMemo, useState, useEffect } from "react";
+import type { Clip, Project, ClipTransform, EffectInstance, Animatable, BlendMode, Flicks, EffectDescriptor } from "@apex/contract";
+import { flicksToSeconds, secondsToFlicks, formatTimecode, constant } from "@apex/contract";
+import { useEditor, activeSequence } from "../../state/store";
+import { engine } from "../../engine";
+import { findClip, setClipSpeed } from "../../model/edit";
+import { newId } from "../../model/factory";
+import { Icon } from "../../ui/icons";
+import { showContextMenu } from "../../ui/common";
+import { Section, NumberProp, VecProp, ColorProp, Row, DescriptorProp, type PropContext, type Locator } from "./props";
+import { SceneObjectInspector } from "./SceneInspector";
+
+const BLEND_MODES: BlendMode[] = ["normal", "add", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion"];
+
+/** Locate a clip in a project (draft or snapshot) by id. */
+const clipIn = (p: Project, id: string): Clip | undefined => {
+  const q = p.sequences.find((x) => x.id === p.activeSequenceId);
+  return q ? findClip(q, id)?.clip : undefined;
+};
+
+function TransformSection({ clipId, tf, ctx }: { clipId: string; tf: ClipTransform; ctx: PropContext }) {
+  const L = <T,>(f: (t: ClipTransform) => T) => (p: Project) => { const c = clipIn(p, clipId); return c && "transform" in c && c.transform ? f(c.transform) : undefined; };
+  const reset = () => useEditor.getState().apply("Reset transform", (d) => {
+    const c = clipIn(d, clipId);
+    if (c && "transform" in c && c.transform) {
+      c.transform.position = constant<[number, number]>([0, 0]); c.transform.scale = constant<[number, number]>([1, 1]);
+      c.transform.rotation = constant(0); c.transform.anchor = constant<[number, number]>([0, 0]); c.transform.opacity = constant(1);
+      for (const k of ["left", "right", "top", "bottom"] as const) c.transform.crop[k] = constant(0);
+    }
+  });
+  return (
+    <Section title="Transform" right={<button className="icon-btn small" title="Reset" onClick={reset}><Icon name="undo" /></button>}>
+      <VecProp label="Position" a={tf.position} locate={L((t) => t.position) as Locator<[number, number]>} ctx={ctx} step={1} decimals={0} unit="px" />
+      <VecProp label="Scale" a={tf.scale} locate={L((t) => t.scale) as Locator<[number, number]>} ctx={ctx} step={0.5} decimals={1} scale={100} unit="%" linkable />
+      <NumberProp label="Rotation" a={tf.rotation} locate={L((t) => t.rotation) as Locator<number>} ctx={ctx} step={0.5} decimals={1} unit="°" />
+      <VecProp label="Anchor" a={tf.anchor} locate={L((t) => t.anchor) as Locator<[number, number]>} ctx={ctx} step={1} decimals={0} unit="px" />
+      <NumberProp label="Opacity" a={tf.opacity} locate={L((t) => t.opacity) as Locator<number>} ctx={ctx} step={0.5} min={0} max={100} decimals={0} scale={100} unit="%" slider={[0, 100]} />
+      <Row label="Blend mode">
+        <select className="input" style={{ flex: 1 }} value={tf.blendMode} onChange={(e) => useEditor.getState().apply("Blend mode", (d) => { const c = clipIn(d, clipId); if (c && "transform" in c && c.transform) c.transform.blendMode = e.target.value as BlendMode; })}>
+          {BLEND_MODES.map((m) => <option key={m} value={m}>{m.replace("-", " ")}</option>)}
+        </select>
+      </Row>
+      {(["left", "right", "top", "bottom"] as const).map((k) => (
+        <NumberProp key={k} label={`Crop ${k}`} a={tf.crop[k]} locate={L((t) => t.crop[k]) as Locator<number>} ctx={ctx} step={0.2} min={0} max={100} decimals={1} scale={100} unit="%" />
+      ))}
+    </Section>
+  );
+}
+
+function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kind: "video" | "audio" }) {
+  const registry = useMemo(() => engine.listEffects(), []);
+  const byType = useMemo(() => new Map(registry.map((e) => [e.type, e])), [registry]);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+  const available = registry.filter((e) => e.appliesTo.includes(kind) && (e.label + e.category).toLowerCase().includes(query.toLowerCase()));
+  const groups = new Map<string, EffectDescriptor[]>();
+  for (const e of available) groups.set(e.category, [...(groups.get(e.category) ?? []), e]);
+
+  const add = (desc: EffectDescriptor) => {
+    const fx: EffectInstance = { id: newId(), type: desc.type, enabled: true, params: Object.fromEntries(desc.params.map((p) => [p.key, { value: p.default }])) };
+    useEditor.getState().apply(`Add ${desc.label}`, (d) => { clipIn(d, clip.id)?.effects.push(fx); });
+    setAdding(false); setQuery("");
+  };
+  const mutate = (label: string, fn: (effects: EffectInstance[]) => void) =>
+    useEditor.getState().apply(label, (d) => { const c = clipIn(d, clip.id); if (c) fn(c.effects); });
+
+  return (
+    <Section title={`Effects${clip.effects.length ? ` (${clip.effects.length})` : ""}`}
+      right={<button className="icon-btn small" title="Add effect" onClick={() => setAdding(!adding)}><Icon name="plus" /></button>}>
+      {adding && (
+        <div style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 6, marginBottom: 6, maxHeight: 260, overflow: "auto" }}>
+          <input className="input" autoFocus placeholder="Search effects" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: "100%", marginBottom: 6 }}
+            onKeyDown={(e) => { if (e.key === "Enter" && available[0]) add(available[0]); if (e.key === "Escape") setAdding(false); }} />
+          {[...groups.entries()].map(([cat, list]) => (
+            <div key={cat}>
+              <div className="muted" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.06em", margin: "6px 0 2px" }}>{cat}</div>
+              {list.map((e) => <div key={e.type} className="ctx-item" onClick={() => add(e)} title={e.description}>{e.label}</div>)}
+            </div>
+          ))}
+          {!available.length && <div className="muted">No matching effects.</div>}
+        </div>
+      )}
+      {clip.effects.length === 0 && !adding && <div className="muted" style={{ padding: "4px 0" }}>No effects. Click + to add one.</div>}
+      {clip.effects.map((fx, i) => {
+        const desc = byType.get(fx.type);
+        return (
+          <div key={fx.id} style={{ border: "1px solid var(--line-soft)", borderRadius: 6, margin: "6px 0", padding: "2px 6px 6px", opacity: fx.enabled ? 1 : 0.55 }}
+            onContextMenu={(e) => showContextMenu(e, [
+              { label: "Move Up", disabled: i === 0, onClick: () => mutate("Reorder effect", (l) => { const [x] = l.splice(i, 1); l.splice(i - 1, 0, x!); }) },
+              { label: "Move Down", disabled: i === clip.effects.length - 1, onClick: () => mutate("Reorder effect", (l) => { const [x] = l.splice(i, 1); l.splice(i + 1, 0, x!); }) },
+              { label: "Duplicate", onClick: () => mutate("Duplicate effect", (l) => { l.splice(i + 1, 0, { ...structuredClone(fx), id: newId() }); }) },
+              { label: "Reset Parameters", disabled: !desc, onClick: () => mutate("Reset effect", (l) => { const x = l[i]; if (x && desc) x.params = Object.fromEntries(desc.params.map((p) => [p.key, { value: p.default }])); }) },
+              { separator: true },
+              { label: "Remove", onClick: () => mutate("Remove effect", (l) => { l.splice(i, 1); }) },
+            ])}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, height: 28 }}>
+              <input type="checkbox" checked={fx.enabled} title="Enable" onChange={() => mutate("Toggle effect", (l) => { const x = l[i]; if (x) x.enabled = !x.enabled; })} />
+              <strong style={{ flex: 1 }}>{desc?.label ?? fx.type}</strong>
+              <button className="icon-btn small" title="Move up" disabled={i === 0} onClick={() => mutate("Reorder effect", (l) => { const [x] = l.splice(i, 1); l.splice(i - 1, 0, x!); })}>▲</button>
+              <button className="icon-btn small" title="Remove" onClick={() => mutate("Remove effect", (l) => { l.splice(i, 1); })}><Icon name="trash" /></button>
+            </div>
+            {!desc && <div className="muted">This effect isn't available in the current engine.</div>}
+            {desc?.params.map((pd) => {
+              const a = fx.params[pd.key] ?? { value: pd.default };
+              const loc: Locator = (p) => {
+                const c = clipIn(p, clip.id); const e = c?.effects.find((x) => x.id === fx.id);
+                if (!e) return undefined;
+                if (!e.params[pd.key]) e.params[pd.key] = { value: pd.default };
+                return e.params[pd.key];
+              };
+              return <DescriptorProp key={pd.key} desc={pd} a={a as Animatable} locate={loc} ctx={ctx} />;
+            })}
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
+function SpeedRow({ clip }: { clip: Clip & { type: "media" } }) {
+  const asset = useEditor((s) => s.project.media.find((m) => m.id === clip.mediaId));
+  const apply = (speed: number) => useEditor.getState().apply("Change speed", (d) => {
+    const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
+    setClipSpeed(q, clip.id, speed, asset, true);
+  });
+  return (
+    <>
+      <Row label="Speed">
+        <select className="input" value={[0.25, 0.5, 1, 1.5, 2, 4].includes(clip.speed) ? String(clip.speed) : "custom"} onChange={(e) => { if (e.target.value !== "custom") apply(Number(e.target.value)); }}>
+          <option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="4">400%</option>
+          <option value="custom">Custom…</option>
+        </select>
+        <button className="btn" onClick={() => useEditor.getState().openDialog("speed")}>More…</button>
+      </Row>
+      <Row label="Frame blending">
+        <select className="input" value={clip.timeInterpolation} onChange={(e) => useEditor.getState().apply("Time interpolation", (d) => { const c = clipIn(d, clip.id); if (c?.type === "media") c.timeInterpolation = e.target.value as typeof clip.timeInterpolation; })}>
+          <option value="nearest">Frame sampling</option><option value="blend">Frame blending</option><option value="optical-flow">Optical flow</option>
+        </select>
+      </Row>
+    </>
+  );
+}
+
+function TransitionInspector({ clipId }: { clipId: string }) {
+  const clip = useEditor((s) => clipIn(s.project, clipId));
+  const reg = useMemo(() => engine.listTransitions(), []);
+  const tr = clip?.transitionIn;
+  if (!clip || !tr) return null;
+  const desc = reg.find((r) => r.type === tr.type);
+  const mutate = (label: string, fn: (t: NonNullable<Clip["transitionIn"]>) => void) => useEditor.getState().apply(label, (d) => { const c = clipIn(d, clipId); if (c?.transitionIn) fn(c.transitionIn); });
+  return (
+    <Section title="Transition">
+      <Row label="Type">
+        <select className="input" style={{ flex: 1 }} value={tr.type} onChange={(e) => mutate("Change transition", (t) => { t.type = e.target.value; t.params = {}; })}>
+          {reg.map((r) => <option key={r.type} value={r.type}>{r.category} · {r.label}</option>)}
+        </select>
+      </Row>
+      <Row label="Duration">
+        <input className="input" type="number" step={0.05} min={0.04} style={{ width: 80 }} value={flicksToSeconds(tr.duration).toFixed(2)}
+          onChange={(e) => { const v = Number(e.target.value); if (v > 0) mutate("Transition duration", (t) => { t.duration = Math.min(secondsToFlicks(v), clip.duration); }); }} /> s
+      </Row>
+      <Row label="Alignment">
+        <select className="input" value={tr.alignment} onChange={(e) => mutate("Transition alignment", (t) => { t.alignment = e.target.value as typeof tr.alignment; })}>
+          <option value="center">Center on cut</option><option value="start">Start at cut</option><option value="end">End at cut</option>
+        </select>
+      </Row>
+      {desc?.params.map((p) => (
+        <Row key={p.key} label={p.label}>
+          <input className="input" type="number" value={Number(tr.params[p.key] ?? p.default)} min={p.min} max={p.max} step={p.step ?? 1}
+            onChange={(e) => mutate(`Change ${p.label}`, (t) => { t.params[p.key] = Number(e.target.value); })} />
+        </Row>
+      ))}
+      <button className="btn danger" style={{ marginTop: 6 }} onClick={() => useEditor.getState().apply("Remove transition", (d) => { const c = clipIn(d, clipId); if (c) delete c.transitionIn; })}>Remove transition</button>
+    </Section>
+  );
+}
+
+function ClipInspector({ clipId }: { clipId: string }) {
+  const clip = useEditor((s) => clipIn(s.project, clipId));
+  const seq = useEditor(activeSequence);
+  const playhead = useEditor((s) => s.playhead);
+  const kind = useMemo(() => findClip(seq, clipId)?.kind ?? "video", [seq, clipId]);
+  const [fonts, setFonts] = useState<string[]>([]);
+  useEffect(() => { void engine.listFonts().then(setFonts).catch(() => setFonts([])); }, []);
+  if (!clip) return null;
+  const local: Flicks = Math.max(0, Math.min(playhead - clip.start, clip.duration));
+  const ctx: PropContext = { local, ownerStart: clip.start, ownerDuration: clip.duration };
+  const outside = playhead < clip.start || playhead >= clip.start + clip.duration;
+  const L = <T,>(f: (c: Clip) => T) => (p: Project) => { const c = clipIn(p, clipId); return c ? f(c) : undefined; };
+
+  return (
+    <>
+      <Section title="Clip">
+        <Row label="Name">
+          <input className="input" style={{ flex: 1 }} defaultValue={clip.name} key={clip.id + clip.name}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== clip.name) useEditor.getState().apply("Rename clip", (d) => { const c = clipIn(d, clipId); if (c) c.name = v; }); }}
+            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+        </Row>
+        <Row label="Start"><span className="timecode">{formatTimecode(clip.start, seq.settings.fps)}</span></Row>
+        <Row label="Duration"><span className="timecode">{formatTimecode(clip.duration, seq.settings.fps)}</span></Row>
+        {clip.type === "media" && <Row label="Source in"><span className="timecode">{formatTimecode(clip.sourceIn, seq.settings.fps)}</span></Row>}
+        {clip.type === "media" && <SpeedRow clip={clip} />}
+        {outside && <div className="muted" style={{ marginTop: 4 }}>Move the playhead over this clip to set keyframes.</div>}
+      </Section>
+
+      {clip.type === "text" && (
+        <Section title="Text">
+          <textarea className="input" rows={3} style={{ width: "100%" }} defaultValue={clip.text} key={clip.id}
+            onChange={(e) => { const v = e.target.value; useEditor.getState().apply("Edit text", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") { c.text = v; c.name = v.split("\n")[0] || "Text"; } }, `text-${clipId}`); }}
+            onKeyDown={(e) => e.stopPropagation()} />
+          <Row label="Font">
+            <select className="input" style={{ flex: 1 }} value={clip.font.family} onChange={(e) => useEditor.getState().apply("Font", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") c.font.family = e.target.value; })}>
+              {[...new Set([clip.font.family, ...fonts])].map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </Row>
+          <Row label="Weight / style">
+            <select className="input" value={clip.font.weight} onChange={(e) => useEditor.getState().apply("Font weight", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") c.font.weight = Number(e.target.value); })}>
+              {[100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => <option key={w} value={w}>{w}</option>)}
+            </select>
+            <label className="check"><input type="checkbox" checked={clip.font.italic} onChange={(e) => useEditor.getState().apply("Italic", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") c.font.italic = e.target.checked; })} />Italic</label>
+          </Row>
+          <NumberProp label="Size" a={clip.font.size} locate={L((c) => c.type === "text" ? c.font.size : undefined) as Locator<number>} ctx={ctx} step={1} min={1} decimals={0} unit="px" />
+          <ColorProp label="Fill" a={clip.fill} locate={L((c) => c.type === "text" ? c.fill : undefined) as Locator<[number, number, number, number]>} ctx={ctx} />
+          <Row label="Align">
+            {(["left", "center", "right"] as const).map((a) => <button key={a} className={`btn ${clip.align === a ? "primary" : ""}`} onClick={() => useEditor.getState().apply("Align", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") c.align = a; })}>{a}</button>)}
+          </Row>
+          <Row label="Stroke">
+            <input type="checkbox" checked={!!clip.stroke} onChange={(e) => useEditor.getState().apply("Stroke", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") { if (e.target.checked) c.stroke = { color: constant<[number, number, number, number]>([0, 0, 0, 1]), width: constant(6) }; else delete c.stroke; } })} />
+          </Row>
+          {clip.stroke && <>
+            <ColorProp label="Stroke color" a={clip.stroke.color} locate={L((c) => c.type === "text" ? c.stroke?.color : undefined) as Locator<[number, number, number, number]>} ctx={ctx} />
+            <NumberProp label="Stroke width" a={clip.stroke.width} locate={L((c) => c.type === "text" ? c.stroke?.width : undefined) as Locator<number>} ctx={ctx} step={0.5} min={0} decimals={1} unit="px" />
+          </>}
+          <Row label="Drop shadow">
+            <input type="checkbox" checked={!!clip.shadow} onChange={(e) => useEditor.getState().apply("Shadow", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") { if (e.target.checked) c.shadow = { color: [0, 0, 0, 0.6], blur: 12, offset: [4, 6] }; else delete c.shadow; } })} />
+          </Row>
+        </Section>
+      )}
+
+      {clip.type === "solid" && (
+        <Section title="Solid">
+          <ColorProp label="Color" a={clip.fill} locate={L((c) => c.type === "solid" ? c.fill : undefined) as Locator<[number, number, number, number]>} ctx={ctx} />
+        </Section>
+      )}
+
+      {clip.type === "scene3d" && (
+        <Section title="3D Scene">
+          <Row label="Scene"><strong>{useEditor.getState().project.scenes.find((s) => s.id === clip.sceneId)?.name ?? "(missing)"}</strong></Row>
+          <Row label="Camera">
+            <select className="input" style={{ flex: 1 }} value={clip.cameraId ?? ""} onChange={(e) => useEditor.getState().apply("Shot camera", (d) => { const c = clipIn(d, clipId); if (c?.type === "scene3d") { if (e.target.value) c.cameraId = e.target.value; else delete c.cameraId; } })}>
+              <option value="">Scene's active camera</option>
+              {useEditor.getState().project.scenes.find((s) => s.id === clip.sceneId)?.objects.filter((o) => o.kind === "camera").map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </Row>
+          <Row label="Scene time in"><span className="timecode">{formatTimecode(clip.sceneIn, seq.settings.fps)}</span></Row>
+          <button className="btn primary" style={{ marginTop: 6 }} onClick={() => useEditor.getState().set({ editingSceneId: clip.sceneId, workspace: "scene" })}><Icon name="cube" /> Edit 3D scene</button>
+        </Section>
+      )}
+
+      {"transform" in clip && clip.transform && kind === "video" && <TransformSection clipId={clip.id} tf={clip.transform} ctx={ctx} />}
+
+      {clip.type === "media" && clip.audio && (
+        <Section title="Audio">
+          <NumberProp label="Volume" a={clip.audio.gainDb} locate={L((c) => c.type === "media" ? c.audio?.gainDb : undefined) as Locator<number>} ctx={ctx} step={0.1} min={-60} max={24} decimals={1} unit="dB" slider={[-60, 12]} />
+          <NumberProp label="Pan" a={clip.audio.pan} locate={L((c) => c.type === "media" ? c.audio?.pan : undefined) as Locator<number>} ctx={ctx} step={1} min={-100} max={100} decimals={0} scale={100} slider={[-100, 100]} />
+          <Row label="Mute"><input type="checkbox" checked={clip.audio.muted} onChange={(e) => useEditor.getState().apply("Mute clip", (d) => { const c = clipIn(d, clipId); if (c?.type === "media" && c.audio) c.audio.muted = e.target.checked; })} /></Row>
+        </Section>
+      )}
+
+      <EffectsSection clip={clip} ctx={ctx} kind={kind} />
+      {clip.transitionIn && <TransitionInspector clipId={clip.id} />}
+    </>
+  );
+}
+
+export function Inspector() {
+  const selected = useEditor((s) => s.selectedClips);
+  const workspace = useEditor((s) => s.workspace);
+  const selectedObjects = useEditor((s) => s.selectedObjects);
+  const seq = useEditor(activeSequence);
+  // Show the first selected clip; prefer a video clip of a linked pair.
+  const primary = useMemo(() => {
+    const refs = selected.map((id) => findClip(seq, id)).filter((r): r is NonNullable<typeof r> => !!r);
+    return (refs.find((r) => r.kind === "video") ?? refs[0])?.clip.id ?? null;
+  }, [selected, seq]);
+
+  return (
+    <div className="panel">
+      <div className="panel-head"><span className="panel-title">Inspector</span><span className="spacer" />
+        {workspace !== "scene" && selected.length > 1 && <span className="muted">{selected.length} selected</span>}
+      </div>
+      <div className="panel-body">
+        {workspace === "scene"
+          ? (selectedObjects.length ? <SceneObjectInspector objectId={selectedObjects[0]!} /> : <SceneObjectInspector objectId={null} />)
+          : primary ? <ClipInspector key={primary} clipId={primary} /> : (
+            <div className="empty-state">
+              <strong>Nothing selected</strong><br />Select a clip on the timeline to edit its transform, effects, keyframes and audio.
+            </div>
+          )}
+      </div>
+    </div>
+  );
+}

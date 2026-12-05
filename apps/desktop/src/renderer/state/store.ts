@@ -40,6 +40,9 @@ export interface EditorState {
   autoKey: boolean;
   workspace: Workspace;
   editingSceneId: Id | null;
+  /** Playhead inside the 3D scene editor (scene-local time). */
+  sceneTime: Flicks;
+  sceneViewCamera: Id | "editor";
   sourceMediaId: Id | null;
   monitorTab: "program" | "source";
 
@@ -90,6 +93,8 @@ export const useEditor = create<EditorState>()((set, get) => ({
   autoKey: false,
   workspace: "edit",
   editingSceneId: null,
+  sceneTime: 0,
+  sceneViewCamera: "editor",
   sourceMediaId: null,
   monitorTab: "program",
 
@@ -147,7 +152,7 @@ export const useEditor = create<EditorState>()((set, get) => ({
   loadProject: (p, path) => set({
     project: p, projectPath: path, dirty: false, past: [], future: [], lastMergeKey: null,
     selectedClips: [], selectedMediaIds: [], selectedObjects: [], selectedKeyframes: [], playhead: 0,
-    editingSceneId: null, sourceMediaId: null, workspace: "edit", scrollX: 0,
+    editingSceneId: null, sceneTime: 0, sceneViewCamera: "editor", sourceMediaId: null, workspace: "edit", scrollX: 0,
   }),
   markSaved: (path) => set({ projectPath: path, dirty: false }),
   set: (partial) => set(partial),
