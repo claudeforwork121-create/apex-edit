@@ -1,0 +1,408 @@
+/**
+ * Project data model. This is the single source of truth the UI edits and the
+ * engine renders. It is plain JSON (saved as .apex files), always treated as
+ * IMMUTABLE: the UI produces a new object on every edit (structural sharing),
+ * so the engine can detect changes by reference (===) instead of deep diffing.
+ */
+import type { Flicks, Rational } from "./time";
+
+export type Id = string;
+export const PROJECT_FORMAT_VERSION = 1;
+
+/* ------------------------------------------------------------------ */
+/* Animation                                                          */
+/* ------------------------------------------------------------------ */
+
+export type Interpolation = "linear" | "bezier" | "hold";
+
+export type ParamValue = number | boolean | string | Vec2 | Vec3 | Color;
+export type Vec2 = [number, number];
+export type Vec3 = [number, number, number];
+/** Linear-light RGBA, components 0..1 (alpha 0..1). */
+export type Color = [number, number, number, number];
+
+export interface Keyframe<T extends ParamValue = ParamValue> {
+  id: Id;
+  /** Time relative to the START of the owning clip (or scene, for 3D objects). */
+  t: Flicks;
+  v: T;
+  interp: Interpolation;
+  /**
+   * Bezier handles, used when interp === "bezier". Expressed as
+   * [dt (fraction of segment, 0..1), dv (value units, per numeric component)].
+   * Missing handles = auto (smooth) tangents.
+   */
+  inHandle?: [number, number];
+  outHandle?: [number, number];
+}
+
+/** A parameter that is either constant or keyframed. If keyframes is non-empty, value is ignored. */
+export interface Animatable<T extends ParamValue = ParamValue> {
+  value: T;
+  keyframes?: Keyframe<T>[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Media                                                              */
+/* ------------------------------------------------------------------ */
+
+export type MediaKind = "video" | "audio" | "image" | "model3d";
+
+export interface VideoStreamInfo {
+  codec: string; // "h264" | "hevc" | "av1" | "prores" | "vp9" ...
+  width: number;
+  height: number;
+  fps: Rational;
+  pixelFormat: string; // "yuv420p", "yuv420p10le"...
+  bitDepth: number;
+  colorSpace?: string; // "bt709" | "bt2020nc" ...
+  colorTransfer?: string; // "bt709" | "smpte2084" | "arib-std-b67"
+  rotation?: number; // degrees from display matrix
+  hasAlpha?: boolean;
+  frameCount?: number;
+  variableFrameRate?: boolean;
+}
+
+export interface AudioStreamInfo {
+  codec: string;
+  sampleRate: number;
+  channels: number;
+  channelLayout?: string;
+}
+
+export interface Model3DInfo {
+  format: Model3DFormat;
+  meshCount: number;
+  triangleCount: number;
+  materialCount: number;
+  /** Axis-aligned bounds in model units. */
+  bounds: { min: Vec3; max: Vec3 };
+  /** Skeletal / node animations embedded in the file (FBX, glTF, DAE). */
+  animations: { name: string; duration: Flicks }[];
+  hasSkeleton: boolean;
+  /** CAD formats: parts in the assembly tree (STEP/IGES), else empty. */
+  parts: { id: string; name: string; parentId?: string }[];
+}
+
+export type Model3DFormat =
+  | "stl" | "obj" | "fbx" | "gltf" | "glb" | "ply" | "3mf" | "dae"
+  | "usdz" | "3ds" | "step" | "iges" | "vrm" | "vox" | "amf";
+
+export interface MediaAsset {
+  id: Id;
+  kind: MediaKind;
+  name: string;
+  /** Absolute path on disk at import time. */
+  path: string;
+  /** Path relative to the .apex file, used to relink when projects move. */
+  relativePath?: string;
+  sizeBytes: number;
+  duration: Flicks; // 0 for images and static models
+  video?: VideoStreamInfo;
+  audio?: AudioStreamInfo;
+  model?: Model3DInfo;
+  /** Engine-generated proxy (lower-res edit file) if one exists. */
+  proxyPath?: string;
+  /** True when path no longer exists; UI shows relink. */
+  offline?: boolean;
+  importedAt: string; // ISO date
+}
+
+/* ------------------------------------------------------------------ */
+/* Effects & transitions (engine-defined registry, UI-rendered params) */
+/* ------------------------------------------------------------------ */
+
+export interface EffectInstance {
+  id: Id;
+  /** Key into the engine's effect registry, e.g. "color.lift-gamma-gain". */
+  type: string;
+  enabled: boolean;
+  params: Record<string, Animatable>;
+}
+
+export interface TransitionInstance {
+  id: Id;
+  /** Key into the engine's transition registry, e.g. "dissolve.cross". */
+  type: string;
+  duration: Flicks;
+  /** Where the transition sits relative to the cut. */
+  alignment: "center" | "start" | "end";
+  params: Record<string, ParamValue>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Timeline                                                           */
+/* ------------------------------------------------------------------ */
+
+export type BlendMode =
+  | "normal" | "add" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
+  | "color-dodge" | "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion";
+
+/** 2D transform applied to every visual clip. Units: sequence pixels, degrees. */
+export interface ClipTransform {
+  position: Animatable<Vec2>; // offset from frame centre
+  scale: Animatable<Vec2>; // 1 = 100%
+  rotation: Animatable<number>; // degrees
+  anchor: Animatable<Vec2>; // offset from clip centre
+  crop: { left: Animatable<number>; right: Animatable<number>; top: Animatable<number>; bottom: Animatable<number> }; // 0..1
+  opacity: Animatable<number>; // 0..1
+  blendMode: BlendMode;
+}
+
+export interface AudioSettings {
+  gainDb: Animatable<number>;
+  pan: Animatable<number>; // -1..1
+  muted: boolean;
+}
+
+interface ClipBase {
+  id: Id;
+  name: string;
+  /** Position on the timeline. */
+  start: Flicks;
+  duration: Flicks;
+  enabled: boolean;
+  /** Clip label colour index (UI only). */
+  color?: number;
+  /** Linked clips (e.g. video + its audio) move/trim together. */
+  linkGroup?: Id;
+  effects: EffectInstance[];
+  /** Transition into this clip from the previous clip on the same track. */
+  transitionIn?: TransitionInstance;
+}
+
+export interface MediaClip extends ClipBase {
+  type: "media";
+  mediaId: Id;
+  /** Source time at the clip's first frame. */
+  sourceIn: Flicks;
+  /** Playback speed; negative = reverse. Duration on timeline already reflects speed. */
+  speed: number;
+  /** Frame blending / optical flow when speed != 1. */
+  timeInterpolation: "nearest" | "blend" | "optical-flow";
+  /** Which stream this clip uses from the asset. */
+  stream: "video" | "audio";
+  transform?: ClipTransform; // video/image only
+  audio?: AudioSettings; // audio only
+}
+
+export interface Scene3DClip extends ClipBase {
+  type: "scene3d";
+  sceneId: Id;
+  /** Scene time at the clip's first frame (lets one scene be cut into many shots). */
+  sceneIn: Flicks;
+  /** Override the scene's active camera for this shot. */
+  cameraId?: Id;
+  transform: ClipTransform;
+}
+
+export interface TextClip extends ClipBase {
+  type: "text";
+  text: string;
+  font: { family: string; weight: number; italic: boolean; size: Animatable<number> };
+  fill: Animatable<Color>;
+  stroke?: { color: Animatable<Color>; width: Animatable<number> };
+  shadow?: { color: Color; blur: number; offset: Vec2 };
+  align: "left" | "center" | "right";
+  transform: ClipTransform;
+}
+
+export interface SolidClip extends ClipBase {
+  type: "solid";
+  fill: Animatable<Color>;
+  transform: ClipTransform;
+}
+
+/** Applies its effects to everything on tracks below it. */
+export interface AdjustmentClip extends ClipBase {
+  type: "adjustment";
+  transform: ClipTransform; // only opacity is used (effect mix)
+}
+
+export type Clip = MediaClip | Scene3DClip | TextClip | SolidClip | AdjustmentClip;
+
+export interface Track {
+  id: Id;
+  kind: "video" | "audio";
+  name: string;
+  /** Clips sorted by start, never overlapping. */
+  clips: Clip[];
+  muted: boolean; // audio: silent, video: hidden
+  solo: boolean;
+  locked: boolean;
+  /** Audio track volume / pan (applied after clip audio). */
+  gainDb?: number;
+  pan?: number;
+  heightPx?: number; // UI only
+}
+
+export interface Marker {
+  id: Id;
+  t: Flicks;
+  duration: Flicks;
+  name: string;
+  color: number;
+  note?: string;
+}
+
+export interface SequenceSettings {
+  width: number; // e.g. 3840
+  height: number; // e.g. 2160
+  fps: Rational; // e.g. {num:120,den:1}
+  sampleRate: number; // 48000
+  audioChannels: 2;
+  /** Working colour space. Engine composites in linear light internally. */
+  colorSpace: "rec709" | "rec2020" | "rec2020-pq" | "rec2020-hlg";
+  background: Color;
+}
+
+export interface Sequence {
+  id: Id;
+  name: string;
+  settings: SequenceSettings;
+  /**
+   * Video tracks: index 0 is the BOTTOM layer (V1). Higher indexes composite on top.
+   * Audio tracks: index 0 is A1.
+   */
+  videoTracks: Track[];
+  audioTracks: Track[];
+  markers: Marker[];
+  inPoint?: Flicks;
+  outPoint?: Flicks;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D scenes (Source-Filmmaker-style)                                 */
+/* ------------------------------------------------------------------ */
+
+export interface Transform3D {
+  position: Animatable<Vec3>;
+  /** Euler XYZ in degrees (so curves are editable in the graph editor). */
+  rotation: Animatable<Vec3>;
+  scale: Animatable<Vec3>;
+}
+
+export interface MaterialOverride {
+  /** Target material name in the model, or "*" for all. */
+  target: string;
+  baseColor?: Animatable<Color>;
+  metalness?: Animatable<number>;
+  roughness?: Animatable<number>;
+  emissive?: Animatable<Color>;
+  emissiveIntensity?: Animatable<number>;
+  opacity?: Animatable<number>;
+  wireframe?: boolean;
+}
+
+interface SceneObjectBase {
+  id: Id;
+  name: string;
+  parentId?: Id;
+  transform: Transform3D;
+  visible: Animatable<boolean>;
+  locked: boolean;
+}
+
+export interface ModelObject extends SceneObjectBase {
+  kind: "model";
+  mediaId: Id; // MediaAsset with kind "model3d"
+  materials: MaterialOverride[];
+  castShadow: boolean;
+  receiveShadow: boolean;
+  /** Embedded animation playback (rigged FBX/glTF etc.). */
+  animation?: {
+    clipName: string;
+    /** Scene time where the animation's t=0 plays. */
+    offset: Flicks;
+    speed: Animatable<number>;
+    loop: boolean;
+    weight: Animatable<number>;
+  };
+  /**
+   * Per-bone / per-part pose overrides (SFM-style posing). Key = bone or part
+   * name. Applied on top of the embedded animation.
+   */
+  poses: Record<string, Transform3D>;
+  /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */
+  explode?: Animatable<number>;
+}
+
+export interface CameraObject extends SceneObjectBase {
+  kind: "camera";
+  projection: "perspective" | "orthographic";
+  focalLengthMm: Animatable<number>; // perspective, 35mm-equivalent
+  orthoHeight: Animatable<number>;
+  near: number;
+  far: number;
+  depthOfField: {
+    enabled: boolean;
+    focusDistance: Animatable<number>;
+    fStop: Animatable<number>;
+    /** Optional object to track focus on. */
+    focusTargetId?: Id;
+  };
+  /** Optional look-at target (camera aims at this object every frame). */
+  lookAtId?: Id;
+  motionBlur: { enabled: boolean; shutterAngle: number };
+}
+
+export interface LightObject extends SceneObjectBase {
+  kind: "light";
+  lightType: "directional" | "point" | "spot" | "area" | "hemisphere";
+  color: Animatable<Color>;
+  intensity: Animatable<number>;
+  range?: Animatable<number>;
+  spotAngle?: Animatable<number>; // degrees
+  spotPenumbra?: Animatable<number>; // 0..1
+  areaSize?: Vec2;
+  castShadow: boolean;
+}
+
+export interface EmptyObject extends SceneObjectBase {
+  kind: "empty"; // group / null for parenting and rigs
+}
+
+export type SceneObject = ModelObject | CameraObject | LightObject | EmptyObject;
+
+export interface Scene3D {
+  id: Id;
+  name: string;
+  objects: SceneObject[];
+  activeCameraId?: Id;
+  environment: {
+    /** "color" background or an HDRI (equirect .hdr/.exr MediaAsset path). */
+    background: { type: "color"; color: Color } | { type: "hdri"; path: string; blur: number; rotation: number } | { type: "transparent" };
+    lightingHdri?: { path: string; intensity: number; rotation: number };
+    ambient: Animatable<Color>;
+    fog?: { color: Color; near: number; far: number };
+    groundPlane: { enabled: boolean; shadowOnly: boolean; height: number };
+  };
+  render: {
+    toneMapping: "aces" | "agx" | "neutral" | "none";
+    exposure: Animatable<number>;
+    shadows: "off" | "basic" | "soft";
+    ambientOcclusion: boolean;
+    bloom: { enabled: boolean; strength: number; threshold: number };
+    antialias: "fxaa" | "msaa4" | "taa";
+  };
+  duration: Flicks;
+  /** Units: 1 scene unit = this many metres (CAD imports default to mm → 0.001). */
+  unitScale: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Project root                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface Project {
+  formatVersion: typeof PROJECT_FORMAT_VERSION;
+  id: Id;
+  name: string;
+  createdAt: string;
+  modifiedAt: string;
+  media: MediaAsset[];
+  bins: { id: Id; name: string; parentId?: Id; mediaIds: Id[] }[];
+  sequences: Sequence[];
+  scenes: Scene3D[];
+  activeSequenceId: Id;
+}

@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "paths": {
+      "apex-engine-main": ["./src/main/engine-main-stub.ts"],
+      "apex-engine-preload": ["./src/preload/engine-preload-stub.ts"]
+    }
+  },
+  "include": ["src/main", "src/preload", "vite.config.ts"]
+}

@@ -1,0 +1,55 @@
+/**
+ * Bridges exposed on `window` by the preload script (contextIsolation on,
+ * nodeIntegration off). The UI owns `window.apex`; the engine owns
+ * `window.apexEngine` and defines its own channels in packages/engine/src/bridge.
+ */
+
+export interface FileFilter {
+  name: string;
+  extensions: string[];
+}
+
+/** App-shell services. Implemented by apps/desktop (UI half). */
+export interface ApexBridge {
+  platform: "win32" | "darwin" | "linux";
+  versions: { app: string; electron: string; chrome: string; node: string };
+
+  openFileDialog(opts: { title?: string; filters?: FileFilter[]; multi?: boolean; directory?: boolean }): Promise<string[]>;
+  saveFileDialog(opts: { title?: string; defaultPath?: string; filters?: FileFilter[] }): Promise<string | null>;
+  showItemInFolder(path: string): Promise<void>;
+
+  readTextFile(path: string): Promise<string>;
+  /** Atomic write (temp file + rename) so a crash never corrupts a project. */
+  writeTextFile(path: string, contents: string): Promise<void>;
+  /** Atomic binary write (exported frames, thumbnails). */
+  writeBinaryFile(path: string, data: Uint8Array): Promise<void>;
+  fileExists(path: string): Promise<boolean>;
+  pathRelative(from: string, to: string): Promise<string>;
+  pathResolve(...parts: string[]): Promise<string>;
+  /** Converts a local file path to a URL the renderer can load (custom apex-media:// protocol). */
+  mediaUrl(path: string): string;
+  /** Absolute paths of files dropped on the window (Electron webUtils). */
+  pathForFile(file: File): string;
+
+  getRecentProjects(): Promise<{ path: string; name: string; openedAt: string }[]>;
+  addRecentProject(path: string, name: string): Promise<void>;
+  getAutosaveDir(): Promise<string>;
+
+  getSetting<T>(key: string, fallback: T): Promise<T>;
+  setSetting<T>(key: string, value: T): Promise<void>;
+
+  setTitle(title: string): void;
+  setDocumentEdited(edited: boolean): void;
+  /** Main process asks the renderer whether it may close (unsaved changes). */
+  onCloseRequest(cb: () => Promise<boolean>): void;
+  /** Native menu → renderer command ids, e.g. "file.save", "edit.undo". */
+  onMenuCommand(cb: (command: string) => void): () => void;
+  /** File opened via double-click on .apex or command line. */
+  onOpenFile(cb: (path: string) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    apex: ApexBridge;
+  }
+}

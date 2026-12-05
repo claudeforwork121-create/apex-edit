@@ -1,0 +1,285 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, shell, screen } from "electron";
+import path from "node:path";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import { Readable } from "node:stream";
+// Resolved at build time to packages/engine/src/main or the stub (see scripts/build-main.mjs).
+import { registerEngineMain } from "apex-engine-main";
+import { buildMenu } from "./menu";
+import { Settings } from "./settings";
+
+const isDev = !app.isPackaged;
+const APP_NAME = "Apex Edit";
+let mainWindow: BrowserWindow | null = null;
+let pendingOpenFile: string | null = null;
+let allowClose = false;
+
+app.setName(APP_NAME);
+if (process.platform === "win32") app.setAppUserModelId("com.apexaero.apexedit");
+
+// GPU: we want every bit of the RTX card.
+app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("enable-zero-copy");
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+app.commandLine.appendSwitch("enable-features", "Vulkan,WebGPU,PlatformHEVCDecoderSupport,PlatformHEVCEncoderSupport,SharedArrayBuffer");
+app.commandLine.appendSwitch("force_high_performance_gpu");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=8192");
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "apex-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
+]);
+
+// Single instance: a second launch (e.g. double-clicking a .apex file) focuses this window.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_e, argv) => {
+    const file = findProjectArg(argv);
+    if (file) sendOpenFile(file);
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+function findProjectArg(argv: string[]): string | null {
+  const f = argv.slice(1).find((a) => a.toLowerCase().endsWith(".apex") && fs.existsSync(a));
+  return f ? path.resolve(f) : null;
+}
+
+function sendOpenFile(file: string) {
+  if (mainWindow && !mainWindow.webContents.isLoading()) mainWindow.webContents.send("apex:open-file", file);
+  else pendingOpenFile = file;
+}
+
+/* ---------------- apex-media:// protocol (range-capable local file streaming) ---------------- */
+
+const MIME: Record<string, string> = {
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+  ".webm": "video/webm", ".avi": "video/x-msvideo", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+  ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+  ".gif": "image/gif", ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff",
+  ".exr": "image/x-exr", ".hdr": "image/vnd.radiance", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json",
+};
+
+export function decodeMediaUrl(url: string): string {
+  // apex-media://local/<encodeURIComponent(absPath)>
+  const u = new URL(url);
+  return decodeURIComponent(u.pathname.replace(/^\//, ""));
+}
+
+function registerMediaProtocol() {
+  protocol.handle("apex-media", async (request) => {
+    try {
+      const filePath = decodeMediaUrl(request.url);
+      const stat = await fsp.stat(filePath);
+      const size = stat.size;
+      const type = MIME[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
+      const range = request.headers.get("range");
+      const common = { "Accept-Ranges": "bytes", "Content-Type": type, "Access-Control-Allow-Origin": "*" };
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range);
+        let start = m && m[1] ? parseInt(m[1], 10) : 0;
+        let end = m && m[2] ? parseInt(m[2], 10) : size - 1;
+        if (m && !m[1] && m[2]) { start = size - parseInt(m[2], 10); end = size - 1; } // suffix range
+        if (start >= size || end >= size || start > end) {
+          return new Response(null, { status: 416, headers: { ...common, "Content-Range": `bytes */${size}` } });
+        }
+        const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 4 * 1024 * 1024 });
+        return new Response(Readable.toWeb(stream) as ReadableStream, {
+          status: 206,
+          headers: { ...common, "Content-Length": String(end - start + 1), "Content-Range": `bytes ${start}-${end}/${size}` },
+        });
+      }
+      const stream = fs.createReadStream(filePath, { highWaterMark: 4 * 1024 * 1024 });
+      return new Response(Readable.toWeb(stream) as ReadableStream, { status: 200, headers: { ...common, "Content-Length": String(size) } });
+    } catch (err) {
+      return new Response(String(err), { status: 404 });
+    }
+  });
+}
+
+/* ---------------- window ---------------- */
+
+function createWindow(settings: Settings) {
+  const saved = settings.get<{ x?: number; y?: number; width: number; height: number; maximized: boolean }>("window", {
+    width: 1600, height: 960, maximized: true,
+  });
+  // Make sure the saved position is still on a connected display.
+  const onScreen = saved.x !== undefined && saved.y !== undefined &&
+    screen.getAllDisplays().some((d) => {
+      const b = d.workArea;
+      return saved.x! >= b.x - 50 && saved.y! >= b.y - 50 && saved.x! < b.x + b.width && saved.y! < b.y + b.height;
+    });
+
+  mainWindow = new BrowserWindow({
+    title: APP_NAME,
+    width: saved.width,
+    height: saved.height,
+    ...(onScreen ? { x: saved.x, y: saved.y } : {}),
+    minWidth: 1100,
+    minHeight: 680,
+    backgroundColor: "#141518",
+    show: false,
+    icon: path.join(__dirname, "../../build/icon.png"),
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  });
+
+  if (saved.maximized) mainWindow.maximize();
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+
+  const persistBounds = () => {
+    if (!mainWindow) return;
+    const b = mainWindow.getNormalBounds();
+    settings.set("window", { ...b, maximized: mainWindow.isMaximized() });
+  };
+  mainWindow.on("resize", persistBounds);
+  mainWindow.on("move", persistBounds);
+
+  mainWindow.on("close", (e) => {
+    if (allowClose || !mainWindow) return;
+    e.preventDefault();
+    mainWindow.webContents.send("apex:close-request");
+  });
+  mainWindow.on("closed", () => { mainWindow = null; });
+
+  // Links open in the real browser, never inside the app.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith("http://localhost") && !url.startsWith("file://")) e.preventDefault();
+  });
+
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (pendingOpenFile) {
+      mainWindow?.webContents.send("apex:open-file", pendingOpenFile);
+      pendingOpenFile = null;
+    }
+  });
+
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    if (details.reason === "clean-exit") return;
+    const choice = dialog.showMessageBoxSync({
+      type: "error",
+      title: APP_NAME,
+      message: "The editor window crashed.",
+      detail: `Reason: ${details.reason}. Your autosave is kept. Reload the editor?`,
+      buttons: ["Reload", "Quit"],
+    });
+    if (choice === 0) mainWindow?.reload(); else { allowClose = true; app.quit(); }
+  });
+
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    void mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else {
+    void mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
+  }
+}
+
+/* ---------------- IPC: app shell services ---------------- */
+
+function registerIpc(settings: Settings) {
+  ipcMain.handle("apex:open-dialog", async (_e, opts: { title?: string; filters?: Electron.FileFilter[]; multi?: boolean; directory?: boolean }) => {
+    if (!mainWindow) return [];
+    const props: ("openFile" | "openDirectory" | "multiSelections")[] = [opts?.directory ? "openDirectory" : "openFile"];
+    if (opts?.multi) props.push("multiSelections");
+    const res = await dialog.showOpenDialog(mainWindow, { title: opts?.title, filters: opts?.filters, properties: props });
+    return res.canceled ? [] : res.filePaths;
+  });
+  ipcMain.handle("apex:save-dialog", async (_e, opts: { title?: string; defaultPath?: string; filters?: Electron.FileFilter[] }) => {
+    if (!mainWindow) return null;
+    const res = await dialog.showSaveDialog(mainWindow, { title: opts?.title, defaultPath: opts?.defaultPath, filters: opts?.filters });
+    return res.canceled || !res.filePath ? null : res.filePath;
+  });
+  ipcMain.handle("apex:show-in-folder", (_e, p: string) => shell.showItemInFolder(String(p)));
+  ipcMain.handle("apex:read-text", (_e, p: string) => fsp.readFile(String(p), "utf8"));
+  ipcMain.handle("apex:write-text", async (_e, p: string, contents: string) => {
+    const target = String(p);
+    const tmp = `${target}.tmp-${process.pid}`;
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.writeFile(tmp, String(contents), "utf8");
+    await fsp.rename(tmp, target);
+  });
+  ipcMain.handle("apex:write-binary", async (_e, p: string, data: Uint8Array) => {
+    const target = String(p);
+    if (!(data instanceof Uint8Array)) throw new Error("writeBinaryFile expects a Uint8Array");
+    const tmp = `${target}.tmp-${process.pid}`;
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.writeFile(tmp, data);
+    await fsp.rename(tmp, target);
+  });
+  ipcMain.handle("apex:exists", async (_e, p: string) => {
+    try { await fsp.access(String(p)); return true; } catch { return false; }
+  });
+  ipcMain.handle("apex:path-relative", (_e, from: string, to: string) => path.relative(String(from), String(to)));
+  ipcMain.handle("apex:path-resolve", (_e, parts: string[]) => path.resolve(...parts.map(String)));
+  ipcMain.handle("apex:recent-get", () => settings.get("recentProjects", [] as { path: string; name: string; openedAt: string }[]));
+  ipcMain.handle("apex:recent-add", (_e, p: string, name: string) => {
+    const list = settings.get("recentProjects", [] as { path: string; name: string; openedAt: string }[])
+      .filter((r) => r.path !== p);
+    list.unshift({ path: String(p), name: String(name), openedAt: new Date().toISOString() });
+    settings.set("recentProjects", list.slice(0, 15));
+    if (process.platform === "win32") app.addRecentDocument(String(p));
+  });
+  ipcMain.handle("apex:autosave-dir", async () => {
+    const dir = path.join(app.getPath("userData"), "Autosave");
+    await fsp.mkdir(dir, { recursive: true });
+    return dir;
+  });
+  ipcMain.handle("apex:setting-get", (_e, key: string, fallback: unknown) => settings.get(String(key), fallback));
+  ipcMain.handle("apex:setting-set", (_e, key: string, value: unknown) => settings.set(String(key), value));
+  ipcMain.on("apex:set-title", (_e, title: string) => mainWindow?.setTitle(String(title)));
+  ipcMain.on("apex:set-edited", (_e, edited: boolean) => mainWindow?.setDocumentEdited(Boolean(edited)));
+  ipcMain.on("apex:close-response", (_e, ok: boolean) => {
+    if (ok) { allowClose = true; mainWindow?.close(); }
+  });
+}
+
+/* ---------------- boot ---------------- */
+
+app.whenReady().then(() => {
+  nativeTheme.themeSource = "dark";
+  const settings = new Settings(path.join(app.getPath("userData"), "settings.json"));
+  registerMediaProtocol();
+  registerIpc(settings);
+  try {
+    registerEngineMain({
+      ipcMain,
+      app,
+      engineResourcesDir: isDev ? path.resolve(__dirname, "../../../../packages/engine/resources") : path.join(process.resourcesPath, "engine"),
+      isDev,
+    });
+  } catch (err) {
+    console.error("[engine] main-process registration failed", err);
+  }
+  Menu.setApplicationMenu(buildMenu((cmd) => mainWindow?.webContents.send("apex:menu", cmd), isDev));
+  pendingOpenFile = findProjectArg(process.argv);
+  createWindow(settings);
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(settings);
+  });
+}).catch((err) => {
+  dialog.showErrorBox(APP_NAME, `Failed to start: ${String(err)}`);
+  app.quit();
+});
+
+app.on("window-all-closed", () => {
+  app.quit();
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[main] uncaught", err);
+});

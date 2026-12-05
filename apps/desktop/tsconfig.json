@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": [],
+    "paths": { "apex-engine": ["../../packages/engine-stub/src/index.ts"] }
+  },
+  "include": ["src/renderer", "src/env.d.ts"]
+}

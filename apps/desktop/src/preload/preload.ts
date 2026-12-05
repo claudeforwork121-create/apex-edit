@@ -1,0 +1,57 @@
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { ApexBridge } from "@apex/contract";
+// Resolved at build time to packages/engine/src/preload or the stub.
+import { exposeEngineBridge } from "apex-engine-preload";
+
+let closeHandler: (() => Promise<boolean>) | null = null;
+ipcRenderer.on("apex:close-request", async () => {
+  let ok = true;
+  try {
+    ok = closeHandler ? await closeHandler() : true;
+  } catch {
+    ok = true;
+  }
+  ipcRenderer.send("apex:close-response", ok);
+});
+
+const bridge: ApexBridge = {
+  platform: process.platform as ApexBridge["platform"],
+  versions: {
+    app: process.env.npm_package_version ?? "0.1.0",
+    electron: process.versions.electron ?? "",
+    chrome: process.versions.chrome ?? "",
+    node: process.versions.node ?? "",
+  },
+  openFileDialog: (opts) => ipcRenderer.invoke("apex:open-dialog", opts),
+  saveFileDialog: (opts) => ipcRenderer.invoke("apex:save-dialog", opts),
+  showItemInFolder: (p) => ipcRenderer.invoke("apex:show-in-folder", p),
+  readTextFile: (p) => ipcRenderer.invoke("apex:read-text", p),
+  writeTextFile: (p, c) => ipcRenderer.invoke("apex:write-text", p, c),
+  writeBinaryFile: (p, d) => ipcRenderer.invoke("apex:write-binary", p, d),
+  fileExists: (p) => ipcRenderer.invoke("apex:exists", p),
+  pathRelative: (from, to) => ipcRenderer.invoke("apex:path-relative", from, to),
+  pathResolve: (...parts) => ipcRenderer.invoke("apex:path-resolve", parts),
+  mediaUrl: (p) => `apex-media://local/${encodeURIComponent(p)}`,
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  getRecentProjects: () => ipcRenderer.invoke("apex:recent-get"),
+  addRecentProject: (p, name) => ipcRenderer.invoke("apex:recent-add", p, name),
+  getAutosaveDir: () => ipcRenderer.invoke("apex:autosave-dir"),
+  getSetting: (key, fallback) => ipcRenderer.invoke("apex:setting-get", key, fallback),
+  setSetting: (key, value) => ipcRenderer.invoke("apex:setting-set", key, value),
+  setTitle: (t) => ipcRenderer.send("apex:set-title", t),
+  setDocumentEdited: (e) => ipcRenderer.send("apex:set-edited", e),
+  onCloseRequest: (cb) => { closeHandler = cb; },
+  onMenuCommand: (cb) => {
+    const h = (_e: Electron.IpcRendererEvent, cmd: string) => cb(cmd);
+    ipcRenderer.on("apex:menu", h);
+    return () => ipcRenderer.removeListener("apex:menu", h);
+  },
+  onOpenFile: (cb) => {
+    const h = (_e: Electron.IpcRendererEvent, p: string) => cb(p);
+    ipcRenderer.on("apex:open-file", h);
+    return () => ipcRenderer.removeListener("apex:open-file", h);
+  },
+};
+
+contextBridge.exposeInMainWorld("apex", bridge);
+exposeEngineBridge(contextBridge, ipcRenderer);

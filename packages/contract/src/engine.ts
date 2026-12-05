@@ -1,0 +1,301 @@
+/**
+ * The Engine API. The UI half codes ONLY against this interface; the engine half
+ * implements it in packages/engine. packages/engine-stub implements it with fake
+ * output so the UI can run before the real engine exists.
+ *
+ * Process model (Electron):
+ *  - The engine's renderer part runs in the UI's renderer process (it needs
+ *    WebGL2/WebGPU, WebCodecs and WebAudio there).
+ *  - The engine's main-process part (FFmpeg/ffprobe, file streaming, proxy
+ *    generation, export muxing) is registered by apps/desktop's main.ts via
+ *    `registerEngineMain()` exported from packages/engine/main.
+ */
+import type { Flicks, Rational } from "./time";
+import type {
+  Id, MediaAsset, Project, ParamValue, Model3DFormat, Color,
+} from "./project";
+
+/* ------------------------------------------------------------------ */
+/* Events                                                             */
+/* ------------------------------------------------------------------ */
+
+export type PlaybackState = "stopped" | "playing" | "paused" | "buffering";
+
+export interface PlaybackStats {
+  /** Frames actually presented per second over the last ~1 s. */
+  fps: number;
+  droppedFrames: number;
+  decodeMsAvg: number;
+  renderMsAvg: number;
+  previewScale: number; // 1, 0.5, 0.25 ...
+  gpuMemoryMB?: number;
+}
+
+export interface EngineEvents {
+  /** Playhead moved. Fires every presented frame during playback (UI throttles). */
+  time: (t: Flicks) => void;
+  state: (s: PlaybackState) => void;
+  stats: (s: PlaybackStats) => void;
+  /** Audio meter levels in dBFS, per channel, ~30 Hz. */
+  meters: (levelsDb: number[], peaksDb: number[]) => void;
+  /** Non-fatal problem the UI should show (missing codec, offline media...). */
+  warning: (w: { code: string; message: string; mediaId?: Id }) => void;
+  error: (e: { code: string; message: string; fatal: boolean }) => void;
+  /** Background job progress (proxy generation, waveform analysis, imports). */
+  job: (j: JobStatus) => void;
+}
+
+export interface JobStatus {
+  id: Id;
+  kind: "import" | "proxy" | "waveform" | "thumbnails" | "export" | "model-convert";
+  label: string;
+  progress: number; // 0..1
+  state: "queued" | "running" | "done" | "failed" | "cancelled";
+  error?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Registries (engine owns them; UI builds inspectors from them)      */
+/* ------------------------------------------------------------------ */
+
+export type ParamType = "number" | "angle" | "percent" | "boolean" | "enum" | "color" | "vec2" | "vec3" | "string" | "curve";
+
+export interface ParamDescriptor {
+  key: string;
+  label: string;
+  type: ParamType;
+  default: ParamValue;
+  min?: number;
+  max?: number;
+  /** Soft range for sliders (values outside are still allowed when typed). */
+  softMin?: number;
+  softMax?: number;
+  step?: number;
+  unit?: string; // "px", "°", "%", "dB", "K"...
+  options?: { value: string; label: string }[]; // enum
+  animatable: boolean;
+  group?: string; // inspector section header
+}
+
+export interface EffectDescriptor {
+  type: string; // "color.lift-gamma-gain"
+  label: string;
+  category: "Color" | "Blur & Sharpen" | "Distort" | "Stylize" | "Keying" | "Generate" | "Time" | "Transform" | "Audio" | "Utility";
+  /** Which clip kinds it can be applied to. */
+  appliesTo: ("video" | "audio")[];
+  params: ParamDescriptor[];
+  description?: string;
+}
+
+export interface TransitionDescriptor {
+  type: string; // "dissolve.cross"
+  label: string;
+  category: "Dissolve" | "Wipe" | "Slide" | "Zoom" | "Light" | "3D" | "Audio";
+  appliesTo: ("video" | "audio")[];
+  defaultDuration: Flicks;
+  params: ParamDescriptor[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Capabilities                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface EngineCapabilities {
+  gpuName: string;
+  renderBackend: "webgpu" | "webgl2";
+  hardwareDecode: { codec: string; maxWidth: number; maxHeight: number; maxFps: number; tenBit: boolean }[];
+  encoders: EncoderInfo[];
+  importExtensions: { video: string[]; audio: string[]; image: string[]; model3d: string[] };
+  model3dFormats: Model3DFormat[];
+  maxPreviewResolution: { width: number; height: number };
+}
+
+export interface EncoderInfo {
+  id: string; // "h264_nvenc", "hevc_nvenc", "av1_nvenc", "prores_ks", "libx264"...
+  label: string; // "H.264 (NVIDIA NVENC)"
+  codec: "h264" | "hevc" | "av1" | "prores" | "dnxhr" | "vp9" | "png" | "gif";
+  hardware: boolean;
+  containers: ("mp4" | "mov" | "mkv" | "webm" | "mxf" | "gif" | "png-sequence")[];
+  maxWidth: number;
+  maxHeight: number;
+  maxFps: number;
+  tenBit: boolean;
+  alpha: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Export                                                             */
+/* ------------------------------------------------------------------ */
+
+export interface ExportJob {
+  sequenceId: Id;
+  outputPath: string;
+  range: { start: Flicks; end: Flicks };
+  video?: {
+    encoderId: string;
+    container: EncoderInfo["containers"][number];
+    width: number;
+    height: number;
+    fps: Rational;
+    rateControl: { mode: "cbr" | "vbr"; bitrateKbps: number; maxBitrateKbps?: number } | { mode: "cq"; quality: number };
+    profile?: string; // "high", "main10"...
+    tenBit: boolean;
+    preset: "fastest" | "fast" | "balanced" | "quality" | "best";
+    keyframeIntervalSec: number;
+    colorSpace: "rec709" | "rec2020-pq" | "rec2020-hlg";
+    alpha?: boolean;
+  };
+  audio?: {
+    codec: "aac" | "opus" | "pcm_s16le" | "pcm_s24le" | "flac" | "mp3";
+    bitrateKbps: number;
+    sampleRate: number;
+    channels: 1 | 2;
+  };
+  /** Render with full-res sources even if proxies exist (always true for final export). */
+  useProxies: false;
+  /** Motion-blur / temporal supersampling samples for 3D scenes (1 = off). */
+  temporalSamples: number;
+}
+
+export interface ExportProgress {
+  framesDone: number;
+  framesTotal: number;
+  fps: number;
+  etaSec: number;
+  phase: "preparing" | "rendering" | "muxing" | "done";
+  /** Small preview of the latest frame (optional, ~2 Hz). */
+  preview?: ImageBitmap;
+}
+
+export interface ExportHandle {
+  done: Promise<{ outputPath: string; durationSec: number; sizeBytes: number }>;
+  cancel(): void;
+}
+
+export interface ExportPreset {
+  id: string;
+  label: string; // "YouTube 4K 120fps (HEVC NVENC)"
+  job: Omit<ExportJob, "sequenceId" | "outputPath" | "range">;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D viewport (interactive scene editing)                            */
+/* ------------------------------------------------------------------ */
+
+export type GizmoMode = "translate" | "rotate" | "scale" | "none";
+export type ViewportShading = "solid" | "material" | "rendered" | "wireframe";
+
+export interface SceneViewport {
+  /** Render the scene at this scene time. */
+  setTime(t: Flicks): void;
+  /** Look through the editor (free) camera, or through a scene camera. */
+  setViewCamera(cameraId: Id | "editor"): void;
+  setShading(mode: ViewportShading): void;
+  setGrid(visible: boolean): void;
+  /** Orbit/pan/zoom of the editor camera is handled by the engine (mouse on canvas). */
+  frameObjects(ids: Id[]): void;
+  setSelection(ids: Id[]): void;
+  setGizmo(mode: GizmoMode, space: "local" | "world"): void;
+  setSnap(snap: { translate?: number; rotateDeg?: number; scale?: number } | null): void;
+  /** Object under a canvas pixel, or null. */
+  pick(x: number, y: number): Id | null;
+  /** Current editor camera as a transform, so the UI can "create camera from view". */
+  getEditorCameraTransform(): { position: [number, number, number]; rotation: [number, number, number]; focalLengthMm: number };
+  /**
+   * Fired while the user drags a gizmo (live) and once at release (final=true).
+   * The UI writes the final value into the project (+ keyframe if auto-key is on).
+   */
+  onTransform(cb: (e: { objectId: Id; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; final: boolean }) => void): () => void;
+  onSelect(cb: (ids: Id[], additive: boolean) => void): () => void;
+  resize(width: number, height: number, devicePixelRatio: number): void;
+  dispose(): void;
+}
+
+/* ------------------------------------------------------------------ */
+/* The Engine                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface Engine {
+  /** Attach to the program monitor canvas. Called once after mount. */
+  init(opts: { programCanvas: HTMLCanvasElement; audioContext?: AudioContext }): Promise<void>;
+  getCapabilities(): EngineCapabilities;
+
+  /* ---- project ---- */
+  /** Give the engine the latest immutable project snapshot (call after every edit). */
+  setProject(project: Project): void;
+  setActiveSequence(sequenceId: Id): void;
+
+  /* ---- media ---- */
+  /** Probe + register a file (video/audio/image/3D). Returns a ready MediaAsset (id assigned by engine). */
+  importFile(path: string): Promise<MediaAsset>;
+  /** Re-point an offline asset at a new path. */
+  relink(mediaId: Id, newPath: string): Promise<MediaAsset>;
+  /** Filmstrip thumbnails for timeline clips / bin. Engine caches. */
+  getThumbnail(mediaId: Id, sourceTime: Flicks, height: number): Promise<ImageBitmap>;
+  /** Audio peaks for waveforms: min/max pairs per bucket, normalised -1..1. */
+  getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array>;
+  generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void>;
+  setUseProxies(on: boolean): void;
+
+  /* ---- transport ---- */
+  play(): void;
+  pause(): void;
+  /** Accurate seek; resolves when the frame is on screen. */
+  seek(t: Flicks): Promise<void>;
+  /** J/K/L shuttle: 1, 2, 4, 8, -1, -2, ... and 0 for paused. */
+  setRate(rate: number): void;
+  setLoop(range: { start: Flicks; end: Flicks } | null): void;
+  stepFrames(n: number): Promise<void>;
+  getTime(): Flicks;
+  getState(): PlaybackState;
+  /** "auto" drops resolution to hold real-time frame rate. */
+  setPreviewQuality(q: "full" | "half" | "quarter" | "auto"): void;
+  /** Program monitor canvas size changed. */
+  resizeProgram(width: number, height: number, devicePixelRatio: number): void;
+  setMasterVolume(gain: number): void;
+
+  /** Render one frame of the active sequence (scopes, snapshots, "export frame"). */
+  renderFrame(t: Flicks, opts?: { width?: number; height?: number }): Promise<ImageBitmap>;
+  /** Video scopes computed on the GPU from the current program frame. */
+  getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>>;
+
+  /* ---- source monitor ---- */
+  /** Preview a raw media asset (not the sequence) on a second canvas. */
+  openSource(canvas: HTMLCanvasElement, mediaId: Id): Promise<SourcePlayer>;
+
+  /* ---- 3D ---- */
+  createSceneViewport(canvas: HTMLCanvasElement, sceneId: Id): Promise<SceneViewport>;
+  /** Render a scene thumbnail/poster. */
+  renderSceneThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap>;
+
+  /* ---- registries ---- */
+  listEffects(): EffectDescriptor[];
+  listTransitions(): TransitionDescriptor[];
+  listExportPresets(): ExportPreset[];
+  listFonts(): Promise<string[]>;
+
+  /* ---- export ---- */
+  startExport(job: ExportJob, onProgress: (p: ExportProgress) => void): ExportHandle;
+
+  /* ---- events ---- */
+  on<K extends keyof EngineEvents>(event: K, cb: EngineEvents[K]): () => void;
+
+  dispose(): void;
+}
+
+export interface SourcePlayer {
+  play(): void;
+  pause(): void;
+  seek(t: Flicks): Promise<void>;
+  setRate(rate: number): void;
+  getTime(): Flicks;
+  onTime(cb: (t: Flicks) => void): () => void;
+  resize(width: number, height: number, dpr: number): void;
+  dispose(): void;
+}
+
+/** Factory every engine package exports as its default. */
+export type CreateEngine = () => Engine;
+
+/** Helper used by both halves. */
+export const DEFAULT_BACKGROUND: Color = [0, 0, 0, 1];
