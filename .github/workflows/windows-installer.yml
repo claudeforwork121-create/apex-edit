@@ -22,6 +22,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - name: Fetch engine native resources (FFmpeg w/ NVENC)
+        if: hashFiles('packages/engine/package.json') != ''
         run: npm run fetch-resources -w @apex/engine --if-present
       - name: Build installer
         run: npm run dist:win
