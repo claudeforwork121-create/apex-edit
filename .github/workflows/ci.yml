@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main, ui, engine]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build app
+        run: npm run build
+      - name: UI smoke test (headless Electron, fails on any console error)
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run smoke -w @apex/desktop
+        env:
+          APEX_SMOKE_OUT: ${{ runner.temp }}/smoke
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore
