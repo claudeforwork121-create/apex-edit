@@ -18,6 +18,19 @@ The work is split between two Claude accounts. Each one writes code **only in it
 
 Read [`docs/CONTRACT.md`](docs/CONTRACT.md) before writing any code.
 
+## Install (Windows)
+
+1. Open the repo on GitHub → **Actions** → **Windows installer** → the latest green run.
+2. Download the **Apex-Edit-Setup** artifact, unzip it, and run `Apex-Edit-Setup-x.y.z.exe`.
+3. It installs per-user, puts **Apex Edit** on your desktop and Start menu, and opens `.apex` project files.
+
+Tagged versions (`v0.2.0`, etc.) are also attached to **Releases**.
+
+## Status
+
+- UI half: [`apps/desktop/STATUS.md`](apps/desktop/STATUS.md)
+- Engine half: `packages/engine/STATUS.md`
+
 ## Run it
 
 ```bash
