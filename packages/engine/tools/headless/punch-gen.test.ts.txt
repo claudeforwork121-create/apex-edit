@@ -1,0 +1,94 @@
+// Generates the Halo punch test scene data (copied into packages/engine/test to run, then removed).
+import { it } from "vitest";
+import fs from "node:fs";
+import * as THREE from "three";
+import { parseModel } from "../src/scene/model-loader";
+const g = globalThis as any; if (!g.ProgressEvent) g.ProgressEvent = class extends Event {};
+const F = 705_600_000;
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
+const DEG = 180 / Math.PI;
+const CURL_SIGN = Number(process.env.CURL_SIGN ?? "1");
+
+it("punch", async () => {
+  const b = fs.readFileSync("/tmp/fx/halo/source/Atlasted MK IV.fbx");
+  const m = await parseModel("fbx", b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+  const root = m.root;
+  const bones: Record<string, THREE.Object3D> = {};
+  root.traverse((o) => { if ((o as THREE.Bone).isBone) bones[o.name] = o; });
+  const rest = new Map<string, THREE.Quaternion>(Object.entries(bones).map(([n, o]) => [n, o.quaternion.clone()]));
+  const reset = () => { for (const [n, q] of rest) bones[n]!.quaternion.copy(q); root.updateMatrixWorld(true); };
+  const wq = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
+  const wp = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+  const setWorldQ = (o: THREE.Object3D, q: THREE.Quaternion) => { const pq = wq(o.parent!); o.quaternion.copy(pq.invert().multiply(q)); o.updateMatrixWorld(true); };
+  const rotWorld = (o: THREE.Object3D, q: THREE.Quaternion) => setWorldQ(o, q.clone().multiply(wq(o)));
+  const aim = (bn: string, cn: string, dir: THREE.Vector3) => {
+    const bo = bones[bn]!, c = bones[cn]!;
+    const cur = wp(c).sub(wp(bo)).normalize();
+    rotWorld(bo, new THREE.Quaternion().setFromUnitVectors(cur, dir.clone().normalize()));
+  };
+  /** Curl fingers toward the palm. The palm normal comes from the hand's own frame, so it works in any arm pose. */
+  const curl = (side: "L" | "R", amt: number) => {
+    const wrist = bones[`${side === "R" ? "Right" : "Left"}_wrist`]!;
+    const handDir = wp(bones[`MiddleFinger1_${side}`]!).sub(wp(wrist)).normalize();
+    const across = wp(bones[`IndexFinger1_${side}`]!).sub(wp(bones[`LittleFinger1_${side}`]!)).normalize();
+    const palm = new THREE.Vector3().crossVectors(handDir, across).normalize().multiplyScalar(side === "R" ? CURL_SIGN : -CURL_SIGN);
+    for (const f of ["Index", "Middle", "Ring", "Little", "Thumb"]) {
+      const k = f === "Thumb" ? 0.45 : 1;
+      for (const j of [1, 2, 3]) {
+        const bo = bones[`${f}${f === "Thumb" ? "" : "Finger"}${j}_${side}`];
+        const ch = bones[`${f}${f === "Thumb" ? "" : "Finger"}${j + 1}_${side}`] ?? bones[`${f}${f === "Thumb" ? "" : "Finger"}${j}_${side}_end`];
+        if (!bo || !ch) continue;
+        const dir = wp(ch).sub(wp(bo)).normalize();
+        const axis = new THREE.Vector3().crossVectors(dir, palm).normalize(); // rotating dir about this moves the tip toward the palm
+        rotWorld(bo, new THREE.Quaternion().setFromAxisAngle(axis, amt * k));
+      }
+    }
+  };
+  const yaw = (bn: string, deg: number) => rotWorld(bones[bn]!, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), deg / DEG));
+
+  type Pose = { chest: number; rU: THREE.Vector3; rF: THREE.Vector3; lU: THREE.Vector3; lF: THREE.Vector3; hipsX: number; dip: number };
+  const guard: Pose = { chest: 0, rU: V(0.35, -0.8, 0.35), rF: V(0.45, 0.88, -0.2), lU: V(0.4, -0.75, -0.4), lF: V(0.5, 0.85, 0.2), hipsX: 0, dip: 0 };
+  const keys: [number, Pose][] = [
+    [0.0, guard],
+    [0.5, { ...guard, hipsX: 1.5 }],
+    [0.8, { chest: -22, rU: V(-0.35, -0.65, 0.65), rF: V(0.55, 0.8, 0.1), lU: V(0.45, -0.7, -0.45), lF: V(0.5, 0.85, 0.2), hipsX: 2, dip: -1 }],
+    [1.0, { chest: 32, rU: V(1, 0.06, -0.12), rF: V(1, 0.05, -0.14), lU: V(0.2, -0.8, -0.5), lF: V(0.3, 0.9, 0.3), hipsX: 6, dip: -2 }],
+    [1.25, { chest: 30, rU: V(1, 0.08, -0.1), rF: V(1, 0.06, -0.12), lU: V(0.2, -0.8, -0.5), lF: V(0.3, 0.9, 0.3), hipsX: 6.5, dip: -2 }],
+    [1.8, { ...guard, hipsX: 6.5 }],
+    [2.5, { ...guard, hipsX: 6.5 }],
+  ];
+  const tracked = ["Chest", "Right_arm", "Right_elbow", "Left_arm", "Left_elbow", ...Object.keys(bones).filter((n) => /Finger|Thumb/.test(n) && !n.endsWith("_end"))];
+  const poseKeys: Record<string, { t: number; v: [number, number, number] }[]> = {};
+  let strike: { wristQ: THREE.Quaternion; wristP: THREE.Vector3; forearm: THREE.Vector3 } | null = null;
+  for (const [ts, p] of keys) {
+    reset();
+    yaw("Chest", p.chest);
+    aim("Right_arm", "Right_elbow", p.rU); aim("Right_elbow", "Right_wrist", p.rF);
+    aim("Left_arm", "Left_elbow", p.lU); aim("Left_elbow", "Left_wrist", p.lF);
+    curl("R", 1.4); curl("L", 1.4);
+    root.updateMatrixWorld(true);
+    if (ts === 1.0) strike = { wristQ: wq(bones.Right_wrist!), wristP: wp(bones.Right_wrist!), forearm: wp(bones.Right_wrist!).sub(wp(bones.Right_elbow!)).normalize() };
+    for (const n of tracked) {
+      const delta = rest.get(n)!.clone().invert().multiply(bones[n]!.quaternion);
+      const e = new THREE.Euler().setFromQuaternion(delta, "XYZ");
+      const v: [number, number, number] = [e.x * DEG, e.y * DEG, e.z * DEG];
+      const prev = poseKeys[n]?.at(-1)?.v;
+      if (prev) for (let i = 0; i < 3; i++) { while (v[i]! - prev[i]! > 180) v[i]! -= 360; while (v[i]! - prev[i]! < -180) v[i]! += 360; }
+      (poseKeys[n] ??= []).push({ t: Math.round(ts * F), v });
+    }
+  }
+  // Fist camera: rigid on the right wrist, above and outside the forearm, looking forward past the fist.
+  const s = strike!;
+  const up = new THREE.Vector3(0, 1, 0), out = new THREE.Vector3(0, 0, 1);
+  const camP = s.wristP.clone().addScaledVector(s.forearm, -7).addScaledVector(up, 6).addScaledVector(out, 7);
+  const target = s.wristP.clone().addScaledVector(s.forearm, 40).addScaledVector(up, -3);
+  const camQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(camP, target, up));
+  const inv = s.wristQ.clone().invert();
+  const lp = camP.clone().sub(s.wristP).applyQuaternion(inv);
+  const le = new THREE.Euler().setFromQuaternion(inv.clone().multiply(camQ), "XYZ");
+  const kf = (arr: { t: number; v: unknown }[]) => ({ value: arr[0]!.v, keyframes: arr.map((k, i) => ({ id: `k${i}`, t: k.t, v: k.v, interp: "bezier" })) });
+  const z = (v: unknown) => ({ value: v });
+  const poses = Object.fromEntries(Object.entries(poseKeys).map(([n, ks]) => [n, { position: z([0, 0, 0]), rotation: kf(ks), scale: z([1, 1, 1]) }]));
+  const hips = keys.map(([ts, p]) => ({ t: Math.round(ts * F), v: [p.hipsX, p.dip, 0] }));
+  fs.writeFileSync("/home/claude/work/punch.json", JSON.stringify({ poses, hips, fistCam: { position: lp.toArray(), rotation: [le.x * DEG, le.y * DEG, le.z * DEG] }, duration: Math.round(2.5 * F) }));
+}, 120000);
