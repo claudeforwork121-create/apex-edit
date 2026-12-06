@@ -3,6 +3,7 @@ import { openProjectCmd, openProjectPath, importCmd } from "../commands";
 import { useEditor } from "../state/store";
 import { newProject, newSequence, defaultSequenceSettings } from "../model/factory";
 import { Icon } from "../ui/icons";
+import monogram from "../assets/monogram-tile.png";
 
 const STARTERS = [
   { label: "4K · 120 fps", w: 3840, h: 2160, fps: { num: 120, den: 1 } },
@@ -29,7 +30,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
     <div className="welcome">
       <div className="welcome-card">
         <div>
-          <div className="brand" style={{ fontSize: 14, marginBottom: 18 }}><span className="brand-mark" /> Apex Edit</div>
+          <div className="brand" style={{ fontSize: 14, marginBottom: 18 }}><img className="brand-mark" src={monogram} alt="" style={{ width: 40, height: 40 }} /> Apex Edit</div>
           <h1>Start editing</h1>
           <div className="sub">4K up to 120 fps, GPU-accelerated, with a built-in 3D animation layer.</div>
           <div className="actions">

@@ -15,6 +15,7 @@ import { Scopes } from "./panels/Scopes";
 import { SceneEditor } from "./panels/scene/SceneEditor";
 import { Dialogs } from "./panels/Dialogs";
 import { Welcome } from "./panels/Welcome";
+import monogram from "./assets/monogram-tile.png";
 
 function TopBar() {
   const workspace = useEditor((s) => s.workspace);
@@ -26,7 +27,7 @@ function TopBar() {
   const redoLabel = useEditor((s) => s.future[0]?.label);
   return (
     <div className="topbar">
-      <div className="brand"><span className="brand-mark" /> Apex Edit</div>
+      <div className="brand"><img className="brand-mark" src={monogram} alt="" /> Apex Edit</div>
       <div className="ws-tabs" role="tablist">
         <button className={`ws-tab ${workspace === "edit" ? "active" : ""}`} onClick={() => run("view.edit")} title="Ctrl+1">Edit</button>
         <button className={`ws-tab ${workspace === "color" ? "active" : ""}`} onClick={() => run("view.color")} title="Ctrl+2">Color</button>

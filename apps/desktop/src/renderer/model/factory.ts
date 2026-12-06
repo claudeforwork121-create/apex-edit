@@ -67,7 +67,7 @@ export const newTextClip = (start: Flicks, text = "Title"): TextClip => ({
   fill: constant<Color>([1, 1, 1, 1]), align: "center", transform: defaultTransform(),
 });
 
-export const newSolidClip = (start: Flicks, color: Color = [0.1, 0.1, 0.12, 1]): SolidClip => ({
+export const newSolidClip = (start: Flicks, color: Color = [0.1, 0.1, 0.1, 1]): SolidClip => ({
   id: newId(), type: "solid", name: "Solid", start, duration: STILL_DURATION, enabled: true, effects: [], fill: constant(color), transform: defaultTransform(),
 });
 
@@ -116,7 +116,7 @@ export const newScene = (name = "Scene 1"): Scene3D => {
   return {
     id: newId(), name, objects: [cam, newLight("directional"), newLight("hemisphere", "Fill Light")], activeCameraId: cam.id,
     environment: {
-      background: { type: "color", color: [0.06, 0.065, 0.08, 1] }, ambient: constant<Color>([0.2, 0.2, 0.22, 1]),
+      background: { type: "color", color: [0.06, 0.06, 0.06, 1] }, ambient: constant<Color>([0.2, 0.2, 0.22, 1]),
       groundPlane: { enabled: true, shadowOnly: true, height: 0 },
     },
     render: { toneMapping: "agx", exposure: constant(0), shadows: "soft", ambientOcclusion: true, bloom: { enabled: false, strength: 0.5, threshold: 0.9 }, antialias: "msaa4" },

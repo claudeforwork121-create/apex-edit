@@ -98,17 +98,17 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
     c.width = size.width * dpr; c.height = size.height * dpr;
     const g = c.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = "#0e0f12"; g.fillRect(0, 0, size.width, size.height);
+    g.fillStyle = "#000000"; g.fillRect(0, 0, size.width, size.height);
 
     // Out-of-range shade
     const endX = tToX(scene.duration);
     g.fillStyle = "rgba(0,0,0,0.35)"; g.fillRect(endX, 0, size.width - endX, size.height);
 
     // Ruler + grid
-    g.fillStyle = "#141518"; g.fillRect(0, 0, size.width, RULER_H);
+    g.fillStyle = "#111111"; g.fillRect(0, 0, size.width, RULER_H);
     const fpsN = fps.num / fps.den;
     const step = [1 / fpsN, 5 / fpsN, 0.25, 0.5, 1, 2, 5, 10, 30, 60].find((s) => s * view.pps >= 60) ?? 60;
-    g.font = "10px Inter, sans-serif"; g.fillStyle = "#858b98"; g.strokeStyle = "#1e2026";
+    g.font = "10px Inter, sans-serif"; g.fillStyle = "#8a8a8a"; g.strokeStyle = "#1f1f1f";
     for (let s = Math.floor(view.t0 / step) * step; s < view.t0 + size.width / view.pps; s += step) {
       const x = Math.round((s - view.t0) * view.pps) + 0.5;
       g.beginPath(); g.moveTo(x, RULER_H); g.lineTo(x, size.height); g.stroke();
@@ -136,8 +136,8 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
       });
     } else {
       // zero line
-      g.strokeStyle = "#2b2f37"; g.beginPath(); g.moveTo(0, vToY(0)); g.lineTo(size.width, vToY(0)); g.stroke();
-      g.fillStyle = "#5c616c"; g.fillText(view.v1.toFixed(2), 4, RULER_H + 12); g.fillText(view.v0.toFixed(2), 4, size.height - 12);
+      g.strokeStyle = "#2e2e2e"; g.beginPath(); g.moveTo(0, vToY(0)); g.lineTo(size.width, vToY(0)); g.stroke();
+      g.fillStyle = "#5e5e5e"; g.fillText(view.v1.toFixed(2), 4, RULER_H + 12); g.fillText(view.v0.toFixed(2), 4, size.height - 12);
       for (const ch of graphChannels) {
         for (let comp = 0; comp < ch.components; comp++) {
           g.strokeStyle = ch.components > 1 ? COMP_COLORS[comp]! : "#f5c542"; g.lineWidth = 1.5;
@@ -159,7 +159,7 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
               if (next && k.outHandle) { const hx = x + (tToX(next.t) - x) * k.outHandle[0]; const hy = vToY(keyNum(k, comp) + k.outHandle[1]); g.beginPath(); g.moveTo(x, y); g.lineTo(hx, hy); g.stroke(); g.beginPath(); g.arc(hx, hy, 3, 0, Math.PI * 2); g.fill(); }
               if (prev && k.inHandle) { const hx = x - (x - tToX(prev.t)) * k.inHandle[0]; const hy = vToY(keyNum(k, comp) + k.inHandle[1]); g.beginPath(); g.moveTo(x, y); g.lineTo(hx, hy); g.stroke(); g.beginPath(); g.arc(hx, hy, 3, 0, Math.PI * 2); g.fill(); }
             }
-            g.fillStyle = sel ? "#fff" : "#0e0f12"; g.strokeStyle = sel ? "#fff" : (ch.components > 1 ? COMP_COLORS[comp]! : "#f5c542");
+            g.fillStyle = sel ? "#fff" : "#000000"; g.strokeStyle = sel ? "#fff" : (ch.components > 1 ? COMP_COLORS[comp]! : "#f5c542");
             g.beginPath(); g.rect(x - 3.5, y - 3.5, 7, 7); g.fill(); g.stroke();
           });
         }
