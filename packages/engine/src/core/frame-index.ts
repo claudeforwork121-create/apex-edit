@@ -26,8 +26,13 @@ export interface RawSample {
   size: number;
 }
 
-/** Build a table from mp4box-style samples; `ptsOffset` (timescale units) is subtracted from cts. */
-export function buildSampleTable(samples: readonly RawSample[], timescale: number, ptsOffset: number): SampleTable {
+/**
+ * Build a table from mp4box-style samples; `ptsOffset` (timescale units) is
+ * subtracted from cts. With `editList` the offset comes from the track's edit
+ * list and samples presented before it (trimmed heads, decoder priming) are
+ * decodable but never shown; otherwise times are rebased to the first frame.
+ */
+export function buildSampleTable(samples: readonly RawSample[], timescale: number, ptsOffset: number, opts: { editList?: boolean } = {}): SampleTable {
   const n = samples.length;
   const pts = new Float64Array(n), duration = new Float64Array(n), offset = new Float64Array(n);
   const size = new Uint32Array(n), isSync = new Uint8Array(n);
@@ -42,12 +47,13 @@ export function buildSampleTable(samples: readonly RawSample[], timescale: numbe
     if (pts[i]! < minPts) minPts = pts[i]!;
   }
   // Rebase so the earliest presented frame is t = 0 (ffmpeg's start_time convention).
-  if (n > 0 && minPts !== 0) for (let i = 0; i < n; i++) pts[i] = pts[i]! - minPts;
-  const byPts = new Uint32Array(n);
-  for (let i = 0; i < n; i++) byPts[i] = i;
+  if (!opts.editList && n > 0 && minPts !== 0) for (let i = 0; i < n; i++) pts[i] = pts[i]! - minPts;
+  const shown: number[] = [];
+  for (let i = 0; i < n; i++) if (pts[i]! > -0.5) shown.push(i);
+  const byPts = Uint32Array.from(shown.length ? shown : Array.from({ length: n }, (_, i) => i));
   byPts.sort((a, b) => pts[a]! - pts[b]! || a - b);
   // Presentation durations from consecutive pts (stts durations are decode-order).
-  for (let k = 0; k + 1 < n; k++) {
+  for (let k = 0; k + 1 < byPts.length; k++) {
     const d = pts[byPts[k + 1]!]! - pts[byPts[k]!]!;
     if (d > 0) duration[byPts[k]!] = d;
   }
