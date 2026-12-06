@@ -32,6 +32,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
   - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
 
+- Shot presets re-tested on Charles's Halo Mark IV (`tools/headless/e2e-shots-halo.ts`). The gun camera found Right_wrist and stays rigid within 2e-6 units through the punch, and the close-up keeps the head framed.
 - Path-traced export (Dec 6, live session):
   - `Scene3D.render.pathTraced { enabled, samples, bounces }`, using three-gpu-pathtracer 0.0.27 (pinned: the last version with the WebGL path tracer; 0.0.29+ is WebGPU-only).
   - Exports and renderFrame are path traced; the viewport stays real-time.
@@ -59,17 +60,20 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 1 (Halo re-test of shot presets + motion blur measurement) and 2 (nested sequences + multicam) by live session 2026-12-06T09:10Z
+- CLAIMED 2 (full-body posing to the fingers and toes + face/mouth: morph targets, jaw, lip-sync; Charles's request, inserted ahead of nested sequences) by live session 2026-12-06T17:00Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
    - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
-   - Re-test the presets on the Halo Mark IV FBX (Right_wrist bone) when Charles's files are in the workspace; this run only had free test rigs.
-2. Nested sequences + multicam.
-3. HDR preview + checks against USDZ/VOX/STEP samples.
-4. Final integration check.
-5. CAD Part Studio on OpenCascade, then assemblies with mates.
+2. Character animation (Charles, Dec 6):
+   - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
+   - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
+   - expression presets for emotion on unmasked models
+3. Nested sequences + multicam.
+4. HDR preview + checks against USDZ/VOX/STEP samples.
+5. Final integration check.
+6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
