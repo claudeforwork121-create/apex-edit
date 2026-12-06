@@ -166,7 +166,7 @@ class StubEngine implements Engine {
       await new Promise<void>((r) => { v.onseeked = () => r(); setTimeout(r, 1500); });
       try { g.drawImage(v, 0, 0, w, h); } catch { /* ignore */ }
       v.removeAttribute("src"); v.load();
-    } else { g.fillStyle = "#262626"; g.fillRect(0, 0, w, h); }
+    } else { g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h); }
     return c.transferToImageBitmap();
   }
 
@@ -250,12 +250,12 @@ class StubEngine implements Engine {
     const g = canvas.getContext("2d")!;
     let sel: Id[] = [];
     const render = () => {
-      g.fillStyle = "#141414"; g.fillRect(0, 0, canvas.width, canvas.height);
-      g.strokeStyle = "#262626"; g.lineWidth = 1;
+      g.fillStyle = "#000000"; g.fillRect(0, 0, canvas.width, canvas.height);
+      g.strokeStyle = "#ffffff"; g.lineWidth = 1;
       for (let x = 0; x < canvas.width; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, canvas.height); g.stroke(); }
       for (let y = 0; y < canvas.height; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(canvas.width, y); g.stroke(); }
       const scene = this.project?.scenes.find((s) => s.id === sceneId);
-      g.fillStyle = "#8a8a8a"; g.font = `${13 * devicePixelRatio}px sans-serif`; g.textAlign = "center";
+      g.fillStyle = "#ffffff"; g.font = `${13 * devicePixelRatio}px sans-serif`; g.textAlign = "center";
       g.fillText(`3D viewport (stub engine) — ${scene?.objects.length ?? 0} objects, ${sel.length} selected`, canvas.width / 2, canvas.height / 2);
     };
     render();
@@ -272,7 +272,7 @@ class StubEngine implements Engine {
 
   async renderSceneThumbnail(_s: Id, _t: Flicks, w: number, h: number) {
     const c = new OffscreenCanvas(w, h); const g = c.getContext("2d")!;
-    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, "#3a3a3a"); grd.addColorStop(1, "#1a1a1a");
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, "#000000"); grd.addColorStop(1, "#000000");
     g.fillStyle = grd; g.fillRect(0, 0, w, h);
     return c.transferToImageBitmap();
   }
@@ -396,9 +396,9 @@ class StubEngine implements Engine {
         g.textAlign = c.align; g.textBaseline = "middle";
         c.text.split("\n").forEach((line, i, arr) => g.fillText(line, 0, (i - (arr.length - 1) / 2) * size * 1.2));
       } else if (c.type === "scene3d") {
-        const grd = g.createLinearGradient(0, -sh * s / 2, 0, sh * s / 2); grd.addColorStop(0, "#3a3a3a"); grd.addColorStop(1, "#1a1a1a");
+        const grd = g.createLinearGradient(0, -sh * s / 2, 0, sh * s / 2); grd.addColorStop(0, "#000000"); grd.addColorStop(1, "#000000");
         g.fillStyle = grd; g.fillRect(-sw * s / 2, -sh * s / 2, sw * s, sh * s);
-        g.fillStyle = "#d0d0d0"; g.font = `${28 * s * 2}px sans-serif`; g.textAlign = "center"; g.fillText(`3D: ${c.name}`, 0, 0);
+        g.fillStyle = "#ffffff"; g.font = `${28 * s * 2}px sans-serif`; g.textAlign = "center"; g.fillText(`3D: ${c.name}`, 0, 0);
       }
       g.restore();
     }

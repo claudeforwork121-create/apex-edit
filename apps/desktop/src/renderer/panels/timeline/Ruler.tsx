@@ -34,14 +34,14 @@ export function Ruler({ seq, width, pxPerSecond, scrollX }: { seq: Sequence; wid
       g.fillStyle = "rgba(76,141,255,0.25)"; g.fillRect(a, 18, b - a, 10);
     }
 
-    g.strokeStyle = "#3a3a3a"; g.lineWidth = 1;
+    g.strokeStyle = "#ffffff"; g.lineWidth = 1;
     g.beginPath();
     for (let t = Math.floor(t0 / minor) * minor; t <= t1; t += minor) {
       const x = Math.round(t * pxPerSecond - scrollX) + 0.5;
       g.moveTo(x, h - 6); g.lineTo(x, h);
     }
     g.stroke();
-    g.strokeStyle = "#5e5e5e"; g.fillStyle = "#a0a0a0"; g.font = "10.5px Inter, Segoe UI, sans-serif";
+    g.strokeStyle = "#ffffff"; g.fillStyle = "#ffffff"; g.font = "10.5px Inter, Segoe UI, sans-serif";
     g.beginPath();
     for (let t = Math.floor(t0 / major) * major; t <= t1 + major; t += major) {
       const x = Math.round(t * pxPerSecond - scrollX) + 0.5;
