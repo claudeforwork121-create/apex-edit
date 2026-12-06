@@ -272,6 +272,12 @@ export class SceneGraph {
     return out;
   }
 
+  /** A named bone/part node of a model object (posing gizmo, joint markers). */
+  boneNode(id: Id, name: string): THREE.Object3D | null {
+    const m = this.live.get(id)?.model;
+    return m ? m.getObjectByName(name) ?? null : null;
+  }
+
   /** Bone names this object's model exposes (for the attach picker). */
   boneNames(id: Id): string[] {
     const m = this.live.get(id)?.model;
@@ -348,6 +354,18 @@ export class SceneGraph {
       target.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * DEG, r[1] * DEG, r[2] * DEG, "XYZ")));
       target.scale.multiply(new THREE.Vector3(sc[0], sc[1], sc[2]));
     }
+    // Blend shapes (face expressions, visemes, lip-sync).
+    model.traverse((c) => {
+      const mesh = c as THREE.Mesh;
+      const dict = mesh.morphTargetDictionary, inf = mesh.morphTargetInfluences;
+      if (!dict || !inf) return;
+      inf.fill(0);
+      if (!o.morphs) return;
+      for (const [name, a] of Object.entries(o.morphs)) {
+        const i = dict[name];
+        if (i !== undefined) inf[i] = Math.max(-1, Math.min(2, evaluate(a, t)));
+      }
+    });
     // CAD explode: push parts away from the assembly centre.
     const explode = o.explode ? evaluate(o.explode, t) : 0;
     if (explode > 0) {

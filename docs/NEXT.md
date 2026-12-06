@@ -32,6 +32,25 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
   - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
 
+- Character animation (Dec 6, live session):
+  - Skeleton section with a searchable bone tree. "Pose bones" puts the rotate gizmo on any bone, and clicking joint markers in the viewport selects bones.
+  - Mirror to the opposite bone; copy, paste and paste mirrored pose; key the whole pose.
+  - Face section: every blend shape gets a keyframable slider, plus expression presets that match ARKit, VRM, CC and Fcl names.
+  - Lip-sync from a voice clip under the scene, using waveform peaks to build an envelope. It drives the jaw blend shape (plus a rounder secondary shape), or a jaw bone, or small head motion for masked models.
+  - Body-language presets: nod, shake, tilt, shrug, talking gestures, point, look around.
+  - Tests: `apps/desktop/test/posing.test.ts` and `packages/engine/test/character.test.ts`, which uses the RobotExpressive fixture (CC0).
+  - `tools/headless/e2e-bones.ts` drives the real viewport: joint pick, gizmo on the bone, and a 30° drag reproduced within 0.03°.
+  - Still to do:
+    - test on Charles's Sketchfab male model with 50 blend shapes once he attaches it
+    - visemes from the speech spectrum (the lip-sync is amplitude-only for now)
+- Shot presets re-tested on Charles's Halo Mark IV (`tools/headless/e2e-shots-halo.ts`). The gun camera found Right_wrist and stays rigid within 2e-6 units through the punch, and the close-up keeps the head framed.
+- Path-traced export (Dec 6, live session):
+  - `Scene3D.render.pathTraced { enabled, samples, bounces }`, using three-gpu-pathtracer 0.0.27 (pinned: the last version with the WebGL path tracer; 0.0.29+ is WebGPU-only).
+  - Exports and renderFrame are path traced; the viewport stays real-time.
+  - The tracer gets real thin-lens DOF from the camera's DOF settings (aperture scaled by unitScale), and the ambient/hemisphere colours become a gradient environment when there's no HDRI.
+  - Motion blur splits the samples across up to 8 shutter sub-frames. Sub-frames now accumulate in float (rasterised motion blur too).
+  - Offline renders compile the tracer's shader synchronously, which is why `_compilePromise` is cleared.
+  - Test: `tools/headless/e2e-punch-pt.ts` (`QS=pt=<samples> HASH=<frame>`).
 - 3D shot tools, part 1 (Dec 6):
   - "Shots ▾" in the 3D viewport adds a preset camera on the selected model, placed from its live pose:
     - Gun-locked: rigid on the weapon or right-hand bone, behind and above it.
@@ -50,16 +69,25 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
+## Claims (avoid duplicate work)
+A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
+- CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z
+
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
-   - Path-traced export mode (three-gpu-pathtracer, MIT; peer deps react/r3f are optional): an additive `Scene3D.render.pathTraced` setting, used only for export/renderFrame.
-   - Motion blur check: the shutter accumulation already blurs every moving object and camera move in exact renders. Measure it, as the DOF test does, and move the accumulation to float so 8+ sub-frames don't band.
-   - Re-test the presets on the Halo Mark IV FBX (Right_wrist bone) when Charles's files are in the workspace; this run only had free test rigs.
-2. Nested sequences + multicam.
-3. HDR preview + checks against USDZ/VOX/STEP samples.
-4. Final integration check.
-5. CAD Part Studio on OpenCascade, then assemblies with mates.
+   - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
+2. Character animation, part 2 (part 1 is done):
+   - spectral visemes
+   - test on Charles's face-rig model
+   Original brief (Dec 6):
+   - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
+   - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
+   - expression presets for emotion on unmasked models
+3. Nested sequences + multicam.
+4. HDR preview + checks against USDZ/VOX/STEP samples.
+5. Final integration check.
+6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

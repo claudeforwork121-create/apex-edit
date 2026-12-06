@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { evaluate } from "@apex/contract";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
 import type { PhysicsApplier } from "./physics/bake";
@@ -51,6 +52,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.gizmo = new TransformControls(this.editorCam, canvas);
     this.gizmo.addEventListener("dragging-changed", (e) => {
       const on = Boolean((e as unknown as { value: boolean }).value);
+      if (on && this.gizmo.object) { this.gizmo.object.userData.apexDragStart = this.gizmo.object.quaternion.clone(); if (this.bone) this.bone.base = null; }
       this.orbit.enabled = !on;
       if (this.dragging && !on) this.emitTransform(true);
       this.dragging = on;
@@ -60,7 +62,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.grid = new THREE.GridHelper(20, 20, 0x6a6a6a, 0x3a3a3a);
     this.grid.userData.apexHelper = true;
     const s = this.graph.scene;
-    s.add(this.grid, this.helpers, this.gizmo.getHelper(), this.selectBox);
+    s.add(this.grid, this.helpers, this.joints, this.gizmo.getHelper(), this.selectBox);
     this.editorCam.add(this.headlight);
     this.headlight.position.set(0.5, 1, 0.3);
     s.add(this.editorCam);
@@ -86,8 +88,77 @@ export class SceneViewportImpl implements SceneViewport {
     this.fitEditor(box);
   }
 
+  /* ------------------------------ bone posing ------------------------------ */
+
+  private bone: { objectId: Id; name: string; base: THREE.Quaternion | null } | null = null;
+  private boneMode: Id | null = null;
+  private readonly joints = new THREE.Group();
+  private boneSelectCbs = new Set<(objectId: Id, bone: string) => void>();
+
+  setBoneSelection(objectId: Id | null, bone: string | null): void {
+    this.boneMode = objectId;
+    this.bone = objectId && bone ? { objectId, name: bone, base: null } : null;
+    this.attachGizmo();
+    this.rebuildJoints();
+    this.requestRender();
+  }
+
+  onBoneSelect(cb: (objectId: Id, bone: string) => void): () => void { this.boneSelectCbs.add(cb); return () => { this.boneSelectCbs.delete(cb); }; }
+
+  /** Gizmo on the selected bone (rotate, local) or the selected object. */
+  private attachGizmo(): void {
+    if (this.dragging) return;
+    if (this.bone) {
+      const n = this.graph.boneNode(this.bone.objectId, this.bone.name);
+      if (n) { this.gizmo.setMode("rotate"); this.gizmo.setSpace("local"); this.gizmo.attach(n); return; }
+    }
+    const node = this.selection.length === 1 ? this.graph.objectNode(this.selection[0]!) : null;
+    if (node && this.gizmoMode !== "none") { this.gizmo.setMode(this.gizmoMode); this.gizmo.attach(node); } else this.gizmo.detach();
+  }
+
+  /** Small pickable spheres on every bone of the model being posed. */
+  private rebuildJoints(): void {
+    for (const j of [...this.joints.children]) { j.removeFromParent(); ((j as THREE.Mesh).geometry as THREE.BufferGeometry | undefined)?.dispose(); }
+    if (!this.boneMode) return;
+    const root = this.graph.objectNode(this.boneMode);
+    if (!root) return;
+    const bones: THREE.Object3D[] = [];
+    root.traverse((o) => { if ((o as THREE.Bone).isBone && o.name && !/_end$|end$/i.test(o.name)) bones.push(o); });
+    if (!bones.length) return;
+    const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
+    const geo = new THREE.SphereGeometry(size * 0.008, 8, 6);
+    for (const b of bones) {
+      const sel = this.bone?.name === b.name;
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: sel ? 0xffb020 : 0x58c8ff, depthTest: false, transparent: true, opacity: sel ? 1 : 0.85 }));
+      m.renderOrder = 999;
+      b.getWorldPosition(m.position);
+      m.userData.apexHelper = true;
+      m.userData.apexBone = { objectId: this.boneMode, name: b.name };
+      this.joints.add(m);
+    }
+  }
+
+  private pickJoint(x: number, y: number): { objectId: Id; name: string } | null {
+    if (!this.joints.children.length) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2((x / Math.max(1, rect.width)) * 2 - 1, -(y / Math.max(1, rect.height)) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.activeCamera());
+    // Generous screen-space tolerance: joints are tiny.
+    const cam = this.activeCamera();
+    let best: { objectId: Id; name: string } | null = null, bd = 14;
+    for (const j of this.joints.children) {
+      const p = j.position.clone().project(cam);
+      if (p.z > 1) continue;
+      const d = Math.hypot((p.x - ndc.x) * rect.width / 2, (p.y - ndc.y) * rect.height / 2);
+      if (d < bd) { bd = d; best = j.userData.apexBone as { objectId: Id; name: string }; }
+    }
+    return best;
+  }
+
   setSelection(ids: Id[]): void {
     this.selection = [...ids];
+    if (this.bone) { this.updateSelectBox(); this.requestRender(); return; }
     const node = ids.length === 1 ? this.graph.objectNode(ids[0]!) : null;
     if (node && this.gizmoMode !== "none") this.gizmo.attach(node); else this.gizmo.detach();
     this.updateSelectBox();
@@ -97,6 +168,7 @@ export class SceneViewportImpl implements SceneViewport {
   private gizmoMode: GizmoMode = "translate";
   setGizmo(mode: GizmoMode, space: "local" | "world"): void {
     this.gizmoMode = mode;
+    if (this.bone) { this.requestRender(); return; }
     this.gizmo.setSpace(space);
     if (mode === "none") this.gizmo.detach();
     else {
@@ -178,6 +250,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.graph.sync(scene);
     if (!this.dragging) this.graph.update(this.time);
     this.rebuildHelpers();
+    if (this.boneMode) { this.rebuildJoints(); if (this.bone && !this.dragging) this.attachGizmo(); }
     this.updateSelectBox();
   }
 
@@ -217,6 +290,24 @@ export class SceneViewportImpl implements SceneViewport {
   private emitTransform(final: boolean): void {
     const node = this.gizmo.object;
     if (!node) return;
+    if (this.bone && node.name === this.bone.name && !(node.userData.apexId)) {
+      // Pose override = base⁻¹ · current, where base is the bone without its override.
+      if (!this.bone.base) {
+        const o = this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === this.bone!.objectId);
+        const pr = o?.kind === "model" ? o.poses[this.bone.name] : undefined;
+        const r = pr ? evaluate(pr.rotation, this.time) : [0, 0, 0];
+        const startQ = node.userData.apexDragStart as THREE.Quaternion | undefined ?? node.quaternion;
+        const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0]! * DEG, r[1]! * DEG, r[2]! * DEG, "XYZ"));
+        this.bone.base = startQ.clone().multiply(delta.invert());
+      }
+      const d = this.bone.base.clone().invert().multiply(node.quaternion);
+      const e = new THREE.Euler().setFromQuaternion(d, "XYZ");
+      const ev = { objectId: this.bone.objectId, bone: this.bone.name, position: [0, 0, 0] as [number, number, number], rotation: [e.x / DEG, e.y / DEG, e.z / DEG] as [number, number, number], scale: [1, 1, 1] as [number, number, number], final };
+      for (const cb of [...this.transformCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onTransform listener threw", err); } }
+      if (final) this.bone.base = null;
+      this.rebuildJoints();
+      return;
+    }
     const id = this.graph.objectIdOf(node);
     if (!id) return;
     const e = {
@@ -236,6 +327,8 @@ export class SceneViewportImpl implements SceneViewport {
     this.downAt = null;
     if (!d || this.dragging || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || e.button !== 0) return;
     const rect = this.canvas.getBoundingClientRect();
+    const joint = this.pickJoint(e.clientX - rect.left, e.clientY - rect.top);
+    if (joint) { for (const cb of [...this.boneSelectCbs]) { try { cb(joint.objectId, joint.name); } catch (err) { console.warn("[engine] onBoneSelect listener threw", err); } } return; }
     const id = this.pick(e.clientX - rect.left, e.clientY - rect.top);
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     for (const cb of [...this.selectCbs]) { try { cb(id ? [id] : [], additive); } catch (err) { console.warn("[engine] onSelect listener threw", err); } }

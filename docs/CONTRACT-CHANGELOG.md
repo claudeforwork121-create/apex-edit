@@ -31,6 +31,14 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `SceneObjectBase.groundTrack?: boolean` (with `parentBone`): follow only the bone's movement along the ground, with height and rotation from the parent object, for tracking shots that don't bob with the gait.
 - Comments only: `CameraObject.depthOfField` is physically based (full-frame sensor, metres via `unitScale`); `focusDistance` is in scene units and is overridden while `focusTargetId` is set. No change in meaning.
 
+## 2026-12-06 — path-traced export
+- `Scene3D.render.pathTraced?: { enabled; samples; bounces }`, used for final renders only.
+
+## 2026-12-06 — character animation
+- `ModelObject.morphs?: Record<string, Animatable<number>>`: blend-shape weights.
+- `Model3DInfo.bones?` (name and parent) and `Model3DInfo.morphTargets?`.
+- `SceneViewport.setBoneSelection?(objectId, bone)` and `onBoneSelect?(cb)`. In bone mode, onTransform events carry `bone`, and `rotation` holds the pose override.
+
 ## 2026-12-06 — 3D physics (engine account)
 - `ModelObject.ragdoll?: RagdollPhysics`: active ragdoll for humanoid rigs (Endorphin-style), with `PhysicsBehaviour` ("animated", "relax", "brace", "protectHead", "balance", "stagger", "writhe") and timed `PhysicsBehaviourEvent`s.
 - `ModelObject.rigidBody?: RigidBodyPhysics`: dynamic/static/kinematic props with fitted shapes.

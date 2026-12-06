@@ -2,6 +2,7 @@ import type { Project, SceneObject, Scene3D, Color, Transform3D, MaterialOverrid
 import { secondsToFlicks, flicksToSeconds, constant, evaluate } from "@apex/contract";
 import { useEditor, editingScene } from "../../state/store";
 import { colorToHex, hexToColor } from "../../ui/common";
+import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
@@ -89,6 +90,23 @@ function SceneSettings({ scene, ctx }: { scene: Scene3D; ctx: PropContext }) {
             <span className="muted">strength</span><input type="range" min={0} max={3} step={0.05} value={scene.render.bloom.strength} onChange={(e) => apply("Bloom strength", (s) => { s.render.bloom.strength = Number(e.target.value); })} />
           </>}
         </Row>
+        <Row label="Path-traced export">
+          <input type="checkbox" checked={!!scene.render.pathTraced?.enabled} title="Exports use a path tracer: real bounced light, soft shadows and lens blur. Much slower than the live view."
+            onChange={(e) => apply("Path-traced export", (s) => { s.render.pathTraced = { samples: 256, bounces: 5, ...s.render.pathTraced, enabled: e.target.checked }; })} />
+        </Row>
+        {scene.render.pathTraced?.enabled && <>
+          <Row label="Samples per frame">
+            <select className="input" value={scene.render.pathTraced.samples} onChange={(e) => apply("Path-trace samples", (s) => { s.render.pathTraced!.samples = Number(e.target.value); })}>
+              {[32, 64, 128, 256, 512, 1024, 2048].map((n) => <option key={n} value={n}>{n}{n === 256 ? " (balanced)" : n <= 64 ? " (draft)" : n >= 1024 ? " (final)" : ""}</option>)}
+            </select>
+          </Row>
+          <Row label="Light bounces">
+            <select className="input" value={scene.render.pathTraced.bounces} onChange={(e) => apply("Path-trace bounces", (s) => { s.render.pathTraced!.bounces = Number(e.target.value); })}>
+              {[2, 3, 4, 5, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </Row>
+          <div className="muted" style={{ fontSize: 11 }}>The viewport stays real-time; exports and "render frame" are path traced. Motion blur splits the samples across the shutter.</div>
+        </>}
       </Section>
     </>
   );
@@ -272,24 +290,9 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             })}
           </Section>
 
-          {Object.keys(obj.poses).length > 0 && (
-            <Section title={`Pose overrides (${Object.keys(obj.poses).length})`} defaultOpen={false}>
-              {Object.entries(obj.poses).map(([bone, tf]) => (
-                <div key={bone} style={{ margin: "4px 0" }}>
-                  <Row label={bone}><button className="btn ghost" onClick={() => apply("Clear pose", (o) => { if (o.kind === "model") delete o.poses[bone]; })}>Clear</button></Row>
-                  <TransformRows tf={tf} loc={(f) => loc((o) => o.kind === "model" && o.poses[bone] ? f(o.poses[bone]!) : undefined)} ctx={ctx} />
-                </div>
-              ))}
-            </Section>
-          )}
-          {asset?.model?.parts.length ? (
-            <Section title="Pose a bone / part" defaultOpen={false}>
-              <select className="input" style={{ width: "100%" }} value="" onChange={(e) => { const b = e.target.value; if (b) apply("Add pose", (o) => { if (o.kind === "model" && !o.poses[b]) o.poses[b] = { position: constant([0, 0, 0]), rotation: constant([0, 0, 0]), scale: constant([1, 1, 1]) }; }); }}>
-                <option value="">Choose a part…</option>
-                {asset.model.parts.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
-              </select>
-            </Section>
-          ) : null}
+          <SkeletonSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <FaceSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <BodyLanguageSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
         </>
       )}
       <div style={{ padding: 8 }} className="muted">Value at {flicksToSeconds(sceneTime).toFixed(2)} s: position {evaluate(obj.transform.position, sceneTime).map((v) => v.toFixed(2)).join(", ")}</div>

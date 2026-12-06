@@ -19,6 +19,7 @@ import { applyRenderSettings, fitCamera, prepareCamera, SceneGraph, type ModelSo
 import { SceneViewportImpl } from "./viewport";
 import { PhysicsBakery } from "./physics/bake";
 import { applyHdri, HdriCache, needsPost, PostChain } from "./post";
+import { loadPathTracer, pathTracerReady, PathTraceRenderer } from "./pathtrace";
 
 type Emit = <K extends keyof EngineEvents>(event: K, ...args: Parameters<EngineEvents[K]>) => void;
 
@@ -107,7 +108,57 @@ class OffscreenRender {
     return this.canvas!.transferToImageBitmap();
   }
 
-  dispose(): void { this.post?.dispose(); this.renderer?.dispose(); this.renderer = null; }
+  /** Path-traced frame (export only). */
+  pathTrace(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, data: Scene3D, t: Flicks): ImageBitmap {
+    const r = this.get();
+    r.setPixelRatio(1);
+    r.setSize(w, h, false);
+    r.setClearColor(0x000000, 0);
+    applyRenderSettings(r, data, t);
+    prepareCamera(cam, w, h);
+    this.tracer ??= new PathTraceRenderer(r);
+    const pt = data.render.pathTraced!;
+    this.tracer.render(scene, cam, data, { samples: Math.max(1, Math.min(4096, Math.round(pt.samples))), bounces: pt.bounces });
+    return this.canvas!.transferToImageBitmap();
+  }
+
+  private tracer: PathTraceRenderer | null = null;
+
+  dispose(): void { this.tracer?.dispose(); this.post?.dispose(); this.renderer?.dispose(); this.renderer = null; }
+}
+
+/** Averages sub-frames in float so many motion-blur samples don't band. */
+class FloatAccumulator {
+  private sum: Float32Array;
+  private n = 0;
+  private readonly g: OffscreenCanvasRenderingContext2D;
+  constructor(private readonly w: number, private readonly h: number) {
+    this.sum = new Float32Array(w * h * 4);
+    this.g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
+  }
+  add(bmp: ImageBitmap): void {
+    this.g.clearRect(0, 0, this.w, this.h);
+    this.g.drawImage(bmp, 0, 0);
+    const d = this.g.getImageData(0, 0, this.w, this.h).data;
+    // Accumulate premultiplied so transparent sub-frames don't darken edges.
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3]! / 255;
+      this.sum[i]! += d[i]! * a; this.sum[i + 1]! += d[i + 1]! * a; this.sum[i + 2]! += d[i + 2]! * a; this.sum[i + 3]! += a;
+    }
+    this.n++;
+  }
+  result(): ImageBitmap {
+    const out = new ImageData(this.w, this.h), d = out.data, n = Math.max(1, this.n);
+    for (let i = 0; i < d.length; i += 4) {
+      const a = this.sum[i + 3]!;
+      if (a <= 1e-6) continue;
+      d[i] = Math.round(this.sum[i]! / a); d[i + 1] = Math.round(this.sum[i + 1]! / a); d[i + 2] = Math.round(this.sum[i + 2]! / a);
+      d[i + 3] = Math.round((a / n) * 255);
+    }
+    const c = new OffscreenCanvas(this.w, this.h);
+    c.getContext("2d")!.putImageData(out, 0, 0);
+    return c.transferToImageBitmap();
+  }
 }
 
 class ClipFrames implements SceneProvider {
@@ -147,6 +198,7 @@ class ClipFrames implements SceneProvider {
     const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
     if (!scene) return;
     for (const p of this.hdriPaths(scene)) this.hdri.get(p);
+    if (scene.render.pathTraced?.enabled) await loadPathTracer();
     await Promise.all([...this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }), this.hdri.whenIdle()]);
     await this.physics.whenReady(scene);
   }
@@ -167,23 +219,38 @@ class ClipFrames implements SceneProvider {
     const camData = r.scene.objects.find((o) => o.id === camId);
     const mb = camData?.kind === "camera" && camData.motionBlur.enabled;
     const samples = final && opts && opts.frameDuration > 0 ? Math.max(opts.temporalSamples, mb ? 8 : 1) : 1;
+    const pt = final && r.scene.render.pathTraced?.enabled && pathTracerReady();
     let bmp: ImageBitmap;
-    if (samples > 1) {
+    if (pt) {
+      // Path tracing: split the sample budget across shutter sub-frames for motion blur.
+      const subs = samples > 1 ? Math.min(samples, 8) : 1;
+      const shutter = (mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5) * (opts?.frameDuration ?? 0);
+      const per = { ...r.scene, render: { ...r.scene.render, pathTraced: { ...r.scene.render.pathTraced!, samples: Math.max(1, Math.ceil(r.scene.render.pathTraced!.samples / subs)) } } };
+      const acc = new FloatAccumulator(w, h);
+      for (let i = 0; i < subs; i++) {
+        const ts = subs > 1 ? Math.round(t - shutter / 2 + (shutter * (i + 0.5)) / subs) : t;
+        r.g.update(ts);
+        applyHdri(r.g.scene, r.scene, this.hdri);
+        const c = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
+        const sub = this.offscreen.pathTrace(r.g.scene, c, w, h, per, ts);
+        if (subs === 1) { bmp = sub; break; }
+        acc.add(sub); sub.close();
+      }
+      bmp ??= acc.result();
+    } else if (samples > 1) {
       // Motion blur: average sub-frames across the shutter interval.
       const shutter = (mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5) * opts!.frameDuration;
-      const acc = new OffscreenCanvas(w, h);
-      const g = acc.getContext("2d")!;
+      const acc = new FloatAccumulator(w, h);
       for (let i = 0; i < samples; i++) {
         const ts = Math.round(t - shutter / 2 + (shutter * (i + 0.5)) / samples);
         r.g.update(ts);
         applyHdri(r.g.scene, r.scene, this.hdri);
         const c = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
         const sub = this.offscreen.render(r.g.scene, c, w, h, (rr) => applyRenderSettings(rr, r.scene, ts), { scene: r.scene, t: ts, final });
-        g.globalAlpha = 1 / (i + 1);
-        g.drawImage(sub, 0, 0);
+        acc.add(sub);
         sub.close();
       }
-      bmp = acc.transferToImageBitmap();
+      bmp = acc.result();
     } else {
       bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t, final });
     }
