@@ -45,3 +45,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `Scene3D.physics?: { gravity, events: ScenePhysicsEvent[] }`: bullet-style impulses on an object or bone, and explosions.
 - All optional. The engine bakes the simulation (deterministic, 240 Hz) when these change; scrubbing and export read the baked result.
 - Also: `PhysicsBehaviour` "stumble" (procedural self-balancing stumble → catch fall → writhe, modelled on Bodycam's stumbling system), `RagdollPhysics.hitReaction?`, `ScenePhysicsEvent.lethal?`, and job kind "physics" for simulation bakes.
+
+## 2026-12-06 — zip import
+- `ApexBridge.extractArchive?(path)`: unpacks a .zip into the import cache and returns the folder and its files, so the UI can import what's inside.

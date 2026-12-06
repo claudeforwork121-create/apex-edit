@@ -2,6 +2,7 @@
  * Every user action lives here, keyed by command id. Menus, keyboard shortcuts,
  * toolbar buttons and context menus all call `run(id)` so they behave the same.
  */
+import { isZip, pickArchiveImports } from "./model/archive-import";
 import { produce } from "immer";
 import type { Project, Flicks, MediaAsset, Clip, Color } from "@apex/contract";
 import { PROJECT_FORMAT_VERSION, secondsToFlicks, snapToFrame } from "@apex/contract";
@@ -120,8 +121,28 @@ export async function autosave() {
   }
 }
 
+/** Replace each .zip with the files worth importing from inside it. */
+export async function expandArchives(paths: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of paths) {
+    if (!isZip(p)) { out.push(p); continue; }
+    const name = p.split(/[\\/]/).pop();
+    if (!window.apex.extractArchive) { ed().toast("error", `Couldn't open ${name}`, "Zip import isn't available in this build."); continue; }
+    try {
+      const { files } = await window.apex.extractArchive(p);
+      const picked = pickArchiveImports(files, engine.getCapabilities().importExtensions);
+      if (!picked.length) ed().toast("warning", `Nothing to import in ${name}`, "It has no video, audio, images or 3D models Apex Edit can open.");
+      out.push(...picked);
+    } catch (err) {
+      ed().toast("error", `Couldn't unpack ${name}`, String((err as Error).message ?? err));
+    }
+  }
+  return out;
+}
+
 export async function importPaths(paths: string[], placeAt?: { trackIndex: number; kind: "video" | "audio"; t: Flicks }) {
   const imported: MediaAsset[] = [];
+  paths = await expandArchives(paths);
   for (const p of paths) {
     try {
       const asset = await engine.importFile(p);
@@ -146,11 +167,11 @@ export async function importPaths(paths: string[], placeAt?: { trackIndex: numbe
 export async function importCmd(models = false) {
   const caps = engine.getCapabilities().importExtensions;
   const filters = models
-    ? [{ name: "3D Models & CAD", extensions: caps.model3d }]
+    ? [{ name: "3D Models & CAD", extensions: [...caps.model3d, "zip"] }]
     : [
-      { name: "All Media", extensions: [...caps.video, ...caps.audio, ...caps.image, ...caps.model3d] },
+      { name: "All Media", extensions: [...caps.video, ...caps.audio, ...caps.image, ...caps.model3d, "zip"] },
       { name: "Video", extensions: caps.video }, { name: "Audio", extensions: caps.audio },
-      { name: "Images", extensions: caps.image }, { name: "3D Models & CAD", extensions: caps.model3d },
+      { name: "Images", extensions: caps.image }, { name: "3D Models & CAD", extensions: caps.model3d }, { name: "Zip archives", extensions: ["zip"] },
     ];
   const paths = await window.apex.openFileDialog({ title: models ? "Import 3D Model" : "Import Media", filters, multi: true });
   if (paths.length) await importPaths(paths);

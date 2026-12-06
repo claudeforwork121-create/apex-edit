@@ -4,7 +4,7 @@ import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evalua
 import { usePosing, setBoneRotation } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
-import { run, addModelToScene } from "../../commands";
+import { run, addModelToScene, expandArchives } from "../../commands";
 import { setAnimatable } from "../../model/edit";
 import { newCamera } from "../../model/factory";
 import { buildCameraShot, CAMERA_SHOTS, type CameraShotKind } from "../../model/camera-shots";
@@ -83,7 +83,8 @@ function Outliner({ scene }: { scene: Scene3D }) {
 
 async function importModelsIntoScene() {
   const caps = engine.getCapabilities().importExtensions;
-  const paths = await window.apex.openFileDialog({ title: "Import 3D Model", filters: [{ name: "3D Models & CAD", extensions: caps.model3d }], multi: true });
+  const chosen = await window.apex.openFileDialog({ title: "Import 3D Model", filters: [{ name: "3D Models & CAD", extensions: [...caps.model3d, "zip"] }], multi: true });
+  const paths = (await expandArchives(chosen)).filter((p) => caps.model3d.includes((/\.([^.]+)$/.exec(p)?.[1] ?? "").toLowerCase()));
   for (const p of paths) {
     try {
       const a = await engine.importFile(p);

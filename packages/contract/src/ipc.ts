@@ -34,6 +34,11 @@ export interface ApexBridge {
   getRecentProjects(): Promise<{ path: string; name: string; openedAt: string }[]>;
   addRecentProject(path: string, name: string): Promise<void>;
   getAutosaveDir(): Promise<string>;
+  /**
+   * Unpack a .zip (a Sketchfab download, say) into the app's import cache and list its files.
+   * Zips inside the zip are unpacked too. Re-importing the same unchanged zip reuses the folder.
+   */
+  extractArchive?(path: string): Promise<{ dir: string; files: string[] }>;
   /** Autosaves left behind (crash or force-quit), newest first. */
   listAutosaves(): Promise<{ path: string; projectId: string; mtimeMs: number; sizeBytes: number }[]>;
   /** Delete one autosave (only files inside the autosave folder). */

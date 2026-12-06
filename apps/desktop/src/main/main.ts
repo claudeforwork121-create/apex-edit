@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { registerEngineMain } from "apex-engine-main";
 import { buildMenu } from "./menu";
 import { Settings } from "./settings";
+import { extractArchive } from "./archive";
 
 const isDev = !app.isPackaged;
 const APP_NAME = "Apex Edit";
@@ -315,6 +316,7 @@ function registerIpc(settings: Settings) {
     return dir;
   });
   ipcMain.handle("apex:videos-dir", () => app.getPath("videos"));
+  ipcMain.handle("apex:extract-archive", (_e, p: string) => extractArchive(String(p), path.join(app.getPath("userData"), "Imports")));
   const autosaveDir = () => path.join(app.getPath("userData"), "Autosave");
   ipcMain.handle("apex:autosave-list", async () => {
     const dir = autosaveDir();
