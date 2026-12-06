@@ -6,20 +6,27 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
 
+- Rigid bone attachment: scene objects can attach to a bone or part of a parent model (`parentBone`, optional `keepLevel`) for cameras locked to a rifle or a vehicle. Non-looping animations now hold their last frame.
 - Real 3D files from Charles verified: a binary STL (40x40 aluminium profile, 13,404 triangles) and a skinned FBX (Halo Mark IV armor, 54k triangles, 4 materials). Loose PBR maps in a sibling `textures/` folder are matched to materials by name (`src/scene/texture-sets.ts` plus main-process `findTextures`) and loaded at full resolution and bit depth (no downscaling, per Charles); 16-bit normal maps decode in a worker into half-float textures. `tools/headless/e2e-model.ts` renders the model; it needs the files linked into `www/media`.
 
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Next, in order
-1. Masks UI: a Masks section in the Inspector (add, remove, shape, feather, invert) and on-monitor handles to drag the center, size and path points.
-2. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask center.
-3. Nested sequences + multicam.
-4. Captions: a captions track, local Whisper transcription (FFmpeg whisper filter; model downloaded on first use), SRT import/export, burn-in styling.
-5. HDR preview + checks against USDZ/VOX/STEP samples (STL and FBX are done).
-6. Cinematic 3D render quality: a path-traced export/preview mode (three-gpu-pathtracer, accumulated samples per frame, denoised), plus realtime upgrades (contact shadows, SSR, volumetric light, per-object motion blur). Check it against the Halo Mark IV FBX test model.
-7. Final integration check: typecheck, all tests, browser e2e (WebGPU and `GL=1` WebGL2), Electron smoke under xvfb, CI and installers green.
-8. CAD Part Studio on OpenCascade: feature tree, constrained sketches, extrude, revolve, sweep, loft, fillet, chamfer, shell, booleans, patterns, mirror, holes, variables, STEP/STL export, send-to-3D-scene. Then assemblies with mates. No drawings, sheet metal or FeatureScript.
+Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
+1. Masks UI: a Masks section in the Inspector (add, remove, shape, feather, invert), on-monitor handles, and a dual/quad-tube night-vision mask preset.
+2. Look presets (effects plus grades): night-vision phosphor (blue-white and green), thermal white-hot/black-hot with scan lines, red alarm grade, sodium-light night with halo bloom, warm military daylight. Each preset is a one-click effect stack.
+3. Captions: a captions track, local Whisper transcription (FFmpeg whisper filter; model downloaded on first use), SRT import/export. Styles:
+   - word-by-word "punch" captions (bold, thick outline)
+   - per-speaker colours
+   - burn-in on export
+4. Text animation presets: kinetic slam-in title words, pop-up image cards (scale-in with shadow), and monospace typewriter text with per-line colours.
+5. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
+6. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
+7. Nested sequences + multicam.
+8. HDR preview + checks against USDZ/VOX/STEP samples.
+9. Final integration check.
+10. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

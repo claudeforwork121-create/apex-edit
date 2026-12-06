@@ -91,11 +91,13 @@ export class SceneGraph {
       l.data = o;
     }
     for (const l of [...this.live.values()]) if (!seen.has(l.id)) this.remove(l);
-    // Parenting.
+    // Parenting. Bone attachments stay at the root; update() drives their world matrix.
     for (const l of this.live.values()) {
-      const parent = l.data.parentId ? this.live.get(l.data.parentId)?.node : undefined;
+      const boneAttached = !!(l.data.parentBone && l.data.parentId);
+      const parent = !boneAttached && l.data.parentId ? this.live.get(l.data.parentId)?.node : undefined;
       const want = parent ?? this.scene;
       if (l.node.parent !== want) want.add(l.node);
+      l.node.matrixAutoUpdate = !boneAttached;
     }
   }
 
@@ -143,6 +145,7 @@ export class SceneGraph {
     }
     // Look-at needs world matrices of targets.
     this.scene.updateMatrixWorld(true);
+    if (this.attachToBones()) this.scene.updateMatrixWorld(true);
     for (const l of this.live.values()) {
       if (l.data.kind !== "camera" || !l.data.lookAtId) continue;
       const target = this.live.get(l.data.lookAtId)?.node;
@@ -171,6 +174,50 @@ export class SceneGraph {
     this.ground.scale.set(ext, ext, 1);
     this.ground.material = gp.shadowOnly ? this.groundShadow : this.groundSolid;
     this.ground.receiveShadow = s.render.shadows !== "off";
+  }
+
+  /**
+   * Objects attached to a bone follow it rigidly: world = bone (position +
+   * rotation, scale ignored) * own transform. Parents are resolved first so
+   * chains (camera on a rifle held by a character) work.
+   */
+  private attachToBones(): boolean {
+    let any = false;
+    const done = new Set<Id>();
+    const visit = (l: Live, depth: number): void => {
+      if (done.has(l.id) || depth > 16) return;
+      done.add(l.id);
+      const o = l.data;
+      if (!o.parentBone || !o.parentId) return;
+      const parent = this.live.get(o.parentId);
+      if (!parent) return;
+      visit(parent, depth + 1);
+      parent.node.updateMatrixWorld(true);
+      const root = parent.model ?? parent.node;
+      const bone = root.getObjectByName(o.parentBone) ?? findBone(root, o.parentBone);
+      const src = bone ?? parent.node;
+      const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+      src.matrixWorld.decompose(pos, quat, scl);
+      if (o.keepLevel) {
+        const e = new THREE.Euler().setFromQuaternion(quat, "YXZ");
+        quat.setFromEuler(new THREE.Euler(e.x, e.y, 0, "YXZ"));
+      }
+      l.node.updateMatrix(); // own transform = offset from the bone
+      l.node.matrix.premultiply(new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(1, 1, 1)));
+      l.node.matrixWorldNeedsUpdate = true;
+      any = true;
+    };
+    for (const l of this.live.values()) visit(l, 0);
+    return any;
+  }
+
+  /** Bone names this object's model exposes (for the attach picker). */
+  boneNames(id: Id): string[] {
+    const m = this.live.get(id)?.model;
+    if (!m) return [];
+    const out: string[] = [];
+    m.traverse((c) => { if (c.name && c !== m) out.push(c.name); });
+    return out;
   }
 
   private updateModel(l: Live, o: ModelObject, t: Flicks): void {
@@ -216,8 +263,13 @@ export class SceneGraph {
         let at = flicksToSeconds(t - o.animation.offset) * speed;
         if (o.animation.loop && clip.duration > 0) at = ((at % clip.duration) + clip.duration) % clip.duration;
         else at = Math.max(0, Math.min(clip.duration, at));
+        // Hold the last frame instead of snapping back to the rest pose at the end.
+        l.action.setLoop(o.animation.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+        l.action.clampWhenFinished = true;
+        l.action.enabled = true;
+        l.action.paused = false;
         l.action.setEffectiveWeight(Math.max(0, Math.min(1, evaluate(o.animation.weight, t))));
-        l.mixer.setTime(at);
+        l.mixer.setTime(o.animation.loop ? at : Math.min(at, clip.duration - 1e-4));
       }
     } else if (l.mixer && !o.animation) {
       l.mixer.stopAllAction();
@@ -383,4 +435,14 @@ export function prepareCamera(cam: THREE.Camera, w: number, h: number): void {
     o.top = hh; o.bottom = -hh; o.left = -hh * aspect; o.right = hh * aspect;
     o.updateProjectionMatrix();
   }
+}
+
+
+/** Case-insensitive bone lookup that also ignores common rig prefixes ("mixamorig:", "Bip01 "). */
+function findBone(root: THREE.Object3D, name: string): THREE.Object3D | undefined {
+  const norm = (s: string) => s.toLowerCase().replace(/^(mixamorig\d*:|bip0?1[ _]|armature[|:])/, "").replace(/[\s_.:-]/g, "");
+  const want = norm(name);
+  let hit: THREE.Object3D | undefined;
+  root.traverse((c) => { if (!hit && c.name && norm(c.name) === want) hit = c; });
+  return hit;
 }

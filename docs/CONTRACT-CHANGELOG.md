@@ -12,3 +12,6 @@ Added `ApexBridge.listAutosaves()` and `removeAutosave(projectId)` (additive) fo
 
 ## 2026-12-05 — speed ramps
 Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contract helpers `rampSourceOffset`, `clipSourceTime`, `clipRateAt`. Engine maps source time through `clipSourceTime` everywhere.
+
+## 2026-12-06 — scene object bone attachment
+- `SceneObjectBase.parentBone?: string` and `keepLevel?: boolean` (additive). The object follows the named bone or part of its parent model rigidly; `transform` is the offset.

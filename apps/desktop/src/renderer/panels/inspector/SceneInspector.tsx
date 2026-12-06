@@ -110,6 +110,8 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
   const tloc = (f: (t: Transform3D) => Animatable) => loc((o) => f(o.transform));
   const parents = scene.objects.filter((o) => o.id !== obj.id);
   const asset = obj.kind === "model" ? media.find((m) => m.id === obj.mediaId) : undefined;
+  const parentObj = obj.parentId ? scene.objects.find((o) => o.id === obj.parentId) : undefined;
+  const parentModelParts = parentObj?.kind === "model" ? [...new Set((media.find((m) => m.id === parentObj.mediaId)?.model?.parts ?? []).map((p) => p.name))].sort((x, y) => x.localeCompare(y)) : [];
 
   return (
     <>
@@ -120,12 +122,24 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             const v = e.target.value;
             // Refuse cycles.
             let p = v; while (p) { if (p === obj.id) { useEditor.getState().toast("warning", "That would make an object its own parent"); return; } p = scene.objects.find((o) => o.id === p)?.parentId ?? ""; }
-            apply("Set parent", (o) => { if (v) o.parentId = v; else delete o.parentId; });
+            apply("Set parent", (o) => { if (v) o.parentId = v; else { delete o.parentId; delete o.parentBone; delete o.keepLevel; } if (!v || scene.objects.find((x) => x.id === v)?.kind !== "model") delete o.parentBone; });
           }}>
             <option value="">(none)</option>
             {parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Row>
+        {parentModelParts.length > 0 && (
+          <Row label="Attach to">
+            <select className="input" style={{ flex: 1 }} value={obj.parentBone ?? ""} title="Follow a bone or part of the parent rigidly (e.g. lock a camera to a rifle while the character runs)"
+              onChange={(e) => { const v = e.target.value; apply(v ? `Attach to ${v}` : "Detach from bone", (o) => { if (v) o.parentBone = v; else { delete o.parentBone; delete o.keepLevel; } }); }}>
+              <option value="">Whole object</option>
+              {parentModelParts.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </Row>
+        )}
+        {obj.parentBone && (
+          <Row label="Keep level"><input type="checkbox" checked={!!obj.keepLevel} title="Ignore the bone's roll so the horizon stays level" onChange={(e) => apply("Keep level", (o) => { if (e.target.checked) o.keepLevel = true; else delete o.keepLevel; })} /></Row>
+        )}
         <BoolProp label="Visible" a={obj.visible} locate={loc((o) => o.visible) as Locator<boolean>} ctx={ctx} />
         <Row label="Locked"><input type="checkbox" checked={obj.locked} onChange={(e) => apply("Lock", (o) => { o.locked = e.target.checked; })} /></Row>
       </Section>

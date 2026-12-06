@@ -305,6 +305,13 @@ interface SceneObjectBase {
   id: Id;
   name: string;
   parentId?: Id;
+  /**
+   * Attach to a named bone or part of the parent model (e.g. a weapon or hand
+   * bone). The object follows it rigidly; `transform` is the offset from it.
+   */
+  parentBone?: string;
+  /** With parentBone: drop the bone's roll so a camera keeps the horizon level. */
+  keepLevel?: boolean;
   transform: Transform3D;
   visible: Animatable<boolean>;
   locked: boolean;
