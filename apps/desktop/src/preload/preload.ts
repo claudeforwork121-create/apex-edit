@@ -36,6 +36,7 @@ const bridge: ApexBridge = {
   getRecentProjects: () => ipcRenderer.invoke("apex:recent-get"),
   addRecentProject: (p, name) => ipcRenderer.invoke("apex:recent-add", p, name),
   getAutosaveDir: () => ipcRenderer.invoke("apex:autosave-dir"),
+  extractArchive: (p) => ipcRenderer.invoke("apex:extract-archive", p),
   listAutosaves: () => ipcRenderer.invoke("apex:autosave-list"),
   removeAutosave: (id) => ipcRenderer.invoke("apex:autosave-remove", id),
   getDefaultExportDir: () => ipcRenderer.invoke("apex:videos-dir"),
