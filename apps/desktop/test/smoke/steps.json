@@ -10,6 +10,16 @@
     "waitMs": 900
   },
   {
+    "name": "03b-sounds",
+    "js": "[...document.querySelectorAll('.panel-tab')].find(b => b.textContent.trim() === 'Sounds').click();",
+    "waitMs": 1500
+  },
+  {
+    "name": "03c-sound-add",
+    "js": "const r = document.querySelector('.sound-row'); if (r) { r.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); } [...document.querySelectorAll('.panel-tab')].find(b => b.textContent.trim() === 'Sounds').scrollIntoView();",
+    "waitMs": 2500
+  },
+  {
     "name": "04-split-undo",
     "js": "const a = window.__apex; a.store.getState().set({ playhead: 2117000000, selectedClips: [] }); a.run('clip.split'); a.run('edit.undo'); a.run('edit.redo'); a.run('sequence.addMarker'); a.run('sequence.markIn');",
     "waitMs": 700

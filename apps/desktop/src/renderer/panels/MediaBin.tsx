@@ -48,7 +48,7 @@ function meta(a: MediaAsset): string {
   return formatBytes(a.sizeBytes);
 }
 
-export function MediaBin() {
+export function MediaBin({ header }: { header?: React.ReactNode } = {}) {
   const media = useEditor((s) => s.project.media);
   const selected = useEditor((s) => s.selectedMediaIds);
   const workspace = useEditor((s) => s.workspace);
@@ -125,7 +125,7 @@ export function MediaBin() {
         if (paths.length) void importPaths(paths);
       }}>
       <div className="panel-head">
-        <span className="panel-title">Media</span>
+        {header ?? <span className="panel-title">Media</span>}
         <span className="spacer" />
         <button className="icon-btn" title="Import media (Ctrl+I)" onClick={() => void importCmd(false)}><Icon name="import" /></button>
         <button className="icon-btn" title="Import 3D model (Ctrl+Shift+I)" onClick={() => void importCmd(true)}><Icon name="cube" /></button>

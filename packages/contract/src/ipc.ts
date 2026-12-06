@@ -37,6 +37,14 @@ export interface ApexBridge {
   /** The user's Videos folder (default export location). */
   getDefaultExportDir(): Promise<string>;
 
+  /**
+   * Sound library: the default library folder (created with "Sound Effects" and
+   * "Music" subfolders on first call), and a recursive scan of audio files under roots.
+   */
+  getSoundLibraryDir(): Promise<string>;
+  scanAudioFiles(roots: string[]): Promise<{ path: string; root: string; relDir: string; name: string; size: number; mtimeMs: number }[]>;
+  openFolder(path: string): Promise<void>;
+
   getSetting<T>(key: string, fallback: T): Promise<T>;
   setSetting<T>(key: string, value: T): Promise<void>;
 

@@ -6,6 +6,7 @@ import { run, autosave, saveProjectCmd, openProjectPath } from "./commands";
 import { installShortcuts } from "./shortcuts";
 import { Split, ContextMenuHost, Toasts } from "./ui/common";
 import { Icon } from "./ui/icons";
+import { LeftPanel } from "./panels/LeftPanel";
 import { MediaBin } from "./panels/MediaBin";
 import { Monitor } from "./panels/Monitor";
 import { Inspector } from "./panels/inspector/Inspector";
@@ -79,7 +80,7 @@ function EditLayout({ left }: { left: "media" | "scopes" }) {
   return (
     <Split dir="col" initial={330} min={160} persistKey="tl-height" second>
       <Split dir="row" initial={310} min={200} persistKey="left-panel">
-        {left === "media" ? <MediaBin /> : <Scopes />}
+        {left === "media" ? <LeftPanel /> : <Scopes />}
         <Split dir="row" initial={330} min={240} persistKey="inspector" second>
           <Monitor />
           <Inspector />

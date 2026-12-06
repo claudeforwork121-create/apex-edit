@@ -9,6 +9,7 @@ import { Icon } from "../../ui/icons";
 import { showContextMenu, useElementSize } from "../../ui/common";
 import { shortcutFor } from "../../shortcuts";
 import { MEDIA_DRAG_TYPE } from "../MediaBin";
+import { FILE_PATHS_DRAG_TYPE } from "../SoundLibrary";
 import { ClipView } from "./ClipView";
 import { Ruler, markerColor } from "./Ruler";
 import {
@@ -339,7 +340,7 @@ export function Timeline() {
     return { row, t: snapToFrame(xToT(p.x), fps), p };
   };
   const onDragOver = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) && !e.dataTransfer.types.includes("Files")) return;
+    if (!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) && !e.dataTransfer.types.includes(FILE_PATHS_DRAG_TYPE) && !e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     const { row, t } = dropTarget(e);
@@ -363,7 +364,8 @@ export function Timeline() {
       }
       return;
     }
-    const paths = [...e.dataTransfer.files].map((f) => window.apex.pathForFile(f)).filter(Boolean);
+    const libPaths = e.dataTransfer.getData(FILE_PATHS_DRAG_TYPE);
+    const paths = libPaths ? (JSON.parse(libPaths) as string[]) : [...e.dataTransfer.files].map((f) => window.apex.pathForFile(f)).filter(Boolean);
     if (paths.length) {
       await importPaths(paths, { trackIndex: row?.index ?? 0, kind: row?.kind ?? "video", t });
     }

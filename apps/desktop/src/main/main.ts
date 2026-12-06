@@ -235,6 +235,35 @@ function runSmokeTest(win: BrowserWindow, outDir: string) {
   });
 }
 
+/* ---------------- sound library scan ---------------- */
+
+const AUDIO_EXT = new Set([".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".aif", ".aiff", ".wma"]);
+const SCAN_LIMIT = 50_000;
+
+/** Recursively list audio files under each root (skips hidden folders; capped for safety). */
+export async function scanAudioFiles(roots: string[]) {
+  const out: { path: string; root: string; relDir: string; name: string; size: number; mtimeMs: number }[] = [];
+  const walk = async (root: string, dir: string, depth: number): Promise<void> => {
+    if (depth > 12 || out.length >= SCAN_LIMIT) return;
+    let entries: fs.Dirent[];
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(root, full, depth + 1);
+      else if (e.isFile() && AUDIO_EXT.has(path.extname(e.name).toLowerCase())) {
+        try {
+          const st = await fsp.stat(full);
+          out.push({ path: full, root, relDir: path.relative(root, dir).split(path.sep).join("/"), name: e.name, size: st.size, mtimeMs: st.mtimeMs });
+        } catch { /* vanished */ }
+        if (out.length >= SCAN_LIMIT) return;
+      }
+    }
+  };
+  for (const r of roots) await walk(r, r, 0);
+  return out;
+}
+
 /* ---------------- IPC: app shell services ---------------- */
 
 function registerIpc(settings: Settings) {
@@ -286,6 +315,13 @@ function registerIpc(settings: Settings) {
     return dir;
   });
   ipcMain.handle("apex:videos-dir", () => app.getPath("videos"));
+  ipcMain.handle("apex:sound-library-dir", async () => {
+    const root = path.join(app.getPath("documents"), "Apex Edit", "Sound Library");
+    for (const sub of ["Sound Effects", "Music"]) await fsp.mkdir(path.join(root, sub), { recursive: true });
+    return root;
+  });
+  ipcMain.handle("apex:scan-audio", async (_e, roots: unknown) => scanAudioFiles(Array.isArray(roots) ? roots.map(String) : []));
+  ipcMain.handle("apex:open-folder", async (_e, p: string) => { await shell.openPath(String(p)); });
   ipcMain.handle("apex:setting-get", (_e, key: string, fallback: unknown) => settings.get(String(key), fallback));
   ipcMain.handle("apex:setting-set", (_e, key: string, value: unknown) => settings.set(String(key), value));
   ipcMain.handle("apex:ask-save", async (_e, name: string) => {
