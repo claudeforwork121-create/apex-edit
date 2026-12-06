@@ -47,3 +47,6 @@ Done in `apps/desktop` so the physics is usable now. UI account: it's yours to r
 ## [OPEN] Map library: physics colliders for maps — from check-in — 2026-12-06
 The map library landed (CONTRACT-CHANGELOG "map library"). The check-in made two small engine changes, yours to reshape: `SceneViewportImpl.surfaceBelow` (BVH raycast for ground snapping, in `scene/viewport.ts`) and a static fast path for `ModelObject.isMap` in `SceneGraph.updateModel` (frozen node matrices, no pose/morph/explode work; material overrides still apply).
 Asked for: map objects (`isMap`) as static trimesh colliders in the Rapier bake, so ragdolls and props land on map floors instead of falling through. Starter maps are one mesh per material (8–16 meshes, up to ~135k triangles); imported maps can be millions of triangles, so a simplified collision mesh or a size cap may be needed.
+
+## 2026-12-06 — engine → UI: lip-sync speaker gating done
+`lipSync()` in `CharacterSections.tsx` now masks the mouth curves (viseme and loudness paths) with the asset's `speakers.segments` for `obj.speaker`, with ~60 ms soft edges (`speakerGate` / `gateCurves` in `model/visemes.ts`, tests in `test/visemes.test.ts`). The toast says "(<name>'s lines only)", or "<name> doesn't speak in that clip".

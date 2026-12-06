@@ -13,7 +13,7 @@ import {
   usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
   lipSyncTarget, speechEnvelope, applyLipSync, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
-import { analyzeVisemes, applyVisemes, morphCurves, visemeRig } from "../../model/visemes";
+import { analyzeVisemes, applyVisemes, gateCurves, morphCurves, speakerGate, visemeRig } from "../../model/visemes";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 
@@ -129,6 +129,9 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
       };
       const rig = visemeRig(morphs);
       let n = 0;
+      // Only this character's lines, when speakers were detected and one is chosen for them.
+      const segs = obj.speaker !== undefined ? projectMedia.find((m) => m.id === ac.mediaId)?.speakers?.segments : undefined;
+      const who = obj.speaker !== undefined ? projectMedia.find((m) => m.id === ac.mediaId)?.speakers?.names[obj.speaker] ?? `Speaker ${obj.speaker + 1}` : null;
       if (rig && engine.getAudioSamples) {
         // Spectral visemes: vowel shapes from formants, s/f hiss, closed lips on m/b/p.
         const SR = 16000;
@@ -136,16 +139,19 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
         const samples = await engine.getAudioSamples(ac.mediaId, from, to, { sampleRate: SR });
         const curves = morphCurves(analyzeVisemes(samples, SR, BPS), rig);
         // Analysis frame i is centred 16 ms into its window.
+        const frameSrc = (i: number) => from + ((i / BPS) + 0.016) * F;
+        if (segs) gateCurves(curves, speakerGate(segs, obj.speaker!, curves.values().next().value?.length ?? 0, frameSrc, BPS));
         st.apply("Lip-sync", (d) => {
           const o = objIn(d, scene.id, obj.id);
           if (o?.kind !== "model") return;
-          n = applyVisemes(o, curves, (i) => sceneTimeOf(from + ((i / BPS) + 0.016) * F));
+          n = applyVisemes(o, curves, (i) => sceneTimeOf(frameSrc(i)));
         });
-        st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes on ${curves.size} mouth shapes` : "No speech found in that clip",
+        st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes on ${curves.size} mouth shapes${who ? ` (${who}'s lines only)` : ""}` : who ? `${who} doesn't speak in that clip` : "No speech found in that clip",
           rig.family === "arkit" ? "Vowels, s/f and m/b/p shapes from the speech, on the ARKit mouth blend shapes." : "Vowels, s/f and m/b/p shapes from the speech, on the model's viseme blend shapes.");
       } else {
         const peaks = await engine.getWaveform(ac.mediaId, BPS);
         const env = speechEnvelope(peaks);
+        if (segs) { const g = speakerGate(segs, obj.speaker!, env.length, (i) => (i / BPS) * F, BPS); for (let i = 0; i < env.length; i++) env[i] = env[i]! * g[i]!; }
         st.apply("Lip-sync", (d) => {
           const o = objIn(d, scene.id, obj.id);
           if (o?.kind !== "model") return;

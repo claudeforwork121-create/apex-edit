@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeVisemes, morphCurves, visemeRig, VISEMES, type Viseme, type VisemeFrameInfo } from "../src/renderer/model/visemes";
+import { analyzeVisemes, gateCurves, morphCurves, speakerGate, visemeRig, VISEMES, type Viseme, type VisemeFrameInfo } from "../src/renderer/model/visemes";
 
 const SR = 16000, FPS = 60;
 
@@ -99,3 +99,31 @@ describe("spectral visemes", () => {
     expect(visemeRig(["jawOpen", "eyeBlinkLeft"])).toBeNull();
   });
 });
+
+describe("lip-sync per speaker", () => {
+  const F = 705_600_000;
+  // Speaker 0 says "aa" for 0.3–0.65 s; speaker 1 says "oo" for 0.65–1.0 s (from the clip built above).
+  const segs = [{ start: 0.3 * F, end: 0.65 * F, speaker: 0 }, { start: 0.65 * F, end: 1.1 * F, speaker: 1 }];
+  const track = analyzeVisemes(audio, SR, FPS);
+  const ark = visemeRig(["jawOpen", "mouthFunnel", "mouthPucker", "mouthClose"])!;
+  const frameSrc = (i: number) => (i / FPS + 0.016) * F;
+
+  it("keeps only the chosen speaker's lines, with soft edges", () => {
+    const g = speakerGate(segs, 0, track.aa.length, frameSrc, FPS);
+    expect(g[Math.round(0.45 * FPS)]).toBeCloseTo(1, 5);
+    expect(g[Math.round(0.85 * FPS)]).toBeCloseTo(0, 5);
+    const edge = Math.round(0.65 * FPS);
+    expect(g[edge]!).toBeGreaterThan(0.05); expect(g[edge]!).toBeLessThan(0.95); // eases, no snap
+  });
+
+  it("each character mouths only their own words", () => {
+    const peakIn = (c: Float32Array, a: number, b: number) => { let m = 0; for (let i = Math.round(a * FPS); i < Math.round(b * FPS); i++) m = Math.max(m, c[i] ?? 0); return m; };
+    const mine = morphCurves(track, ark); gateCurves(mine, speakerGate(segs, 0, track.aa.length, frameSrc, FPS));
+    const theirs = morphCurves(track, ark); gateCurves(theirs, speakerGate(segs, 1, track.aa.length, frameSrc, FPS));
+    expect(peakIn(mine.get("jawOpen")!, 0.35, 0.6)).toBeGreaterThan(0.3);
+    expect(peakIn(mine.get("jawOpen")!, 0.75, 1.0)).toBeLessThan(0.02);
+    expect(peakIn(theirs.get("mouthPucker")!, 0.75, 1.0)).toBeGreaterThan(0.3);
+    expect(peakIn(theirs.get("jawOpen")!, 0.35, 0.55)).toBeLessThan(0.02); // clear of the 60 ms fade into their line
+  });
+});
+

@@ -211,3 +211,29 @@ export function morphCurves(track: VisemeTrack, rig: VisemeRig): Map<string, Flo
 export function applyVisemes(o: ModelObject, curves: Map<string, Float32Array>, toScene: (frame: number) => Flicks | null): number {
   return applyMorphTracks(o, curves, toScene);
 }
+
+/**
+ * Gate for one speaker: 1 while `speaker` is talking, 0 otherwise, with ~60 ms soft edges so
+ * the mouth eases shut instead of snapping. `frameSource(i)` gives frame i's source time (flicks);
+ * segments are in the asset's source time (MediaAsset.speakers).
+ */
+export function speakerGate(segments: { start: Flicks; end: Flicks; speaker: number }[], speaker: number, frames: number, frameSource: (i: number) => Flicks, fps = 60): Float32Array {
+  const g = new Float32Array(frames);
+  const mine = segments.filter((s) => s.speaker === speaker).sort((a, b) => a.start - b.start);
+  let k = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = frameSource(i);
+    while (k < mine.length && mine[k]!.end < t) k++;
+    const s = mine[k];
+    g[i] = s && t >= s.start && t <= s.end ? 1 : 0;
+  }
+  // Soften the edges.
+  const r = Math.max(1, Math.round(fps * 0.06)), out = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) { let sum = 0, n = 0; for (let j = i - r; j <= i + r; j++) if (j >= 0 && j < frames) { sum += g[j]!; n++; } out[i] = sum / n; }
+  return out;
+}
+
+/** Multiply every curve by a gate (in place). */
+export function gateCurves(curves: Map<string, Float32Array>, gate: Float32Array): void {
+  for (const c of curves.values()) for (let i = 0; i < c.length; i++) c[i] = c[i]! * (gate[i] ?? 0);
+}
