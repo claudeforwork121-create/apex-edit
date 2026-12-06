@@ -6,7 +6,10 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
 
-- Real 3D files from Charles verified: a binary STL (40x40 aluminium profile, 13,404 triangles) and a skinned FBX (Halo Mark IV armor, 54k triangles, 4 materials). Loose PBR maps in a sibling `textures/` folder are matched to materials by name (`src/scene/texture-sets.ts` plus main-process `findTextures`) and downscaled to at most 4096 px. `tools/headless/e2e-model.ts` renders the model; it needs the files linked into `www/media`.
+- Real 3D files from Charles verified: a binary STL (40x40 aluminium profile, 13,404 triangles) and a skinned FBX (Halo Mark IV armor, 54k triangles, 4 materials). Loose PBR maps in a sibling `textures/` folder are matched to materials by name (`src/scene/texture-sets.ts` plus main-process `findTextures`) and loaded at full resolution and bit depth (no downscaling, per Charles); 16-bit normal maps decode in a worker into half-float textures. `tools/headless/e2e-model.ts` renders the model; it needs the files linked into `www/media`.
+
+## Quality bar for 3D (Charles, Dec 5)
+3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures.
 
 ## Next, in order
 1. Masks UI: a Masks section in the Inspector (add, remove, shape, feather, invert) and on-monitor handles to drag the center, size and path points.
@@ -14,8 +17,9 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 3. Nested sequences + multicam.
 4. Captions: a captions track, local Whisper transcription (FFmpeg whisper filter; model downloaded on first use), SRT import/export, burn-in styling.
 5. HDR preview + checks against USDZ/VOX/STEP samples (STL and FBX are done).
-6. Final integration check: typecheck, all tests, browser e2e (WebGPU and `GL=1` WebGL2), Electron smoke under xvfb, CI and installers green.
-7. CAD Part Studio on OpenCascade: feature tree, constrained sketches, extrude, revolve, sweep, loft, fillet, chamfer, shell, booleans, patterns, mirror, holes, variables, STEP/STL export, send-to-3D-scene. Then assemblies with mates. No drawings, sheet metal or FeatureScript.
+6. Cinematic 3D render quality: a path-traced export/preview mode (three-gpu-pathtracer, accumulated samples per frame, denoised), plus realtime upgrades (contact shadows, SSR, volumetric light, per-object motion blur). Check it against the Halo Mark IV FBX test model.
+7. Final integration check: typecheck, all tests, browser e2e (WebGPU and `GL=1` WebGL2), Electron smoke under xvfb, CI and installers green.
+8. CAD Part Studio on OpenCascade: feature tree, constrained sketches, extrude, revolve, sweep, loft, fillet, chamfer, shell, booleans, patterns, mirror, holes, variables, STEP/STL export, send-to-3D-scene. Then assemblies with mates. No drawings, sheet metal or FeatureScript.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

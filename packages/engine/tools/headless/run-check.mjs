@@ -12,9 +12,12 @@ const urlPlugin = { name: "url", setup(b) {
     const r = await b.resolve(a.path.replace(/\?(worker&)?url$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
     return { path: r.path, namespace: "asset-url" };
   });
-  b.onLoad({ filter: /.*/, namespace: "asset-url" }, (a) => {
-    const name = path.basename(a.path);
-    fs.copyFileSync(a.path, `${www}/${name}`);
+  b.onLoad({ filter: /.*/, namespace: "asset-url" }, async (a) => {
+    let name = path.basename(a.path);
+    if (/\.ts$/.test(name)) { // TS workers: bundle like Vite's ?worker&url
+      name = name.replace(/\.ts$/, ".js");
+      await build({ entryPoints: [a.path], bundle: true, format: "esm", outfile: `${www}/${name}`, target: "chrome130", logLevel: "error" });
+    } else fs.copyFileSync(a.path, `${www}/${name}`);
     return { contents: `export default ${JSON.stringify("/" + name)};`, loader: "js" };
   });
 } };

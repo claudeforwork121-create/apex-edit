@@ -5,6 +5,7 @@
  * This matches those files to materials and builds MeshStandardMaterials.
  */
 import * as THREE from "three";
+import png16WorkerUrl from "./png16-worker.ts?worker&url";
 
 export type MapSlot = "base" | "normal" | "normalDX" | "metal" | "rough" | "ao" | "emissive" | "opacity" | "orm";
 export type TextureSet = Partial<Record<MapSlot, string>>;
@@ -48,24 +49,71 @@ export function matchTextureSets(materialNames: string[], files: string[]): Map<
   return out;
 }
 
-/** Decodes an image file, downscaled to at most maxSize on its longest side. */
-async function loadTexture(url: string, maxSize: number, color: boolean): Promise<THREE.Texture | null> {
+type Png16Reply = { id: number; w?: number; h?: number; data?: Uint16Array; skip?: boolean; error?: string };
+let worker: Worker | null | undefined;
+let nextId = 0;
+const pending = new Map<number, (r: Png16Reply) => void>();
+
+function png16Worker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(png16WorkerUrl, { type: "module" });
+    worker.onmessage = (e: MessageEvent<Png16Reply>) => { pending.get(e.data.id)?.(e.data); pending.delete(e.data.id); };
+    worker.onerror = () => { for (const r of pending.values()) r({ id: -1, error: "worker failed" }); pending.clear(); worker = null; };
+  } catch { worker = null; }
+  return worker;
+}
+
+/** Main-thread fallback (used only when the worker can't start). */
+async function decode16Here(buf: ArrayBuffer): Promise<Png16Reply> {
+  const { decode } = await import("fast-png");
+  const img = decode(new Uint8Array(buf));
+  if (img.depth !== 16) return { id: 0, skip: true };
+  const { width: w, height: h, channels: ch } = img;
+  const src = img.data as Uint16Array, lut = new Uint16Array(65536), one = THREE.DataUtils.toHalfFloat(1);
+  for (let i = 0; i < 65536; i++) lut[i] = THREE.DataUtils.toHalfFloat(i / 65535);
+  const out = new Uint16Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const si = ((h - 1 - y) * w + x) * ch, di = (y * w + x) * 4;
+    if (ch >= 3) { out[di] = lut[src[si]!]!; out[di + 1] = lut[src[si + 1]!]!; out[di + 2] = lut[src[si + 2]!]!; }
+    else { const v = lut[src[si]!]!; out[di] = out[di + 1] = out[di + 2] = v; }
+    out[di + 3] = ch === 4 ? lut[src[si + 3]!]! : ch === 2 ? lut[src[si + 1]!]! : one;
+  }
+  return { id: 0, w, h, data: out };
+}
+
+/** 16-bit PNGs (common for normal maps) keep their full precision as half-float textures. */
+async function decode16(buf: ArrayBuffer): Promise<THREE.DataTexture | null> {
+  const wk = png16Worker();
+  let r: Png16Reply;
+  if (wk) {
+    const id = ++nextId;
+    r = await new Promise<Png16Reply>((res) => { pending.set(id, res); wk.postMessage({ id, buf: buf.slice(0) }); });
+    if (r.error) r = await decode16Here(buf);
+  } else r = await decode16Here(buf);
+  if (!r.data || !r.w || !r.h) return null;
+  const t = new THREE.DataTexture(r.data, r.w, r.h, THREE.RGBAFormat, THREE.HalfFloatType);
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
+  return t;
+}
+
+/** Decodes an image file at its full resolution and bit depth. */
+async function loadTexture(url: string, color: boolean): Promise<THREE.Texture | null> {
   try {
     const r = await fetch(url);
     if (!r.ok) return null;
-    const full = await createImageBitmap(await r.blob(), { imageOrientation: "flipY", colorSpaceConversion: "none", premultiplyAlpha: "none" });
-    let bmp = full;
-    const big = Math.max(full.width, full.height);
-    if (big > maxSize) {
-      const k = maxSize / big;
-      bmp = await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: "high", premultiplyAlpha: "none" });
-      full.close();
+    const buf = await r.arrayBuffer();
+    const u8 = new Uint8Array(buf, 0, Math.min(32, buf.byteLength));
+    const isPng16 = u8[0] === 0x89 && u8[1] === 0x50 && u8[24] === 16;
+    let t: THREE.Texture | null = isPng16 ? await decode16(buf) : null;
+    if (!t) {
+      const bmp = await createImageBitmap(new Blob([buf]), { imageOrientation: "flipY", colorSpaceConversion: "none", premultiplyAlpha: "none" });
+      t = new THREE.Texture(bmp as unknown as HTMLImageElement);
+      t.flipY = false; // already flipped while decoding
     }
-    const t = new THREE.Texture(bmp as unknown as HTMLImageElement);
-    t.flipY = false; // already flipped while decoding
     t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
+    t.anisotropy = 16;
     t.needsUpdate = true;
     return t;
   } catch {
@@ -74,8 +122,8 @@ async function loadTexture(url: string, maxSize: number, color: boolean): Promis
 }
 
 /**
- * Replaces untextured materials whose names match a texture set. Maps load one
- * at a time to keep peak memory bounded (8K source maps are common).
+ * Replaces untextured materials whose names match a texture set.
+ * Maps load at full resolution and bit depth, one at a time to bound peak memory.
  */
 export async function applyTextureSets(root: THREE.Object3D, files: string[], url: (path: string) => string): Promise<number> {
   const meshes: THREE.Mesh[] = [];
@@ -89,19 +137,19 @@ export async function applyTextureSets(root: THREE.Object3D, files: string[], ur
     if (old && (old as { map?: THREE.Texture | null }).map) continue; // the model already references its own textures
     const m = new THREE.MeshStandardMaterial({ name, color: 0xffffff, metalness: set.metal || set.orm ? 1 : 0, roughness: 1 });
     if (old && "side" in old) m.side = old.side;
-    if (set.base) m.map = await loadTexture(url(set.base), 4096, true);
+    if (set.base) m.map = await loadTexture(url(set.base), true);
     const nrm = set.normal ?? set.normalDX;
-    if (nrm) { m.normalMap = await loadTexture(url(nrm), 4096, false); if (set.normalDX && !set.normal) m.normalScale.set(1, -1); }
+    if (nrm) { m.normalMap = await loadTexture(url(nrm), false); if (set.normalDX && !set.normal) m.normalScale.set(1, -1); }
     if (set.orm) {
-      const t = await loadTexture(url(set.orm), 2048, false);
+      const t = await loadTexture(url(set.orm), false);
       m.aoMap = t; m.roughnessMap = t; m.metalnessMap = t;
     } else {
-      if (set.metal) m.metalnessMap = await loadTexture(url(set.metal), 2048, false);
-      if (set.rough) m.roughnessMap = await loadTexture(url(set.rough), 2048, false);
-      if (set.ao) m.aoMap = await loadTexture(url(set.ao), 2048, false);
+      if (set.metal) m.metalnessMap = await loadTexture(url(set.metal), false);
+      if (set.rough) m.roughnessMap = await loadTexture(url(set.rough), false);
+      if (set.ao) m.aoMap = await loadTexture(url(set.ao), false);
     }
-    if (set.emissive) { m.emissiveMap = await loadTexture(url(set.emissive), 2048, true); m.emissive.set(0xffffff); }
-    if (set.opacity) { m.alphaMap = await loadTexture(url(set.opacity), 2048, false); m.transparent = true; }
+    if (set.emissive) { m.emissiveMap = await loadTexture(url(set.emissive), true); m.emissive.set(0xffffff); }
+    if (set.opacity) { m.alphaMap = await loadTexture(url(set.opacity), false); m.transparent = true; }
     if (!set.metal && !set.orm) m.metalness = 0;
     built.set(name, m);
   }

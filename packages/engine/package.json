@@ -18,6 +18,7 @@
   "dependencies": {
     "@apex/contract": "*",
     "@pixiv/three-vrm": "^3.6.1",
+    "fast-png": "^6.4.0",
     "mp4box": "^2.6.0",
     "occt-import-js": "^0.0.23",
     "three": "^0.187.0",
