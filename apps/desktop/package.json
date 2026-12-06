@@ -90,7 +90,7 @@
         "ext": "apex",
         "name": "Apex Edit Project",
         "description": "Apex Edit Project",
-        "icon": "build/icon.ico",
+        "icon": "build/document",
         "role": "Editor",
         "mimeType": "application/x-apex-project"
       }
