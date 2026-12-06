@@ -70,6 +70,11 @@
   "waitMs": 400
  },
  {
+  "name": "06d-speakers",
+  "js": "const a = window.__apex; const wait = (ms) => new Promise(r => setTimeout(r, ms)); const btn = [...document.querySelectorAll('.captions button')].find(b => b.textContent === 'Detect speakers'); if (!btn) throw new Error('Detect speakers button missing'); const m = a.store.getState().project.media.find(x => x.audio); if (!m) return true; if (!a.engine.getAudioSamples) throw new Error('getAudioSamples missing'); return a.engine.getAudioSamples(m.id, 0, 705600000, { sampleRate: 16000 }).then(x => { if (!(x instanceof Float32Array) || x.length < 8000) throw new Error('getAudioSamples returned ' + (x && x.length)); return wait(200); });",
+  "waitMs": 600
+ },
+ {
   "name": "07-scene",
   "js": "window.__apex.run('scene.new')",
   "waitMs": 1500

@@ -4,14 +4,16 @@
  * "Captions" track, so they stay editable.
  */
 import { useState } from "react";
-import type { Color, Sequence, TextClip } from "@apex/contract";
+import type { Color, MediaAsset, Project, Sequence, TextClip } from "@apex/contract";
 import { flicksToSeconds, constant } from "@apex/contract";
 import { useEditor, activeSequence } from "../state/store";
 import { engine } from "../engine";
 import { sequenceDuration } from "../model/edit";
 import { CAPTION_STYLES, SPEAKER_COLORS, captionClips, cuesToWords, groupWords, parseSRT, placeCaptions, toSRT, type CaptionStyle, type Cue } from "../model/captions";
 import { transcribe, WHISPER_MODELS } from "../model/transcribe";
-import { colorToCss } from "../ui/common";
+import { colorToCss, colorToHex, hexToColor } from "../ui/common";
+import { defaultSpeakerName, majoritySpeaker, sequenceSegments, speakerAt, speakerColor, type SpeakerInfo } from "../model/speakers";
+import { detectSpeakers } from "../model/speaker-detect";
 
 const LANGS: [string, string][] = [["", "Detect automatically"], ["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["ru", "Russian"], ["pt", "Portuguese"], ["it", "Italian"], ["ja", "Japanese"], ["zh", "Chinese"], ["ko", "Korean"], ["uk", "Ukrainian"], ["pl", "Polish"]];
 
@@ -29,7 +31,114 @@ function addCues(cues: Cue[], origin: number, style: CaptionStyle, regroup: bool
     const tr = q.videoTracks.find((t) => t.id === id)!;
     if (n) tr.name = `Captions ${n + 1}`;
   });
+  if (st.project.media.some((m) => m.speakers)) st.apply("Colour captions by speaker", (d) => { recolourCaptions(d); }, "caption-speakers");
   st.toast("success", `${clips.length} captions added`, "They're text clips on the Captions track: click one to edit its words, colour or timing.");
+}
+
+/** Speaker names/colours across the project's assets (numbers are shared by assets detected together). */
+function speakerTable(media: MediaAsset[]): { names: string[]; colors: (Color | null)[]; used: Set<number> } {
+  const names: string[] = [], colors: (Color | null)[] = [], used = new Set<number>();
+  for (const m of media) {
+    const sp = m.speakers; if (!sp) continue;
+    sp.names.forEach((n, i) => { names[i] ??= n; });
+    sp.colors?.forEach((c, i) => { if (c) colors[i] ??= c; });
+    for (const g of sp.segments) used.add(g.speaker);
+  }
+  return { names, colors, used };
+}
+
+/** Colour every caption clip by the speaker who talks most during it. */
+function recolourCaptions(d: Project) {
+  const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
+  const segs = sequenceSegments(q, d.media, 0, Number.MAX_SAFE_INTEGER);
+  if (!segs.length) return 0;
+  const info: SpeakerInfo = { names: [], colors: speakerTable(d.media).colors, segments: [] };
+  let n = 0;
+  for (const t of captionTracks(q)) for (const c of t.clips) {
+    if (c.type !== "text") continue;
+    const who = majoritySpeaker(segs, c.start / 705_600_000, (c.start + c.duration) / 705_600_000);
+    if (who === undefined) continue;
+    c.fill = constant(speakerColor(who, SPEAKER_COLORS, info)); n++;
+  }
+  return n;
+}
+
+function SpeakersSection({ seq, start, end }: { seq: Sequence; start: number; end: number }) {
+  const media = useEditor((s) => s.project.media);
+  const [count, setCount] = useState(0);
+  const [busy, setBusy] = useState<{ stage: string; fraction: number } | null>(null);
+  const table = speakerTable(media.filter((m) => seq.audioTracks.some((t) => t.clips.some((c) => c.type === "media" && c.mediaId === m.id))));
+  const list = [...table.used].sort((a, b) => a - b);
+
+  const detect = async () => {
+    const st = useEditor.getState();
+    if (!engine.getAudioSamples) { st.toast("error", "Speaker detection isn't available in this build"); return; }
+    setBusy({ stage: "Reading audio", fraction: 0 });
+    try {
+      const r = await detectSpeakers(seq, st.project.media, start, end, (id, a, b) => engine.getAudioSamples!(id, a, b, { sampleRate: 16000 }),
+        { speakers: count || undefined, onProgress: (stage, fraction) => setBusy({ stage, fraction }) });
+      let coloured = 0;
+      st.apply("Detect speakers", (d) => {
+        for (const [id, info] of r.assets) { const m = d.media.find((x) => x.id === id); if (m) m.speakers = info; }
+        coloured = recolourCaptions(d);
+      });
+      st.toast("success", `${r.speakers} speaker${r.speakers === 1 ? "" : "s"} found`,
+        `${coloured ? `${coloured} captions coloured by speaker. ` : "New captions will be split and coloured by speaker. "}${r.usedModel ? "" : "The voice model couldn't load (offline?), so a simpler voice match was used; check the result."}`);
+    } catch (e) {
+      st.toast("error", "Speaker detection failed", e instanceof Error ? e.message : String(e));
+    } finally { setBusy(null); }
+  };
+
+  const edit = (label: string, fn: (sp: SpeakerInfo) => void) => useEditor.getState().apply(label, (d) => {
+    for (const m of d.media) if (m.speakers) fn(m.speakers);
+    recolourCaptions(d);
+  });
+  const rename = (i: number, name: string) => edit("Rename speaker", (sp) => { while (sp.names.length <= i) sp.names.push(defaultSpeakerName(sp.names.length)); sp.names[i] = name; });
+  const recolour = (i: number, c: Color) => edit("Speaker colour", (sp) => { sp.colors ??= []; while (sp.colors.length <= i) sp.colors.push(null); sp.colors[i] = c; });
+  const merge = (from: number, into: number) => edit(`Merge ${table.names[from] ?? defaultSpeakerName(from)} into ${table.names[into] ?? defaultSpeakerName(into)}`, (sp) => {
+    for (const g of sp.segments) if (g.speaker === from) g.speaker = into;
+    // Join touching segments of the same speaker.
+    sp.segments.sort((a, b) => a.start - b.start);
+    sp.segments = sp.segments.reduce<SpeakerInfo["segments"]>((acc, g) => { const l = acc[acc.length - 1]; if (l && l.speaker === g.speaker && g.start <= l.end + 1) l.end = Math.max(l.end, g.end); else acc.push({ ...g }); return acc; }, []);
+  });
+
+  return (
+    <div className="speakers">
+      <div className="cap-row" style={{ marginTop: 12 }}><label>Speakers</label>
+        <select className="input" value={count} onChange={(e) => setCount(Number(e.target.value))} title="How many people talk. Auto works it out from the voices.">
+          <option value={0}>Auto</option>
+          {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+      <button className="btn" style={{ width: "100%" }} disabled={!!busy} onClick={() => void detect()}>{busy ? "Working…" : "Detect speakers"}</button>
+      {busy && (
+        <div className="cap-progress">
+          <div className="muted">{busy.stage} · {Math.round(busy.fraction * 100)}%</div>
+          <div className="bar"><div style={{ width: `${Math.round(busy.fraction * 100)}%` }} /></div>
+        </div>
+      )}
+      {list.length > 0 && (
+        <div className="speaker-list">
+          {list.map((i) => (
+            <div key={i} className="speaker-row">
+              <input type="color" className="speaker-colour" value={colorToHex(speakerColor(i, SPEAKER_COLORS, { names: [], colors: table.colors, segments: [] }))}
+                title="Caption colour for this speaker" onChange={(e) => recolour(i, hexToColor(e.target.value))} />
+              <input className="input" style={{ flex: 1 }} defaultValue={table.names[i] ?? defaultSpeakerName(i)} key={table.names[i]}
+                onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== table.names[i]) rename(i, v); }} />
+              {list.length > 1 && (
+                <select className="input" value="" title="Merge this speaker into another one" onChange={(e) => { if (e.target.value !== "") merge(i, Number(e.target.value)); }}>
+                  <option value="">Merge…</option>
+                  {list.filter((j) => j !== i).map((j) => <option key={j} value={j}>Into {table.names[j] ?? defaultSpeakerName(j)}</option>)}
+                </select>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Finds who is talking from their voices, on this computer. Captions are coloured per speaker and split when the speaker changes. Rename speakers here and pick them for 3D characters' lip-sync.</div>
+    </div>
+  );
 }
 
 export function CaptionsPanel() {
@@ -57,7 +166,11 @@ export function CaptionsPanel() {
       if (peak < 1e-4) { st.toast("warning", "No sound found", "The timeline is silent in that range."); return; }
       const r = await transcribe(audio, model, lang || null, (stage, f) => setBusy({ stage: stage === "download" ? "Downloading speech model (first time only)" : "Transcribing", fraction: f }));
       if (!r.words.length) { st.toast("warning", "No speech recognised"); return; }
-      addCues(groupWords(r.words, style), start, style, false, "Add captions");
+      // Detected speakers split and colour the captions.
+      const now = useEditor.getState();
+      const segs = sequenceSegments(activeSequence(now), now.project.media, start, end);
+      const words = segs.length ? r.words.map((w) => ({ ...w, speaker: speakerAt(segs, (w.start + w.end) / 2) ?? 0 })) : r.words;
+      addCues(groupWords(words, style), start, style, false, "Add captions");
     } catch (e) {
       st.toast("error", "Transcription failed", e instanceof Error ? e.message : String(e));
     } finally {
@@ -133,6 +246,7 @@ export function CaptionsPanel() {
         </div>
       </div>
       <div className="muted" style={{ fontSize: 11 }}>Select captions on the timeline, then pick a colour to mark who is speaking.</div>
+      <SpeakersSection seq={seq} start={range === "inout" && hasInOut ? seq.inPoint! : 0} end={range === "inout" && hasInOut ? seq.outPoint! : sequenceDuration(seq)} />
     </div>
   );
 }

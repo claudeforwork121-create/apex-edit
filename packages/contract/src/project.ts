@@ -110,6 +110,12 @@ export interface MediaAsset {
   /** True when path no longer exists; UI shows relink. */
   offline?: boolean;
   importedAt: string; // ISO date
+  /**
+   * Who is talking when (speaker detection), in the asset's source time. Speaker numbers index
+   * `names` and are shared by every asset detected together, so one voice keeps one number
+   * across clips. `colors` overrides the default caption colour per speaker.
+   */
+  speakers?: { names: string[]; colors?: (Color | null)[]; segments: { start: Flicks; end: Flicks; speaker: number }[] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -376,6 +382,8 @@ interface SceneObjectBase {
 export interface ModelObject extends SceneObjectBase {
   kind: "model";
   mediaId: Id; // MediaAsset with kind "model3d"
+  /** Which detected speaker (index into the voice clip's `MediaAsset.speakers.names`) this character voices; lip-sync follows only their lines. */
+  speaker?: number;
   materials: MaterialOverride[];
   castShadow: boolean;
   receiveShadow: boolean;

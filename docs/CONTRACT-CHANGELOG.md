@@ -64,3 +64,7 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `Sequence.multicam?: boolean`: marks a multicam source sequence (one camera per video track; track names are angle names).
 - `Engine.getAudioSamples?(mediaId, start, end, { sampleRate })` (from the lip-sync work): one asset's decoded audio, mono.
 
+
+## 2026-12-06 — speaker detection
+- `MediaAsset.speakers?: { names; colors?; segments: { start; end; speaker }[] }`: who talks when, in the asset's source time. Speaker numbers are shared across assets detected together. `colors` (optional, per speaker, `null` = default) sets caption colours.
+- `ModelObject.speaker?: number`: the detected speaker a 3D character voices. Lip-sync should mask its curves to that speaker's segments (engine account).

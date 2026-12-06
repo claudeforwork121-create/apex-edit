@@ -100,6 +100,7 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const seq = useEditor((s) => activeSequence(s));
+  const projectMedia = useEditor((s) => s.project.media);
   const tol = frameDuration(seq.settings.fps) / 2;
   const morphs = asset?.model?.morphTargets ?? [];
   const bones = (asset?.model?.bones ?? []).map((b) => b.name);
@@ -171,6 +172,21 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           </select>
         </Row>
       )}
+      {(() => {
+        // Detected speakers in the voice clips under this scene (Captions tab → Detect speakers).
+        const names: string[] = [];
+        for (const c of audioClips) projectMedia.find((m) => m.id === c.mediaId)?.speakers?.names.forEach((n, i) => { names[i] ??= n; });
+        if (!names.length) return null;
+        return (
+          <Row label="Speaker">
+            <select className="input" style={{ flex: 1 }} value={obj.speaker ?? ""} title="Which voice this character speaks with; lip-sync follows only their lines"
+              onChange={(e) => apply("Character speaker", (o) => { if (e.target.value === "") delete o.speaker; else o.speaker = Number(e.target.value); })}>
+              <option value="">Everyone</option>
+              {names.map((n, i) => <option key={i} value={i}>{n}</option>)}
+            </select>
+          </Row>
+        );
+      })()}
       <Row label="Lip-sync to">
         <select className="input" style={{ flex: 1 }} value="" disabled={busy || !audioClips.length} onChange={(e) => { if (e.target.value) void lipSync(e.target.value); }}>
           <option value="">{busy ? "Analysing…" : audioClips.length ? "Choose a voice clip…" : "No audio under this scene"}</option>

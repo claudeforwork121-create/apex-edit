@@ -426,3 +426,9 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 /* Program monitor HDR/SDR preview switch */
 .btn.hdr-toggle { height: 22px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--text-1); }
 .btn.hdr-toggle.active { color: #ffd27a; border-color: #8a6a2a; background: #3a2f18; }
+
+/* Captions → speakers */
+.captions .speaker-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.captions .speaker-row { display: flex; gap: 6px; align-items: center; }
+.captions .speaker-row select { width: 96px; }
+.captions .speaker-colour { width: 26px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }

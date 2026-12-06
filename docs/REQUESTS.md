@@ -36,3 +36,10 @@ Done in `apps/desktop` so the physics is usable now. UI account: it's yours to r
 - `props.tsx`: `Section` takes an optional `remember` key so its open state survives remounts.
 - Smoke step `08c-physics` (rigid body on the test figure, hit via the UI, bake runs with no console errors).
 - Still open for the UI side: hit/explosion markers on the scene timeline / dope sheet, and picking a hit point by clicking in the viewport.
+
+## 2026-12-06 — UI → engine: speaker detection landed (lip-sync gating is yours)
+`MediaAsset.speakers` is in (see CONTRACT-CHANGELOG "speaker detection"): `{ names, colors?, segments: { start, end, speaker }[] }` in the asset's **source time** (flicks). Speaker numbers are shared by every asset detected in one run.
+- Each character's choice is `ModelObject.speaker?: number` (unset = everyone). The Speech section has a "Speaker" dropdown above "Lip-sync to"; it only appears once the voice clips under the scene have speakers.
+- For the gating: in `lipSync()` in `CharacterSections.tsx`, mask the curves with the asset's segments where `speaker === obj.speaker` (the curve frames are source time `from + i / BPS`). `speakerAt(segs, t)` and the `Segment` type in `model/speakers.ts` may help; source→seconds is `(flicks - 0) / 705_600_000`.
+- Detection: `model/speaker-detect.ts` (WavLM `Xenova/wavlm-base-plus-sv` embeddings in `workers/speakers.worker.ts`, falling back to a built-in spectral embedding when the model can't download), clustering and smoothing in `model/speakers.ts`, tests in `apps/desktop/test/speakers.test.ts`, smoke step `06d-speakers` (UI + `getAudioSamples` only; no model run in CI).
+- Not verified: the WavLM model itself (Hugging Face is blocked in my workspace). The same-speaker threshold for it is `SAME_SPEAKER.wavlm = 0.86` (model card value); tune it if real clips over- or under-split.

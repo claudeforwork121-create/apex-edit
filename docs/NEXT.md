@@ -84,13 +84,14 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - `tools/headless/e2e-formats.ts` loads and renders USDZ (textured), USDA, two MagicaVoxel VOX files (one 359k triangles) and two STEP files (a cube and the CAx-IF AS1 assembly, 18 bodies with colours) through OpenCascade. All pass.
   - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
 
+- Speaker detection (Dec 6, UI account; engine-account handoff): Captions → Speakers ("Detect speakers", Auto or 1–6 speakers; rename, recolour, merge). Energy speech detection → WavLM embeddings (`Xenova/wavlm-base-plus-sv`, spectral fallback offline) → cosine k-means with silhouette + same-voice merge → segments smoothed under 0.5 s. Stored as `MediaAsset.speakers`; captions split and coloured by speaker; 3D Speech section has a per-character "Speaker" (`ModelObject.speaker`). Lip-sync gating is the engine account's (REQUESTS.md). WavLM path untested here (Hugging Face blocked).
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 - CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
-- CLAIMED speaker detection (engine account handoff, Dec 6) by live session (UI account) 2026-12-06T19:58Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -100,6 +101,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 3. Nested sequences + multicam.
+4. Map library (Charles, Dec 6): a Maps browser in the 3D editor (thumbnails, search, tags) for maps Charles imports, with fast loading for large maps (LODs, ground snapping for spawns/cameras), plus a starter set of original CC0 environments (desert compound, urban street, forest, airfield, interiors, beach). Do NOT download or bundle ripped game/franchise maps; Charles supplies maps he has rights to.
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
