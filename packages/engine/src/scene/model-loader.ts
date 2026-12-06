@@ -203,8 +203,18 @@ async function parseModelWith(format: Model3DFormat, data: ArrayBuffer, url: Res
       return { root, animations: [], parts: partsOf(root) };
     }
     case "usdz": {
-      const mod = await import("three/examples/jsm/loaders/USDZLoader.js") as unknown as { USDZLoader: new (m: THREE.LoadingManager) => { parse(d: ArrayBuffer): THREE.Object3D } };
-      const root = new mod.USDZLoader(manager).parse(data);
+      // USDLoader reads .usdz packages, binary .usdc and text .usda (.usd can be either).
+      // The older USDZLoader stays as a fallback for packages the new one rejects.
+      const head = new TextDecoder().decode(new Uint8Array(data, 0, Math.min(8, data.byteLength)));
+      try {
+        const mod = await import("three/examples/jsm/loaders/USDLoader.js") as unknown as { USDLoader: new (m: THREE.LoadingManager) => { parse(d: ArrayBuffer | string, path?: string): THREE.Object3D } };
+        const root = new mod.USDLoader(manager).parse(head.startsWith("#usda") ? new TextDecoder().decode(data) : data, "");
+        if (root) return { root, animations: [], parts: partsOf(root) };
+      } catch (e) {
+        if (!(head.startsWith("PK"))) throw e;
+      }
+      const old = await import("three/examples/jsm/loaders/USDZLoader.js") as unknown as { USDZLoader: new (m: THREE.LoadingManager) => { parse(d: ArrayBuffer): THREE.Object3D } };
+      const root = new old.USDZLoader(manager).parse(data);
       return { root, animations: [], parts: partsOf(root) };
     }
     case "vox": {

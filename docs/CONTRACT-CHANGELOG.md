@@ -56,6 +56,9 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `PhysicsBehaviour` adds "flail" (airborne windmilling; drops into a fading writhe on landing).
 - Behaviour change, no contract change: a dynamic or keyframed prop that strikes a still-animating character now hands it to physics with a hit reaction.
 
+## 2026-12-06 — HDR preview
+- `Engine.setHdrPreview?(on)`: the program monitor shows HDR (PQ/HLG) sequences in extended range on an HDR display (WebGPU `rgba16float` canvas with extended tone mapping) instead of tone-mapping them to SDR. Returns whether it's active.
+
 ## 2026-12-06 — nested sequences + multicam (engine account)
 - `SequenceClip` (`type: "sequence"`) joins the `Clip` union: another sequence used as a clip, with `sequenceId`, `sourceIn`, `stream: "video" | "audio"` (linked pair like media clips), `transform` / `audio`, and optional `angle` (multicam: show only that video track of the nested sequence).
 - `Sequence.multicam?: boolean`: marks a multicam source sequence (one camera per video track; track names are angle names).

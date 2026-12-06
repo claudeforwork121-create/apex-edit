@@ -14,7 +14,7 @@ import { clipEnd, firstClipEndingAfter, sequenceDuration, sourceTimeAt } from ".
 import type { MediaManager } from "../media/media-manager";
 import type { Compositor } from "../render/compositor";
 import type { LutStore } from "../render/lut-store";
-import { TRANSFER_SRGB, type OutputSpec } from "../render/plan";
+import { TRANSFER_EXTENDED_SRGB, TRANSFER_SRGB, type OutputSpec } from "../render/plan";
 import { buildPlan } from "../render/plan-builder";
 import type { TextRasterizer } from "../render/text";
 import { SourcePool } from "./source-pool";
@@ -32,9 +32,14 @@ export interface PlayerDeps {
   emit: Emit;
 }
 
-/** Output encoding for the (SDR) program monitor. */
-export function previewOutput(seq: Sequence): OutputSpec {
+/**
+ * Output encoding for the program monitor. HDR sequences are tone-mapped to SDR unless the monitor
+ * is on an HDR canvas (`hdrCanvas`), where they show in extended range: 1.0 is SDR white (100 nits
+ * in the engine's linear scale) and highlights go up to what the display can show.
+ */
+export function previewOutput(seq: Sequence, hdrCanvas = false): OutputSpec {
   const hdr = seq.settings.colorSpace === "rec2020-pq" || seq.settings.colorSpace === "rec2020-hlg";
+  if (hdr && hdrCanvas) return { transfer: TRANSFER_EXTENDED_SRGB, gamut: "rec709", toneMap: false };
   return { transfer: TRANSFER_SRGB, gamut: "rec709", toneMap: hdr };
 }
 
@@ -119,6 +124,34 @@ export class ProgramPlayer {
     this.invalidate(true);
   }
 
+  /** HDR preview: wanted by the user, and whether the current compositor gave us an HDR canvas. */
+  private hdrWanted = false;
+  private hdrComp: Compositor | null = null;
+  private hdrActive = false;
+
+  /** Ask for an HDR program monitor. Returns whether it's active (WebGPU with an HDR canvas). */
+  setHdrPreview(on: boolean): boolean {
+    this.hdrWanted = on;
+    this.hdrComp = null;
+    const active = this.syncHdr();
+    const comp = this.deps.compositor();
+    if (comp?.hasProgramFrame() && this.seq) comp.present(this.canvasW, this.canvasH, this.output(this.seq));
+    this.invalidate(true);
+    return active;
+  }
+
+  /** Re-applies the HDR surface after the compositor was recreated (device lost, backend switch). */
+  private syncHdr(): boolean {
+    const comp = this.deps.compositor();
+    if (comp !== this.hdrComp) {
+      this.hdrComp = comp;
+      this.hdrActive = !!comp?.setHdrOutput?.(this.hdrWanted) && this.hdrWanted;
+    }
+    return this.hdrActive;
+  }
+
+  private output(seq: Sequence): OutputSpec { return previewOutput(seq, this.syncHdr()); }
+
   resize(cssW: number, cssH: number, dpr: number): void {
     const w = Math.max(1, Math.round(cssW * dpr)), h = Math.max(1, Math.round(cssH * dpr));
     if (w === this.canvasW && h === this.canvasH && this.canvas.width === w && this.canvas.height === h) return;
@@ -126,7 +159,7 @@ export class ProgramPlayer {
     this.canvas.width = w; this.canvas.height = h;
     // Re-present the last frame immediately at the new size, then re-render (scale may change).
     const comp = this.deps.compositor();
-    if (comp?.hasProgramFrame() && this.seq) comp.present(w, h, previewOutput(this.seq));
+    if (comp?.hasProgramFrame() && this.seq) comp.present(w, h, this.output(this.seq));
     this.invalidate(true);
   }
 
@@ -393,7 +426,7 @@ export class ProgramPlayer {
     if (built.pending > 0 && !giveUp) return { presented: false, exact: false };
     try {
       comp.render(built.plan, "program");
-      comp.present(this.canvasW, this.canvasH, previewOutput(seq));
+      comp.present(this.canvasW, this.canvasH, this.output(seq));
     } catch (e) {
       this.reportRenderError(e);
       return { presented: false, exact: false };

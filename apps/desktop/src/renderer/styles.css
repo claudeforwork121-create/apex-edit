@@ -422,3 +422,7 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .bone-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; background: var(--line); vertical-align: middle; }
 .bone-dot.posed { background: #ffb020; }
 .morph-list { max-height: 320px; overflow: auto; }
+
+/* Program monitor HDR/SDR preview switch */
+.btn.hdr-toggle { height: 22px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--text-1); }
+.btn.hdr-toggle.active { color: #ffd27a; border-color: #8a6a2a; background: #3a2f18; }

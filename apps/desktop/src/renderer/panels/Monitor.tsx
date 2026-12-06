@@ -165,6 +165,15 @@ export function Monitor() {
   const dur = sequenceDuration(seq);
 
   useEffect(() => { void engineReady?.then(() => engine.setPreviewQuality(quality)); localStorage.setItem("previewQuality", quality); }, [quality]);
+  // HDR preview: only meaningful for PQ/HLG sequences on a display running in HDR.
+  const hdrSeq = seq.settings.colorSpace === "rec2020-pq" || seq.settings.colorSpace === "rec2020-hlg";
+  const hdrDisplay = useHdrDisplay();
+  const [hdrWanted, setHdrWanted] = useState(() => localStorage.getItem("hdrPreview") !== "off");
+  const [hdrOn, setHdrOn] = useState(false);
+  useEffect(() => {
+    localStorage.setItem("hdrPreview", hdrWanted ? "on" : "off");
+    void engineReady?.then(() => setHdrOn(engine.setHdrPreview?.(hdrWanted && hdrSeq && hdrDisplay) ?? false));
+  }, [hdrWanted, hdrSeq, hdrDisplay]);
   useEffect(() => {
     void engineReady?.then(() => engine.setLoop(loop ? { start: seq.inPoint ?? 0, end: seq.outPoint ?? dur } : null));
   }, [loop, seq.inPoint, seq.outPoint, dur]);
@@ -180,6 +189,14 @@ export function Monitor() {
         <span className="spacer" />
         {tab === "program" && <>
           <span className="muted">{seq.settings.width}×{seq.settings.height} · {rationalToNumber(seq.settings.fps).toFixed(2).replace(/\.00$/, "")} fps</span>
+          {hdrSeq && (
+            <button className={`btn small hdr-toggle ${hdrOn ? "active" : ""}`} onClick={() => setHdrWanted(!hdrWanted)}
+              title={!hdrDisplay ? "This display isn't in HDR mode, so the HDR sequence is tone-mapped to SDR. Turn on HDR in your display settings to preview highlights."
+                : hdrOn ? "Showing HDR highlights on this display. Click to preview the SDR tone-mapped version instead."
+                : hdrWanted ? "HDR preview needs the WebGPU renderer, so the sequence is tone-mapped to SDR." : "Showing the SDR tone-mapped version. Click to preview in HDR."}>
+              {hdrOn ? "HDR" : "SDR"}
+            </button>
+          )}
           <select className="input" value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)} title="Preview resolution">
             <option value="auto">Auto</option><option value="full">Full</option><option value="half">1/2</option><option value="quarter">1/4</option>
           </select>
@@ -205,4 +222,17 @@ export function Monitor() {
       )}
     </div>
   );
+}
+
+/** Whether the window's display is currently showing HDR (CSS dynamic-range media query). */
+function useHdrDisplay(): boolean {
+  const q = typeof matchMedia === "function" ? matchMedia("(dynamic-range: high)") : null;
+  const [hdr, setHdr] = useState(() => !!q?.matches);
+  useEffect(() => {
+    if (!q) return;
+    const on = () => setHdr(q.matches);
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return hdr;
 }
