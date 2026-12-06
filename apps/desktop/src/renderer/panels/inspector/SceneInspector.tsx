@@ -3,6 +3,7 @@ import { secondsToFlicks, flicksToSeconds, constant, evaluate } from "@apex/cont
 import { useEditor, editingScene } from "../../state/store";
 import { colorToHex, hexToColor } from "../../ui/common";
 import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
+import { PhysicsSection, ScenePhysicsSection } from "./PhysicsSections";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
@@ -108,6 +109,7 @@ function SceneSettings({ scene, ctx }: { scene: Scene3D; ctx: PropContext }) {
           <div className="muted" style={{ fontSize: 11 }}>The viewport stays real-time; exports and "render frame" are path traced. Motion blur splits the samples across the shutter.</div>
         </>}
       </Section>
+      <ScenePhysicsSection scene={scene} ctx={ctx} />
     </>
   );
 }
@@ -293,6 +295,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
           <SkeletonSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <FaceSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <BodyLanguageSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <PhysicsSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
         </>
       )}
       <div style={{ padding: 8 }} className="muted">Value at {flicksToSeconds(sceneTime).toFixed(2)} s: position {evaluate(obj.transform.position, sceneTime).map((v) => v.toFixed(2)).join(", ")}</div>

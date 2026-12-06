@@ -306,8 +306,14 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
     },
     progress(sceneId, label, p, state, error) {
       let id = jobIds.get(sceneId);
-      if (!id || state === "running" && p === 0) { id = `physics_${sceneId}_${Date.now().toString(36)}`; jobIds.set(sceneId, id); }
+      if (!id || state === "running" && p === 0) {
+        // A new bake supersedes one still in flight: close the old job so it doesn't linger as "running".
+        if (id) ctx.emit("job", { id, kind: "physics", label, progress: 0, state: "cancelled" });
+        id = `physics_${sceneId}_${Date.now().toString(36)}`;
+        jobIds.set(sceneId, id);
+      }
       ctx.emit("job", { id, kind: "physics", label, progress: Math.max(0, Math.min(1, p)), state, ...(error ? { error } : {}) });
+      if (state !== "running") jobIds.delete(sceneId);
     },
     warn(message) { ctx.emit("warning", { code: "physics", message }); },
   });

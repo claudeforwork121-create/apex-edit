@@ -23,8 +23,12 @@ export interface PropContext {
 let mergeCounter = 0;
 const newMergeKey = () => `m${++mergeCounter}`;
 
-export function Section({ title, children, defaultOpen = true, right }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; right?: ReactNode }) {
-  const [open, setOpen] = useState(defaultOpen);
+/** Open/closed state of sections that ask to remember it (survives the inspector remounting). */
+const rememberedOpen = new Map<string, boolean>();
+
+export function Section({ title, children, defaultOpen = true, right, remember }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; right?: ReactNode; remember?: string }) {
+  const [open, setOpenState] = useState(() => (remember && rememberedOpen.has(remember) ? rememberedOpen.get(remember)! : defaultOpen));
+  const setOpen = (v: boolean) => { if (remember) rememberedOpen.set(remember, v); setOpenState(v); };
   return (
     <div className="insp-section">
       <div className={`insp-head ${open ? "open" : ""}`} onClick={() => setOpen(!open)}>

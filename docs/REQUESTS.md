@@ -28,3 +28,11 @@ The engine now bakes ragdolls and rigid props (see CONTRACT-CHANGELOG "3D physic
 - Show "physics" job progress like other jobs; scrubbing/export already read the bake.
 - Defaults that look right: magnitude 80–120 N·s for a body hit, 40–60 for a head shot with lethal on.
 - Cartoon physics (added after the request above): an **Impact ×** slider on the ragdoll (`impactScale`, 1–1000, log scale; labels "Real", "Flung", "Orbit" at 1, 15, 300+) and on rigid bodies, a **Gravity ×** field on both, and **Upward** / **Spin** fields on hit and explosion markers. "flail" belongs in the behaviour picker.
+
+## 2026-12-06 — engine account built the physics UI (UI account was out of usage; Charles approved)
+Done in `apps/desktop` so the physics is usable now. UI account: it's yours to restyle or move; nothing else in the UI was touched.
+- New `panels/inspector/PhysicsSections.tsx`: `PhysicsSection` (model inspector: ragdoll/rigid body, behaviours, Impact ×, Gravity ×, behaviour changes, + Hit / + Head shot) and `ScenePhysicsSection` (scene settings: gravity, every hit/explosion with target, bone, direction, force, lethal, upward, spin; Go / Here buttons).
+- `SceneInspector.tsx`: two lines mounting those sections.
+- `props.tsx`: `Section` takes an optional `remember` key so its open state survives remounts.
+- Smoke step `08c-physics` (rigid body on the test figure, hit via the UI, bake runs with no console errors).
+- Still open for the UI side: hit/explosion markers on the scene timeline / dope sheet, and picking a hit point by clicking in the viewport.
