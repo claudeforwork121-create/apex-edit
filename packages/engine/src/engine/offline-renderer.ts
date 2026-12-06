@@ -3,7 +3,7 @@
  * full-resolution originals, every source awaited, LUTs and stabilisation
  * analysis loaded before the frame is composited.
  */
-import type { Color, Flicks, Id, Sequence } from "@apex/contract";
+import { frameDuration, type Color, type Flicks, type Id, type Sequence } from "@apex/contract";
 import type { MediaManager } from "../media/media-manager";
 import type { Compositor } from "../render/compositor";
 import type { LutStore } from "../render/lut-store";
@@ -27,6 +27,8 @@ export class OfflineRenderer {
   private readonly resolver: TimelineResolver;
   private readonly stab: StabilizeCache;
   private queue: Promise<unknown> = Promise.resolve();
+  /** 3D temporal samples per frame (export motion blur); 1 = camera settings only. */
+  temporalSamples = 1;
 
   constructor(private readonly deps: OfflineDeps, maxOpen = 8) {
     this.pool = new SourcePool(deps.media, "offline", maxOpen, () => undefined, (mediaId, e) => {
@@ -57,6 +59,8 @@ export class OfflineRenderer {
     const comp = this.deps.compositor();
     if (!comp) throw new Error("The renderer isn't initialised");
     const r = this.resolver;
+    r.frameDuration = frameDuration(seq.settings.fps);
+    r.temporalSamples = this.temporalSamples;
     const input = { seq, t, scale, resolve: r, luts: this.deps.luts, ...(background ? { background } : {}) };
     for (let pass = 0; pass < 4; pass++) {
       r.begin("collect");

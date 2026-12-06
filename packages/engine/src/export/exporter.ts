@@ -37,6 +37,7 @@ export function createExporter(ctx: ExporterContext): (job: ExportJob, onProgres
     let cancelled = false;
     let sessionId: string | null = null;
     const done = run().catch(async (e: unknown) => {
+      ctx.offline.temporalSamples = 1;
       if (sessionId && ctx.bridge) await ctx.bridge.invoke("apex-engine:export-cancel", sessionId).catch(() => undefined);
       throw e instanceof Cancelled || cancelled ? new Error("Export cancelled") : e;
     });
@@ -125,6 +126,7 @@ export function createExporter(ctx: ExporterContext): (job: ExportJob, onProgres
         const scale = Math.min(Math.max(W / seq.settings.width, H / seq.settings.height), comp.maxTextureSize / seq.settings.width, comp.maxTextureSize / seq.settings.height);
         let lastPreview = 0;
         const renderStart = performance.now();
+        ctx.offline.temporalSamples = Math.max(1, Math.min(64, Math.round(job.temporalSamples || 1)));
         for (let i = 0; i < frames.count; i++) {
           check();
           const t = frames.at(i);
@@ -147,6 +149,7 @@ export function createExporter(ctx: ExporterContext): (job: ExportJob, onProgres
           progress({ framesDone: i + 1, framesTotal: frames.count, phase: "rendering", fps: rate, etaSec: (frames.count - i - 1) / Math.max(1e-3, rate), ...(preview ? { preview } : {}) });
         }
       }
+      ctx.offline.temporalSamples = 1;
       check();
       progress({ framesDone: frames.count, framesTotal: frames.count, phase: "muxing" });
       const res = await bridge.invoke("apex-engine:export-finish", sessionId);

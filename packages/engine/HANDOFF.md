@@ -64,7 +64,8 @@ cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; pr
    - scene3d clips are rendered for the compositor.
    - Thumbnails, model posters, and a viewport with orbit, gizmos, picking, snap, shading modes, grid and camera views.
    - Done since: ambient occlusion (GTAO), bloom, depth of field (camera focus/f-stop), HDRI backgrounds and lighting (.hdr/.exr/LDR), and soft shadows (PCF radius).
-   - Still to do: camera motion blur (needs the sequence fps in `SceneProvider.frame`), and a real-model check of FBX/USDZ/VOX in the app.
+   - Motion blur: exact renders average sub-frames across the camera shutter (8 samples, or `ExportJob.temporalSamples`).
+   - Still to do: a real-model check of FBX/USDZ/VOX in the app.
 2. **`npm run fetch-resources`** (assigned to the UI account in `docs/REQUESTS.md`; the engine account must not touch it): a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
 3. Polish: (stabilization sign verified and fixed: vid.stab reports camera motion, the inverse of content motion) HDR preview on HDR displays, and an `openSource` audio test.
 4. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).

@@ -136,19 +136,42 @@ class ClipFrames implements SceneProvider {
     await Promise.all([...this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }), this.hdri.whenIdle()]);
   }
 
-  frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean): Resolved {
+  frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean, opts?: { frameDuration: Flicks; temporalSamples: number }): Resolved {
     const r = this.graph(clip.sceneId);
     if (!r) return null;
     const t = clip.sceneIn + local;
     const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
-    const key = `${t}|${w}|${h}|${clip.cameraId ?? ""}|${r.scene === r.g.source ? this.sceneVersion(r.scene) : ""}`;
+    const key = `${t}|${w}|${h}|${clip.cameraId ?? ""}|${final ? opts?.temporalSamples ?? 1 : 0}|${r.scene === r.g.source ? this.sceneVersion(r.scene) : ""}`;
     const prev = this.last.get(clip.id);
     if (prev && prev.key === key) return this.layer(clip, prev.bmp, prev.version);
     r.g.update(t);
     const envReady = applyHdri(r.g.scene, r.scene, this.hdri);
     if ((r.g.pending > 0 || !envReady) && (final || !prev)) return "pending";
-    const cam = r.g.cameraOf(clip.cameraId ?? r.scene.activeCameraId) ?? r.g.frameAuto(w / h);
-    const bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
+    const camId = clip.cameraId ?? r.scene.activeCameraId;
+    const cam = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
+    const camData = r.scene.objects.find((o) => o.id === camId);
+    const mb = camData?.kind === "camera" && camData.motionBlur.enabled;
+    const samples = final && opts && opts.frameDuration > 0 ? Math.max(opts.temporalSamples, mb ? 8 : 1) : 1;
+    let bmp: ImageBitmap;
+    if (samples > 1) {
+      // Motion blur: average sub-frames across the shutter interval.
+      const shutter = (mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5) * opts!.frameDuration;
+      const acc = new OffscreenCanvas(w, h);
+      const g = acc.getContext("2d")!;
+      for (let i = 0; i < samples; i++) {
+        const ts = Math.round(t - shutter / 2 + (shutter * (i + 0.5)) / samples);
+        r.g.update(ts);
+        applyHdri(r.g.scene, r.scene, this.hdri);
+        const c = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
+        const sub = this.offscreen.render(r.g.scene, c, w, h, (rr) => applyRenderSettings(rr, r.scene, ts), { scene: r.scene, t: ts });
+        g.globalAlpha = 1 / (i + 1);
+        g.drawImage(sub, 0, 0);
+        sub.close();
+      }
+      bmp = acc.transferToImageBitmap();
+    } else {
+      bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
+    }
     prev?.bmp.close();
     const version = ++this.version;
     this.last.set(clip.id, { key: r.g.pending > 0 ? "" : key, bmp, version });
