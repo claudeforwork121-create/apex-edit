@@ -265,6 +265,49 @@ export async function scanAudioFiles(roots: string[]) {
   return out;
 }
 
+/* ---------------- map library scan ---------------- */
+
+const MODEL_EXT = new Set([".stl", ".obj", ".fbx", ".gltf", ".glb", ".ply", ".3mf", ".dae", ".usdz", ".usd", ".usda", ".usdc", ".3ds", ".step", ".stp", ".iges", ".igs", ".vrm", ".vox", ".amf"]);
+
+/** Every sub-folder of a root is one map: its map.json, thumbnail and model files (largest first). */
+export async function scanMapLibrary(roots: string[]) {
+  const out: { dir: string; root: string; manifest: string | null; models: { path: string; size: number }[]; thumbnail: string | null; mtimeMs: number }[] = [];
+  const models = async (dir: string, depth: number, acc: { path: string; size: number }[]): Promise<void> => {
+    if (depth > 6 || acc.length > 200) return;
+    let entries: fs.Dirent[];
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await models(full, depth + 1, acc);
+      else if (e.isFile() && MODEL_EXT.has(path.extname(e.name).toLowerCase())) {
+        try { acc.push({ path: full, size: (await fsp.stat(full)).size }); } catch { /* vanished */ }
+      }
+    }
+  };
+  for (const root of roots) {
+    let entries: fs.Dirent[];
+    try { entries = await fsp.readdir(root, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const dir = path.join(root, e.name);
+      let manifest: string | null = null;
+      try { manifest = await fsp.readFile(path.join(dir, "map.json"), "utf8"); } catch { /* none */ }
+      const found: { path: string; size: number }[] = [];
+      await models(dir, 0, found);
+      found.sort((a, b) => b.size - a.size);
+      let thumbnail: string | null = null;
+      for (const t of ["thumbnail.png", "thumbnail.jpg", "thumbnail.jpeg", "thumbnail.webp"]) {
+        if (fs.existsSync(path.join(dir, t))) { thumbnail = path.join(dir, t); break; }
+      }
+      let mtimeMs = 0;
+      try { mtimeMs = (await fsp.stat(dir)).mtimeMs; } catch { /* vanished */ }
+      if (manifest !== null || found.length) out.push({ dir, root, manifest, models: found, thumbnail, mtimeMs });
+    }
+  }
+  return out;
+}
+
 /* ---------------- IPC: app shell services ---------------- */
 
 function registerIpc(settings: Settings) {
@@ -339,6 +382,13 @@ function registerIpc(settings: Settings) {
     for (const sub of ["Sound Effects", "Music"]) await fsp.mkdir(path.join(root, sub), { recursive: true });
     return root;
   });
+  ipcMain.handle("apex:map-library-dir", async () => {
+    // The smoke test keeps its maps out of the real Documents folder.
+    const root = process.env.APEX_SMOKE ? path.join(process.env.APEX_SMOKE, "Map Library") : path.join(app.getPath("documents"), "Apex Edit", "Map Library");
+    await fsp.mkdir(root, { recursive: true });
+    return root;
+  });
+  ipcMain.handle("apex:scan-maps", async (_e, roots: unknown) => scanMapLibrary(Array.isArray(roots) ? roots.map(String) : []));
   ipcMain.handle("apex:scan-audio", async (_e, roots: unknown) => scanAudioFiles(Array.isArray(roots) ? roots.map(String) : []));
   ipcMain.handle("apex:open-folder", async (_e, p: string) => { await shell.openPath(String(p)); });
   ipcMain.handle("apex:setting-get", (_e, key: string, fallback: unknown) => settings.get(String(key), fallback));

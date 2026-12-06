@@ -432,3 +432,21 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .captions .speaker-row { display: flex; gap: 6px; align-items: center; }
 .captions .speaker-row select { width: 96px; }
 .captions .speaker-colour { width: 26px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+
+/* ---------- map library (3D workspace) ---------- */
+.btn.small { height: 22px; padding: 0 7px; font-size: 11px; gap: 4px; }
+.btn.small svg { width: 12px; height: 12px; }
+.maps-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.bin-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.maps-busy { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--text-1); font-size: 11px; border-bottom: 1px solid var(--line-soft); }
+.spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: 0 0 auto; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.maps-detail { flex: 0 0 auto; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--line); padding: 8px; background: var(--bg-1); }
+.maps-detail-head { display: flex; align-items: center; gap: 6px; }
+.maps-desc { margin-top: 6px; font-size: 11px; line-height: 1.45; }
+.maps-spawns { margin-top: 8px; }
+.maps-spawns-head { display: flex; align-items: center; height: 24px; font-size: 11px; }
+.maps-hint { font-size: 11px; line-height: 1.45; }
+.maps-spawn-row { display: flex; align-items: center; gap: 6px; height: 28px; font-size: 11px; }
+.maps-spawn-row svg { width: 13px; height: 13px; color: var(--text-2); flex: 0 0 auto; }
+.maps-spawn-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

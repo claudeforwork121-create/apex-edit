@@ -85,6 +85,12 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
 
 - Speaker detection (Dec 6, UI account; engine-account handoff): Captions → Speakers ("Detect speakers", Auto or 1–6 speakers; rename, recolour, merge). Energy speech detection → WavLM embeddings (`Xenova/wavlm-base-plus-sv`, spectral fallback offline) → cosine k-means with silhouette + same-voice merge → segments smoothed under 0.5 s. Stored as `MediaAsset.speakers`; captions split and coloured by speaker; 3D Speech section has a per-character "Speaker" (`ModelObject.speaker`). Lip-sync gating is the engine account's (REQUESTS.md). WavLM path untested here (Hugging Face blocked).
+- Map library, part 1 (Dec 6, check-in):
+  - 3D workspace → "Maps" tab beside the Outliner: thumbnail grid, search (name, tags, description), tag chips, import any 3D model or .zip as a map (the file stays where it is; the library folder points at it), extra library folders, edit name/tags/description, re-render thumbnail. Library: `Documents/Apex Edit/Map Library`, one sub-folder per map with `map.json` (name, tags, model, spawns, suggested background/fog, practical lights, licence).
+  - Six original CC0 starter maps, generated procedurally on demand (`model/starter-maps/`): desert compound, urban street, forest, airfield, office and warehouse interior, beach landing. Walkable buildings with doors and windows, spawn points that stand on the surface (unit-tested by raycast), one mesh per material (8–16 draw calls), 3k–135k triangles, built in under 0.5 s each.
+  - "Add to scene" places the map locked and static (`ModelObject.isMap`), applies its look and lights, and turns off the built-in ground plane. Spawn points: "Move selection here" stands characters (by their feet) or cameras (at 1.7 m eye height) on the spawn, facing its way; "From selection" saves new spawns into map.json.
+  - Ground snapping: the toolbar button or End drops the selection onto the surface below (BVH raycast, ~2 ms per query under software GL). Engine: `SceneViewport.surfaceBelow`, and map objects skip per-frame pose work with frozen node matrices.
+  - Tests: `apps/desktop/test/maps.test.ts`, smoke steps `08d-maps`/`08e-maps-done`, and `tools/headless/e2e-maps.ts` (builds, exports, reloads and renders all six maps through renderFrame; checks snapping on real geometry; contact sheet in `www/uploads/maps-sheet.png`). Passes on WebGPU and WebGL2.
 
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
@@ -92,7 +98,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 - CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
-- CLAIMED 4 (map library) by check-in 2026-12-06T20:43Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -102,13 +107,19 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 3. Nested sequences + multicam.
-4. Map library (Charles, Dec 6): a Maps browser in the 3D editor (thumbnails, search, tags) for maps Charles imports, with fast loading for large maps (LODs, ground snapping for spawns/cameras), plus a starter set of original CC0 environments (desert compound, urban street, forest, airfield, interiors, beach). Do NOT download or bundle ripped game/franchise maps; Charles supplies maps he has rights to.
+4. Map library, part 2 (part 1 is in Done). Do NOT download or bundle ripped game/franchise maps; Charles supplies maps he has rights to. Left, in order:
+   - Physics: map geometry as static trimesh colliders in the Rapier bake. Today ragdolls and props fall through map floors (the smoke test strips physics from its figure for this reason).
+   - Large maps: generated LODs (meshoptimizer simplifier, MIT) and per-chunk culling for maps over ~1M triangles; a load-time and frame-time check on a big imported map.
+   - Sun shadows that hold up on 400 m+ maps (cascades or a shadow frustum fitted to the camera view).
+   - Thumbnails from a closer three-quarter angle (the engine's model poster frames the whole bounds, so big maps look small).
+   - Starter map detail: tiling PBR textures (sand, asphalt, plaster, bark) instead of vertex colour only, and interiors with doors that open.
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
-- `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2). Test media goes in `www/media` (see `packages/engine/HANDOFF.md`). The "played ~1.5 s" check is wall-clock based and can fail under load; rerun before suspecting playback.
+- `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2). Note (Dec 6): in the check-in workspace's Chrome for Testing 158, the engine decides H.264 can't be decoded, so "renderFrame exact frames" fails there. It fails the same way on the unchanged previous commit, so it's the browser build, not the code; every other e2e check passes.
+- Maps: `node run-check.mjs e2e-maps.ts 600000` (and `GL=1`); needs no media. Test media goes in `www/media` (see `packages/engine/HANDOFF.md`). The "played ~1.5 s" check is wall-clock based and can fail under load; rerun before suspecting playback.
 - Tracking: `node run-check.mjs e2e-track.ts 120000` (and `GL=1`); it needs `track.mp4` (commands at the top of the file).
 - 3D shots: `node run-check.mjs e2e-shots.ts 800000` (and `GL=1`); it needs `www/media/Soldier.glb` (curl command at the top of the file) and prints `"ok": true`.
 - Browser e2e needs `npm i --no-save puppeteer-core` once per fresh workspace.

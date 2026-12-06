@@ -9,6 +9,19 @@ export interface FileFilter {
   extensions: string[];
 }
 
+/** One map folder found by `ApexBridge.scanMapLibrary`. */
+export interface MapFolderScan {
+  dir: string;
+  root: string;
+  /** Contents of `map.json`, unparsed (the UI validates it), or null when absent. */
+  manifest: string | null;
+  /** Model files inside the folder (recursive, largest first). */
+  models: { path: string; size: number }[];
+  /** `thumbnail.png` / `.jpg` in the folder, if present. */
+  thumbnail: string | null;
+  mtimeMs: number;
+}
+
 /** App-shell services. Implemented by apps/desktop (UI half). */
 export interface ApexBridge {
   platform: "win32" | "darwin" | "linux";
@@ -53,6 +66,14 @@ export interface ApexBridge {
   getSoundLibraryDir(): Promise<string>;
   scanAudioFiles(roots: string[]): Promise<{ path: string; root: string; relDir: string; name: string; size: number; mtimeMs: number }[]>;
   openFolder(path: string): Promise<void>;
+
+  /**
+   * Map library: the default folder (created on first call, `Documents/Apex Edit/Map Library`),
+   * and a scan of map entries under roots. Every sub-folder of a root is one map: its `map.json`
+   * (if any) and the 3D model files it holds, largest first.
+   */
+  getMapLibraryDir?(): Promise<string>;
+  scanMapLibrary?(roots: string[]): Promise<MapFolderScan[]>;
 
   getSetting<T>(key: string, fallback: T): Promise<T>;
   setSetting<T>(key: string, value: T): Promise<void>;

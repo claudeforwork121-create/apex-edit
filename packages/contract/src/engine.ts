@@ -230,6 +230,12 @@ export interface SceneViewport {
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
+  /**
+   * Ground snapping: cast a ray straight down from a world point and return the first visible
+   * model surface it hits (scene units), skipping helpers and the `ignore` objects. Null when
+   * nothing is below. `objectId` is the object that was hit.
+   */
+  surfaceBelow?(point: [number, number, number], opts?: { ignore?: Id[] }): { y: number; normal: [number, number, number]; objectId: Id } | null;
   resize(width: number, height: number, devicePixelRatio: number): void;
   dispose(): void;
 }

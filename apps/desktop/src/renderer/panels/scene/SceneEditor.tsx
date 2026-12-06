@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
 import { usePosing, setBoneRotation } from "../../model/posing";
@@ -12,12 +12,15 @@ import { Icon, type IconName } from "../../ui/icons";
 import { Split, showContextMenu, useElementSize } from "../../ui/common";
 import { pushKeyHandler } from "../../shortcuts";
 import { AnimationEditor } from "./AnimationEditor";
+import { MapsPanel } from "./MapsPanel";
+import { snapSelectionToGround } from "./ground-snap";
+import { activeViewport } from "./viewport-ref";
 
 const KIND_ICON: Record<SceneObject["kind"], IconName> = { model: "cube", camera: "camera", light: "light", empty: "empty" };
 
 /* ---------------- outliner ---------------- */
 
-function Outliner({ scene }: { scene: Scene3D }) {
+function Outliner({ scene, tabs }: { scene: Scene3D; tabs: ReactNode }) {
   const selected = useEditor((s) => s.selectedObjects);
   const set = useEditor((s) => s.set);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -63,7 +66,7 @@ function Outliner({ scene }: { scene: Scene3D }) {
   return (
     <div className="panel">
       <div className="panel-head">
-        <span className="panel-title">Outliner</span><span className="spacer" />
+        {tabs}<span className="spacer" />
         <button className="icon-btn small" title="Add camera" onClick={() => run("scene.addCamera")}><Icon name="camera" /></button>
         <button className="icon-btn small" title="Add light" onClick={() => run("scene.addLight")}><Icon name="light" /></button>
         <button className="icon-btn small" title="Add empty (group)" onClick={() => run("scene.addEmpty")}><Icon name="empty" /></button>
@@ -133,7 +136,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     const c = canvasRef.current; if (!c) return;
     engine.createSceneViewport(c, scene.id).then((v) => {
       if (!alive) { v.dispose(); return; }
-      vp.current = v; setReady(true);
+      vp.current = v; activeViewport.current = v; setReady(true);
       v.onSelect((ids, additive) => {
         const cur = useEditor.getState().selectedObjects;
         useEditor.setState({ selectedObjects: additive ? [...new Set([...cur, ...ids])] : ids });
@@ -159,7 +162,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
         if (e.final) { st.commitGesture(e.bone ? `Pose ${e.bone}` : "Transform object"); gestureOpen = false; }
       });
     }).catch((err) => useEditor.getState().toast("error", "3D viewport failed to start", String(err)));
-    return () => { alive = false; vp.current?.dispose(); vp.current = null; setReady(false); };
+    return () => { alive = false; if (activeViewport.current === vp.current) activeViewport.current = null; vp.current?.dispose(); vp.current = null; setReady(false); };
   }, [scene.id]);
 
   useEffect(() => { if (ready) vp.current?.resize(size.width, size.height, devicePixelRatio); }, [ready, size.width, size.height]);
@@ -190,6 +193,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     if (combo === "q") { setGizmo("none"); return true; }
     if (combo === "f") { vp.current?.frameObjects(useEditor.getState().selectedObjects); return true; }
     if (combo === "x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }
+    if (combo === "end") { snapSelectionToGround(); return true; }
     if (combo === "s" || combo === "ctrl+k") return true; // no razor in the 3D view
     if (combo === "arrowleft" || combo === "arrowright") {
       const st = useEditor.getState();
@@ -253,6 +257,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
           <span className="vp-sep" />
           <button className="icon-btn" title="Frame selection (F)" onClick={() => vp.current?.frameObjects(selected)}><Icon name="focus" /></button>
           <button className={`icon-btn ${grid ? "active" : ""}`} title="Grid" onClick={() => setGrid(!grid)}><Icon name="grid" /></button>
+          <button className="icon-btn" data-testid="snap-ground" title="Snap selection to the ground below (End)" onClick={() => snapSelectionToGround()}><Icon name="ground" /></button>
         </div>
         <div className="viewport-toolbar right">
           <select value={shading} onChange={(e) => setShading(e.target.value as ViewportShading)} title="Shading">
@@ -320,6 +325,19 @@ function SceneTransport({ scene }: { scene: Scene3D }) {
   );
 }
 
+/** Left column of the 3D workspace: the outliner and the map library. */
+function SceneSidebar({ scene }: { scene: Scene3D }) {
+  const [tab, setTab] = useState<"outliner" | "maps">(() => (localStorage.getItem("sceneSideTab") === "maps" ? "maps" : "outliner"));
+  const pick = (t: "outliner" | "maps") => { setTab(t); try { localStorage.setItem("sceneSideTab", t); } catch { /* storage off */ } };
+  const tabs = (
+    <div className="panel-tabs">
+      <button className={`panel-tab ${tab === "outliner" ? "active" : ""}`} data-testid="scene-tab-outliner" onClick={() => pick("outliner")}>Outliner</button>
+      <button className={`panel-tab ${tab === "maps" ? "active" : ""}`} data-testid="scene-tab-maps" onClick={() => pick("maps")}>Maps</button>
+    </div>
+  );
+  return tab === "maps" ? <MapsPanel tabs={tabs} /> : <Outliner scene={scene} tabs={tabs} />;
+}
+
 export function SceneEditor() {
   const scene = useEditor(editingScene);
   const scenes = useEditor((s) => s.project.scenes);
@@ -339,7 +357,7 @@ export function SceneEditor() {
       <SceneTransport scene={scene} />
       <Split dir="col" initial={260} min={140} persistKey="scene-anim" second>
         <Split dir="row" initial={230} min={160} persistKey="scene-outliner">
-          <Outliner scene={scene} />
+          <SceneSidebar scene={scene} />
           <Viewport scene={scene} />
         </Split>
         <AnimationEditor scene={scene} />

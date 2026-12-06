@@ -1,5 +1,6 @@
 /** Interactive 3D viewport: orbit camera, gizmos, picking, shading modes, grid. */
 import * as THREE from "three";
+import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { evaluate } from "@apex/contract";
@@ -199,6 +200,44 @@ export class SceneViewportImpl implements SceneViewport {
     if (!hit) return null;
     const viaHelper = hit.object.userData.apexFor as Id | undefined;
     return viaHelper ?? this.graph.objectIdOf(hit.object);
+  }
+
+  surfaceBelow(point: [number, number, number], opts?: { ignore?: Id[] }): { y: number; normal: [number, number, number]; objectId: Id } | null {
+    this.syncScene();
+    this.graph.scene.updateMatrixWorld(true);
+    const ignore = new Set(opts?.ignore ?? []);
+    const targets: THREE.Mesh[] = [];
+    this.graph.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.apexHelper || !this.visibleInScene(mesh)) return;
+      const id = this.graph.objectIdOf(mesh);
+      if (!id || ignore.has(id)) return;
+      // Skinned meshes are posed on the GPU; their bind-pose triangles would mislead snapping.
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+      targets.push(mesh);
+    });
+    if (!targets.length) return null;
+    // Big maps: build a BVH once per geometry so each query stays well under a millisecond.
+    for (const m of targets) {
+      const g = m.geometry as THREE.BufferGeometry & { boundsTree?: unknown; computeBoundsTree?: typeof computeBoundsTree };
+      if (!g.boundsTree && (g.index?.count ?? g.attributes.position?.count ?? 0) > 3000) {
+        g.computeBoundsTree = computeBoundsTree;
+        g.computeBoundsTree();
+        m.raycast = acceleratedRaycast;
+      }
+    }
+    const ray = new THREE.Raycaster(new THREE.Vector3(...point), new THREE.Vector3(0, -1, 0));
+    (ray as THREE.Raycaster & { firstHitOnly?: boolean }).firstHitOnly = false;
+    const hit = ray.intersectObjects(targets, false)[0];
+    if (!hit) return null;
+    const n = hit.face?.normal.clone().transformDirection(hit.object.matrixWorld) ?? new THREE.Vector3(0, 1, 0);
+    if (n.y < 0) n.negate();
+    return { y: hit.point.y, normal: [n.x, n.y, n.z], objectId: this.graph.objectIdOf(hit.object)! };
+  }
+
+  private visibleInScene(o: THREE.Object3D): boolean {
+    for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible) return false;
+    return true;
   }
 
   getEditorCameraTransform(): { position: [number, number, number]; rotation: [number, number, number]; focalLengthMm: number } {

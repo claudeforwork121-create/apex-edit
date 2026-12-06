@@ -384,6 +384,12 @@ export interface ModelObject extends SceneObjectBase {
   mediaId: Id; // MediaAsset with kind "model3d"
   /** Which detected speaker (index into the voice clip's `MediaAsset.speakers.names`) this character voices; lip-sync follows only their lines. */
   speaker?: number;
+  /**
+   * Level geometry from the map library (terrain, buildings): static, never posed or animated,
+   * the surface that "Snap to ground" lands objects on. The engine may skip per-frame pose work
+   * and build raycast acceleration for it.
+   */
+  isMap?: boolean;
   materials: MaterialOverride[];
   castShadow: boolean;
   receiveShadow: boolean;

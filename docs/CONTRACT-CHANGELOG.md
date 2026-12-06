@@ -68,3 +68,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## 2026-12-06 — speaker detection
 - `MediaAsset.speakers?: { names; colors?; segments: { start; end; speaker }[] }`: who talks when, in the asset's source time. Speaker numbers are shared across assets detected together. `colors` (optional, per speaker, `null` = default) sets caption colours.
 - `ModelObject.speaker?: number`: the detected speaker a 3D character voices. Lip-sync should mask its curves to that speaker's segments (engine account).
+
+## 2026-12-06 — map library (check-in)
+- `ModelObject.isMap?: boolean`: level geometry from the map library. Static (no poses or animation), and the surface ground snapping lands on.
+- `SceneViewport.surfaceBelow?(point, { ignore? })`: casts a ray straight down from a world point and returns the first model surface hit (`y`, `normal`, `objectId`), for ground snapping of spawns, characters and cameras.
+- `ApexBridge.getMapLibraryDir?()` and `scanMapLibrary?(roots)` with type `MapFolderScan` (folder, `map.json` text, model files largest first, thumbnail): every sub-folder of a library root is one map.

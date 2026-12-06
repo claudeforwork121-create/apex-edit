@@ -38,6 +38,9 @@ interface Live {
   materials?: Map<THREE.Material, THREE.Material>; // original → working copy
   explodeBase?: Map<THREE.Object3D, THREE.Vector3>;
   restPose?: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }>;
+  /** Map geometry: node matrices frozen, no per-frame pose work. Shadow flags last applied. */
+  frozen?: boolean;
+  shadowFlags?: string;
 }
 
 /** Vertical FOV (degrees) of a full-frame (36x24 mm) camera at this focal length. */
@@ -291,7 +294,7 @@ export class SceneGraph {
     const asset = this.models.asset(o.mediaId);
     if (l.modelMediaId !== o.mediaId) {
       l.model?.removeFromParent();
-      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose;
+      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.shadowFlags;
       l.modelMediaId = o.mediaId;
     }
     if (!l.model) {
@@ -312,9 +315,28 @@ export class SceneGraph {
       inst.traverse((c) => l.restPose!.set(c, { p: c.position.clone(), q: c.quaternion.clone(), s: c.scale.clone() }));
     }
     const model = l.model;
+    const flags = `${o.castShadow}/${o.receiveShadow}`;
+    if (l.shadowFlags !== flags) {
+      model.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = o.castShadow; mesh.receiveShadow = o.receiveShadow; } });
+      l.shadowFlags = flags;
+    }
+    // Map geometry is static: freeze its node matrices once and skip the pose work below, so a
+    // map with thousands of nodes costs nothing per frame.
+    if (o.isMap) {
+      if (!l.frozen) {
+        model.updateMatrixWorld(true);
+        model.traverse((c) => { if (c !== model) { c.updateMatrix(); c.matrixAutoUpdate = false; } });
+        l.frozen = true;
+      }
+      this.applyMaterialOverrides(l, o, model, t);
+      return;
+    }
+    if (l.frozen) {
+      model.traverse((c) => { c.matrixAutoUpdate = true; });
+      l.frozen = false;
+    }
     // Reset to rest pose so pose overrides and explode don't accumulate.
     for (const [c, r] of l.restPose ?? []) { c.position.copy(r.p); c.quaternion.copy(r.q); c.scale.copy(r.s); }
-    model.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = o.castShadow; mesh.receiveShadow = o.receiveShadow; } });
     // Embedded animation.
     const loaded = this.models.get(o.mediaId);
     if (l.mixer && o.animation && loaded) {
@@ -380,7 +402,10 @@ export class SceneGraph {
       }
       for (const [c, dir] of l.explodeBase) c.position.addScaledVector(dir, explode);
     }
-    // Material overrides.
+    this.applyMaterialOverrides(l, o, model, t);
+  }
+
+  private applyMaterialOverrides(l: Live, o: ModelObject, model: THREE.Object3D, t: Flicks): void {
     if (o.materials.length) {
       l.materials ??= new Map();
       model.traverse((c) => {

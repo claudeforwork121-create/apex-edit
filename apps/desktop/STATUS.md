@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-06 (camera shots)._
+_Last updated 2026-12-06 (map library)._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -24,6 +24,8 @@ _Last updated 2026-12-06 (camera shots)._
 - **Motion tracking** (Inspector → Tracking on any video clip): add a track point, drag its box onto a detail on the program monitor, then track forward or back from the playhead. ZNCC template matching, coarse-to-fine, with Lucas–Kanade sub-pixel refinement and re-anchoring to the first frame to stop drift; lost points stop the run with a message. Apply a track to another clip's position (titles and graphics follow the point), to a mask's centre or pen path, or as stabilisation, with optional smoothing. Tracks are saved on the clip (`MediaClip.motionTracks`) and every run or apply is one undo step.
 
 - **3D camera shots** (3D viewport → Shots ▾, on the selected model): gun-locked, vehicle-mounted, low tracking and shallow-focus close-up presets, placed from the model's live pose and bones. Camera inspector: "Ground track" for bone-attached objects (follows the bone along the ground only). Turning on depth of field focuses on the camera's look-at target by default; the focus distance field hides while a focus target is set.
+
+- **Map library** (3D workspace → Maps tab): browse maps with thumbnails, search and tags; import any 3D model or .zip as a map; six original starter maps (desert compound, urban street, forest, airfield, office/warehouse interior, beach landing) generated on demand. "Add to scene" places the map locked with its look and lights. Spawn points place characters and cameras on the ground; the toolbar's ground button (End) snaps the selection onto the surface below.
 
 ## Engine (merged into main)
 Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.
