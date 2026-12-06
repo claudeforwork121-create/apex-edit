@@ -83,17 +83,20 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Publish
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Apex Edit build {0}', github.run_number) }}
-          target_commitish: ${{ github.sha }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          make_latest: true
-          body: |
-            Automatic build of `${{ github.sha }}` from `${{ github.ref_name }}`.
+        # The repo has immutable releases, so files must be attached before the release is
+        # published. gh creates a draft, uploads everything, then publishes it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          TITLE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Apex Edit build {0}', github.run_number) }}
+          PRE: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Automatic build of `${{ github.sha }}` from `${{ github.ref_name }}`.
 
-            - **Windows:** `Apex-Edit-Setup-*.exe` (installs with a desktop icon)
-            - **macOS:** `*-mac-arm64.dmg` (Apple Silicon) or `*-mac-x64.dmg` (Intel). First launch: right-click the app, then Open.
-            - **Linux:** `.AppImage` (any distro) or `.deb` (Ubuntu/Debian)
-          files: dist/**/*
+          - **Windows:** `Apex-Edit-Setup-*.exe` (installs with a desktop icon)
+          - **macOS:** `*-mac-arm64.dmg` (Apple Silicon) or `*-mac-x64.dmg` (Intel). First launch: right-click the app, then Open.
+          - **Linux:** `.AppImage` (any distro) or `.deb` (Ubuntu/Debian)
+          NOTES
+          if [ "$PRE" = "true" ]; then flags="--prerelease"; else flags="--latest"; fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md $flags $(find dist -type f)
