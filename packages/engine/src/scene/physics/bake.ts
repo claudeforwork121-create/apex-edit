@@ -47,6 +47,7 @@ export interface BakeHost {
 const yieldNow = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export class PhysicsBakery implements PhysicsApplier {
+  private readonly unculled = new WeakSet<THREE.Object3D>();
   private entries = new Map<Id, Entry>();
   private boneCache = new WeakMap<THREE.Object3D, Map<string, THREE.Object3D | null>>();
   private revs = new Map<Id, number>();
@@ -155,6 +156,12 @@ export class PhysicsBakery implements PhysicsApplier {
       if (t < tr.start) continue;
       const rt = roots(id);
       if (!rt?.model) continue;
+      // The skinned mesh's bounding sphere is computed once at the rest pose; a body thrown
+      // away from where it stood would be culled as off-screen. Physics-driven skins always draw.
+      if (!this.unculled.has(rt.model)) {
+        rt.model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false; });
+        this.unculled.add(rt.model);
+      }
       const n = tr.bones.length;
       for (let j = 0; j < n; j++) {
         const bone = this.bone(rt.model, tr.bones[j]!);

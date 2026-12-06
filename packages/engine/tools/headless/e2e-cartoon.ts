@@ -101,6 +101,39 @@ const tr = (p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => ({ position: z(p), r
       sg.drawImage(canvas, (i % cols) * W, Math.floor(i / cols) * H);
       sg.fillStyle = "#fff"; sg.font = "16px sans-serif"; sg.fillText(`${s.toFixed(1)} s`, (i % cols) * W + 8, Math.floor(i / cols) * H + 20);
     });
+
+    if (location.search.includes("video")) {
+      // 30 fps frames, raw RGBA, streamed to the test server for ffmpeg.
+      const VW = 960, VH = 540;
+      const vc = document.createElement("canvas"); vc.width = VW; vc.height = VH;
+      const vr = new THREE.WebGLRenderer({ canvas: vc, antialias: true, preserveDrawingBuffer: true });
+      vr.outputColorSpace = THREE.SRGBColorSpace; vr.setSize(VW, VH, false); vr.shadowMap.enabled = true;
+      const c2 = document.createElement("canvas"); c2.width = VW; c2.height = VH;
+      const x2 = c2.getContext("2d", { willReadFrequently: true })!;
+      const vcam = new THREE.PerspectiveCamera(42, VW / VH, 0.05, 2000);
+      const shot = async (name: string, from: number, to: number, label: string, place: (t: number) => void) => {
+        const lim = Number(new URLSearchParams(location.search).get("frames") ?? 1e9); let n = 0;
+        console.log("shot start", name);
+        for (let s = from; s < to && n++ < lim; s += 1 / 30) {
+          if (n % 30 === 1) console.log("frame", name, n);
+          g.update(s * F);
+          applyRenderSettings(vr, scene, s * F);
+          place(s);
+          prepareCamera(vcam, VW, VH);
+          vr.render(g.scene, vcam);
+          x2.drawImage(vc, 0, 0);
+          x2.fillStyle = "rgba(0,0,0,0.45)"; x2.fillRect(0, VH - 38, VW, 38);
+          x2.fillStyle = "#fff"; x2.font = "20px sans-serif"; x2.fillText(`${label}   ${s.toFixed(2)} s`, 14, VH - 12);
+          await fetch(`/upload/${name}.raw`, { method: "POST", body: x2.getImageData(0, 0, VW, VH).data });
+        }
+      };
+      const hipsAt = (id: string) => new THREE.Vector3().setFromMatrixPosition(g.modelRootOf(id)!.getObjectByName("mixamorigHips")!.matrixWorld);
+      const follow = (id: string, off: THREE.Vector3) => { const sm = new THREE.Vector3(); let init = false; return () => { const h = hipsAt(id); if (!init) { sm.copy(h); init = true; } sm.lerp(h, 0.25); vcam.position.copy(sm).add(off); vcam.lookAt(sm); }; };
+      vcam.fov = 50;
+      await shot("cartoon1", 0.5, 4.6, "Cartoon: punch with Impact x12, upward kick, spin", follow("walker", new THREE.Vector3(7, 2.5, 6)));
+      await shot("cartoon2", 1.0, 4.6, "Cartoon: crate with Impact x20 hits the idle soldier", follow("victim", new THREE.Vector3(-3, 3, 12)));
+      (window as any).__shots = ["cartoon1", "cartoon2"];
+    }
     const blob = await sheet.convertToBlob({ type: "image/png" });
     await fetch("/upload/cartoon-sheet.png", { method: "POST", body: blob });
     const ok = (out.walkerPeak as number) > 3 && (out.victimTravel as number) > 6;
