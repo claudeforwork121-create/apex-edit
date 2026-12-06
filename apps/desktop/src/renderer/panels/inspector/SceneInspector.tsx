@@ -122,7 +122,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             const v = e.target.value;
             // Refuse cycles.
             let p = v; while (p) { if (p === obj.id) { useEditor.getState().toast("warning", "That would make an object its own parent"); return; } p = scene.objects.find((o) => o.id === p)?.parentId ?? ""; }
-            apply("Set parent", (o) => { if (v) o.parentId = v; else { delete o.parentId; delete o.parentBone; delete o.keepLevel; } if (!v || scene.objects.find((x) => x.id === v)?.kind !== "model") delete o.parentBone; });
+            apply("Set parent", (o) => { if (v) o.parentId = v; else { delete o.parentId; delete o.parentBone; delete o.keepLevel; delete o.groundTrack; } if (!v || scene.objects.find((x) => x.id === v)?.kind !== "model") { delete o.parentBone; delete o.groundTrack; } });
           }}>
             <option value="">(none)</option>
             {parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -131,14 +131,17 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
         {parentModelParts.length > 0 && (
           <Row label="Attach to">
             <select className="input" style={{ flex: 1 }} value={obj.parentBone ?? ""} title="Follow a bone or part of the parent rigidly (e.g. lock a camera to a rifle while the character runs)"
-              onChange={(e) => { const v = e.target.value; apply(v ? `Attach to ${v}` : "Detach from bone", (o) => { if (v) o.parentBone = v; else { delete o.parentBone; delete o.keepLevel; } }); }}>
+              onChange={(e) => { const v = e.target.value; apply(v ? `Attach to ${v}` : "Detach from bone", (o) => { if (v) o.parentBone = v; else { delete o.parentBone; delete o.keepLevel; delete o.groundTrack; } }); }}>
               <option value="">Whole object</option>
               {parentModelParts.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </Row>
         )}
         {obj.parentBone && (
-          <Row label="Keep level"><input type="checkbox" checked={!!obj.keepLevel} title="Ignore the bone's roll so the horizon stays level" onChange={(e) => apply("Keep level", (o) => { if (e.target.checked) o.keepLevel = true; else delete o.keepLevel; })} /></Row>
+          <>
+            <Row label="Ground track"><input type="checkbox" checked={!!obj.groundTrack} title="Follow only the bone's movement along the ground: no bob or sway from the gait (smooth tracking shots)" onChange={(e) => apply("Ground track", (o) => { if (e.target.checked) o.groundTrack = true; else delete o.groundTrack; })} /></Row>
+            {!obj.groundTrack && <Row label="Keep level"><input type="checkbox" checked={!!obj.keepLevel} title="Ignore the bone's roll so the horizon stays level" onChange={(e) => apply("Keep level", (o) => { if (e.target.checked) o.keepLevel = true; else delete o.keepLevel; })} /></Row>}
+          </>
         )}
         <BoolProp label="Visible" a={obj.visible} locate={loc((o) => o.visible) as Locator<boolean>} ctx={ctx} />
         <Row label="Locked"><input type="checkbox" checked={obj.locked} onChange={(e) => apply("Lock", (o) => { o.locked = e.target.checked; })} /></Row>
@@ -164,13 +167,19 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
               <option value="">(free)</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Row>
-          <Row label="Depth of field"><input type="checkbox" checked={obj.depthOfField.enabled} onChange={(e) => apply("DoF", (o) => { if (o.kind === "camera") o.depthOfField.enabled = e.target.checked; })} /></Row>
+          <Row label="Depth of field"><input type="checkbox" checked={obj.depthOfField.enabled} title="Physically based: blur follows focal length, f-stop and focus distance (full-frame sensor)"
+            onChange={(e) => apply("DoF", (o) => {
+              if (o.kind !== "camera") return;
+              o.depthOfField.enabled = e.target.checked;
+              // Default to keeping whatever the camera looks at in focus.
+              if (e.target.checked && !o.depthOfField.focusTargetId && o.lookAtId) o.depthOfField.focusTargetId = o.lookAtId;
+            })} /></Row>
           {obj.depthOfField.enabled && <>
-            <NumberProp label="Focus distance" a={obj.depthOfField.focusDistance} locate={loc((o) => o.kind === "camera" ? o.depthOfField.focusDistance : undefined) as Locator<number>} ctx={ctx} step={0.01} min={0.01} decimals={2} unit="m" />
+            {!obj.depthOfField.focusTargetId && <NumberProp label="Focus distance" a={obj.depthOfField.focusDistance} locate={loc((o) => o.kind === "camera" ? o.depthOfField.focusDistance : undefined) as Locator<number>} ctx={ctx} step={0.01} min={0.01} decimals={2} unit={scene.unitScale === 1 ? "m" : ""} />}
             <NumberProp label="f-stop" a={obj.depthOfField.fStop} locate={loc((o) => o.kind === "camera" ? o.depthOfField.fStop : undefined) as Locator<number>} ctx={ctx} step={0.1} min={0.7} max={64} decimals={1} slider={[1, 22]} />
             <Row label="Focus on">
               <select className="input" style={{ flex: 1 }} value={obj.depthOfField.focusTargetId ?? ""} onChange={(e) => apply("Focus target", (o) => { if (o.kind === "camera") o.depthOfField.focusTargetId = e.target.value || undefined; })}>
-                <option value="">(distance)</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <option value="">(fixed distance)</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </Row>
           </>}

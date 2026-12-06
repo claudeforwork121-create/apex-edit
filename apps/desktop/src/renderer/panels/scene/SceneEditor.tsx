@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D } from "@apex/contract";
+import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { run, addModelToScene } from "../../commands";
 import { setAnimatable } from "../../model/edit";
 import { newCamera } from "../../model/factory";
+import { buildCameraShot, CAMERA_SHOTS, type CameraShotKind } from "../../model/camera-shots";
 import { Icon, type IconName } from "../../ui/icons";
 import { Split, showContextMenu, useElementSize } from "../../ui/common";
 import { pushKeyHandler } from "../../shortcuts";
@@ -198,6 +199,26 @@ function Viewport({ scene }: { scene: Scene3D }) {
     useEditor.getState().set({ selectedObjects: [cam.id] });
   };
 
+  const shotMenu = (e: React.MouseEvent) => {
+    const st = useEditor.getState();
+    const models = scene.objects.filter((o): o is ModelObject => o.kind === "model");
+    const subject = models.find((o) => st.selectedObjects.includes(o.id)) ?? (models.length === 1 ? models[0] : undefined);
+    const make = (kind: CameraShotKind) => {
+      const v = vp.current;
+      if (!v || !subject) return;
+      const asset = st.project.media.find((m) => m.id === subject.mediaId);
+      const n = scene.objects.filter((o) => o.kind === "camera").length + 1;
+      const r = buildCameraShot(kind, subject, asset, (id, bone) => v.getWorldPose(id, bone), scene.unitScale, n);
+      if ("error" in r) { st.toast("warning", r.error); return; }
+      st.apply(r.camera.name, (d) => { const sc = d.scenes.find((x) => x.id === scene.id); if (sc) { sc.objects.push(...r.objects); sc.activeCameraId ??= r.camera.id; } });
+      st.set({ selectedObjects: [r.camera.id], sceneViewCamera: r.camera.id });
+    };
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    showContextMenu({ clientX: rect.left, clientY: rect.bottom + 2, preventDefault: () => e.preventDefault() }, subject
+      ? CAMERA_SHOTS.map((s) => ({ label: `${s.label} on ${subject.name}`, onClick: () => make(s.kind) }))
+      : [{ label: models.length ? "Select a model to shoot first" : "Add a model to the scene first", disabled: true }]);
+  };
+
   const cams = scene.objects.filter((o) => o.kind === "camera");
   return (
     <div className="panel" style={{ position: "relative" }}>
@@ -230,6 +251,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
             {cams.map((c) => <option key={c.id} value={c.id}>{c.name}{scene.activeCameraId === c.id ? " (active)" : ""}</option>)}
           </select>
           <button className="icon-btn" title="New camera from current view" onClick={cameraFromView}><Icon name="camera" /></button>
+          <button className="icon-btn" data-testid="camera-shots" title="Add a preset camera shot on the selected model (gun-locked, vehicle-mounted, low tracking, close-up)" onClick={shotMenu} style={{ width: "auto", padding: "0 6px", fontSize: 11 }}>Shots ▾</button>
         </div>
       </div>
     </div>

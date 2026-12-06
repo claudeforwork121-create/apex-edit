@@ -32,12 +32,30 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
   - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
 
+- 3D shot tools, part 1 (Dec 6):
+  - "Shots ▾" in the 3D viewport adds a preset camera on the selected model, placed from its live pose:
+    - Gun-locked: rigid on the weapon or right-hand bone, behind and above it.
+    - Vehicle-mounted: a plain child low on the right flank, looking forward.
+    - Low tracking: 25 cm off the ground, rides the hips with the new ground-track mode (no gait bob), aims at the subject.
+    - Close-up: 85 mm f/2. Focus and aim empties sit on the head bone (eyes on the upper third), and the camera ground-tracks the hips.
+    - Facing comes from the left/right bone pairs, because rigs disagree on +Z/-Z.
+  - Depth of field is now physically based: thin-lens CoC on a full-frame sensor, in metres via `unitScale`, applied as a tile-max-bounded gather on the linear HDR image. `focusTargetId` autofocus works now (it was ignored before).
+  - Turning on DOF for a camera with a look-at target focuses on that target by default.
+  - Fixed: two evaluations at the same scene time showed the bind pose. three.js's mixer skips unchanged values, and we reset bones each update. This affected held last frames, re-renders while paused, and two clips at the same scene time.
+  - Tests:
+    - `tools/headless/e2e-shots.ts` uses the Soldier.glb Mixamo rig and passes on WebGPU and WebGL2. It checks that the gun camera stays rigid on the hand, the close-up keeps the head framed, the low tracking camera holds its height exactly, and the background is ~15x softer with DOF while the eyes stay sharp.
+    - The smoke test now adds a close-up shot.
+  - New contract: `SceneViewport.getWorldPose`, `SceneObjectBase.groundTrack`.
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-1. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
+1. 3D shot tools, part 2:
+   - Path-traced export mode (three-gpu-pathtracer, MIT; peer deps react/r3f are optional): an additive `Scene3D.render.pathTraced` setting, used only for export/renderFrame.
+   - Motion blur check: the shutter accumulation already blurs every moving object and camera move in exact renders. Measure it, as the DOF test does, and move the accumulation to float so 8+ sub-frames don't band.
+   - Re-test the presets on the Halo Mark IV FBX (Right_wrist bone) when Charles's files are in the workspace; this run only had free test rigs.
 2. Nested sequences + multicam.
 3. HDR preview + checks against USDZ/VOX/STEP samples.
 4. Final integration check.
@@ -47,5 +65,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
 - `npm run typecheck && npx vitest run`
 - `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2). Test media goes in `www/media` (see `packages/engine/HANDOFF.md`). The "played ~1.5 s" check is wall-clock based and can fail under load; rerun before suspecting playback.
 - Tracking: `node run-check.mjs e2e-track.ts 120000` (and `GL=1`); it needs `track.mp4` (commands at the top of the file).
+- 3D shots: `node run-check.mjs e2e-shots.ts 800000` (and `GL=1`); it needs `www/media/Soldier.glb` (curl command at the top of the file) and prints `"ok": true`.
+- Browser e2e needs `npm i --no-save puppeteer-core` once per fresh workspace.
 - `cd apps/desktop && npm run build && xvfb-run -a npm run smoke`
 - Push `main`, then `git push origin main:ui main:engine`. The Installers workflow publishes a `build-<n>` pre-release. To find the newest one, use `gh api 'repos/claudeforwork121-create/apex-edit/releases?per_page=30' --jq 'sort_by(.created_at) | last | .html_url'`, because the API's default order isn't chronological.
