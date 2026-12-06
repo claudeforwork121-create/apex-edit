@@ -139,3 +139,12 @@ describe("shortcut labels", () => {
     expect(formatCombo("shift+arrowleft")).toBe("Shift+Arrowleft");
   });
 });
+
+import { hexToColor, colorToHex } from "../src/renderer/ui/common";
+describe("colour pickers use sRGB while project colours are linear", () => {
+  it("round-trips and linearises mid grey", () => {
+    expect(colorToHex(hexToColor("#808080"))).toBe("#808080");
+    expect(hexToColor("#808080")[0]).toBeCloseTo(0.2158, 3);
+    expect(colorToHex([1, 1, 1, 1])).toBe("#ffffff");
+  });
+});

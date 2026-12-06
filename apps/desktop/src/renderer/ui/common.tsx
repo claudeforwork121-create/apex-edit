@@ -190,14 +190,19 @@ export function useElementSize<T extends HTMLElement>(): [React.RefObject<T>, { 
 }
 
 export const colorToCss = (c: readonly number[]) =>
-  `rgba(${Math.round((c[0] ?? 0) * 255)},${Math.round((c[1] ?? 0) * 255)},${Math.round((c[2] ?? 0) * 255)},${c[3] ?? 1})`;
+  `rgba(${[c[0], c[1], c[2]].map((v) => Math.round(linToSrgbPublic(v ?? 0) * 255)).join(",")},${c[3] ?? 1})`;
+const linToSrgbPublic = (v: number) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; };
+
+/** Project colours are LINEAR-light (contract); colour pickers and CSS work in sRGB. */
+const linToSrgb = (v: number) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; };
+const srgbToLin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
 export const colorToHex = (c: readonly number[]) =>
-  "#" + [c[0], c[1], c[2]].map((v) => Math.round(Math.min(1, Math.max(0, v ?? 0)) * 255).toString(16).padStart(2, "0")).join("");
+  "#" + [c[0], c[1], c[2]].map((v) => Math.round(linToSrgb(v ?? 0) * 255).toString(16).padStart(2, "0")).join("");
 
 export const hexToColor = (hex: string, alpha = 1): [number, number, number, number] => {
   const h = hex.replace("#", "");
-  return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255, alpha];
+  return [srgbToLin(parseInt(h.slice(0, 2), 16) / 255), srgbToLin(parseInt(h.slice(2, 4), 16) / 255), srgbToLin(parseInt(h.slice(4, 6), 16) / 255), alpha];
 };
 
 export const formatBytes = (b: number) => b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${(b / 1e3).toFixed(0)} KB` : `${b} B`;
