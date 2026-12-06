@@ -19,10 +19,16 @@ const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 154
       case "apex-engine:find-proxy": return null;
       case "apex-engine:encoders": return [];
       case "apex-engine:fonts": return ["Arial"];
+      case "apex-engine:write-temp": await fetch(`/upload/${a[0]}`, { method: "POST", body: a[1] }); return "/tmp/" + a[0];
+      case "apex-engine:append-temp": await fetch(`/upload/${a[0].split("/").pop()}`, { method: "POST", body: a[1] }); return 0;
+      case "apex-engine:export-start": (window as any).__spec = a[0]; return "S1";
+      case "apex-engine:export-drain": await Promise.all((window as any).__posts ?? []); return 0;
+      case "apex-engine:export-finish": await Promise.all((window as any).__posts ?? []); return { outputPath: "/out.mp4", sizeBytes: 1, durationSec: 1 };
+      case "apex-engine:export-cancel": return undefined;
       default: throw new Error(`no ${ch}`);
     }
   },
-  send: () => undefined,
+  send: (_ch: string, _id: string, data: Uint8Array) => { ((window as any).__posts ??= []).push(fetch("/upload/frames.raw", { method: "POST", body: data })); },
   onEvent: () => () => undefined,
 };
 
@@ -110,6 +116,10 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     engine.setProject(project);
     { const comp = (engine as any).comp; const px = await comp.readPixels("offline", 8, 8, { transfer: 1, gamut: "rec709", toneMap: false }); results.readPx = [...px.slice(0, 8)]; }
     results.late = [await lumaAt(engine, 37 * FD), await lumaAt(engine, 89 * FD)];
+    const h = engine.startExport({ sequenceId: "s", outputPath: "/out.mp4", range: { start: 36 * FD, end: 40 * FD }, useProxies: false, temporalSamples: 1,
+      video: { encoderId: "libx264", container: "mp4", width: 640, height: 360, fps: { num: 30, den: 1 }, rateControl: { mode: "cq", quality: 18 }, tenBit: false, preset: "fast", keyframeIntervalSec: 1, colorSpace: "rec709" },
+      audio: { codec: "aac", bitrateKbps: 192, sampleRate: 48000, channels: 2 } }, () => undefined);
+    await h.done; results.exportSpec = (window as any).__spec.video;
     results.events = events;
     engine.dispose();
   } catch (e) {

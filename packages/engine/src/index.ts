@@ -9,8 +9,10 @@
 import type { CreateEngine, Engine } from "@apex/contract";
 import { AudioEngine } from "./audio/audio-engine";
 import { RealEngine, type EngineModules } from "./engine/real-engine";
+import { createExporter } from "./export/exporter";
 
 const modules: EngineModules = {
+  exporter: createExporter,
   audio: (ctx) => AudioEngine.create({ ...(ctx.audioContext ? { audioContext: ctx.audioContext } : {}), media: ctx.media, emit: ctx.emit }),
 };
 

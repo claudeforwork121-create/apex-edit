@@ -35,6 +35,9 @@ This is for the next Claude account picking up the **engine half** of Apex Edit.
   - The WebGPU video import fallback: it now uploads through a canvas when `importExternalTexture` fails.
   - WebGPU `toBitmap`: it now reads back through a buffer.
   - The audio worklet now loads as a bundled `?worker&url` chunk, because the app's CSP blocks blob/data scripts.
+- **Export works** (`export/exporter.ts`). It mixes audio to temp PCM, renders exact frames, packs them on the GPU to the encoder's raw format, and streams to FFmpeg with back-pressure, with previews, progress and cancel. Missing hardware encoders fall back automatically.
+  - `e2e.ts` checks the exported NV12 luma bytes (exact) and the audio.
+  - In the smoke test, a 4K x265 export runs inside the app.
 
 ## How to test in real Chromium
 ```
@@ -53,19 +56,12 @@ cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; pr
 - Full app smoke test: `npm run build && xvfb-run -a npm run smoke -w @apex/desktop`. This needs the Electron binary: `node node_modules/electron/install.js`.
 
 ## Remaining work, in order
-1. **Export** (`startExport`) as an `EngineModules.exporter` in `index.ts`:
-   - For each frame, call `OfflineRenderer.renderThen(seq, t, scale, () => comp.readRaw(fmt, w, h, out, straightAlpha))`.
-   - Stream the frames to main via `apex-engine:export-start`, then `export-data` sends with `export-drain` back-pressure, then `export-finish`. Raw pixel format comes from `rawInputFormatFor` in `export/ffmpeg-args.ts`. The main side `main/export-session.ts` is done.
-   - Audio: run `AudioEngine.mixRange` into a temp f32 file with `write-temp`/`append-temp`, and pass `audioPcmPath`.
-   - Pick the encoder with `resolveEncoder` against `getCapabilities().encoders`.
-   - Report progress (preview about every 500 ms via `comp.toBitmap`) and support cancel.
-   - Pipeline 2–3 frames of readback for speed.
-2. **3D** as an `EngineModules.scenes` (`SceneModule` interface in `real-engine.ts`):
+1. **3D** as an `EngineModules.scenes` (`SceneModule` interface in `real-engine.ts`):
    - Three.js loaders for every `Model3DFormat` (occt-import-js for STEP/IGES, @pixiv/three-vrm), and `inspectModel` returning `Model3DInfo`.
    - Unit tests for STL/OBJ/glTF fixtures (required by HANDOFF-ENGINE.md).
    - A `SceneProvider` that renders scene3d clips to an OffscreenCanvas bitmap.
    - A `SceneViewport` built on OrbitControls/TransformControls: picking, gizmo, snap, shading, grid, camera view.
    - `renderThumbnail` and `modelPoster`.
-3. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
-4. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
-5. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).
+2. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
+3. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
+4. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).

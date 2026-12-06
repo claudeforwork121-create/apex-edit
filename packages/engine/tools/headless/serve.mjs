@@ -5,6 +5,13 @@ import path from "node:path";
 export function serve(root, port = 0) {
   const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".mp4": "video/mp4", ".json": "application/json" };
   const server = http.createServer((req, res) => {
+    if (req.method === "POST" && req.url.startsWith("/upload/")) {
+      const name = path.join(root, "uploads", path.basename(req.url));
+      fs.mkdirSync(path.dirname(name), { recursive: true });
+      const out = fs.createWriteStream(name, { flags: "a" });
+      req.pipe(out); req.on("end", () => { res.writeHead(200); res.end("ok"); });
+      return;
+    }
     const url = decodeURIComponent((req.url || "/").split("?")[0]);
     const file = path.join(root, url === "/" ? "/index.html" : url);
     if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }

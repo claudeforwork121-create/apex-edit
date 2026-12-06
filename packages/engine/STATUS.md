@@ -15,12 +15,12 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 - **Program playback:** one decoder per clip, primed ahead so cuts don't stall. Scrubbing shows the nearest frame first, then the exact one. Buffering state, J/K/L rates, loop ranges. Auto preview resolution never renders above the monitor size and drops further when slow. Stats every second.
 - **renderFrame** (exact, full-res originals, LUTs and stabilization awaited), **scopes** (waveform, parade, vectorscope, histogram), **source monitor**, **hardware decode capability probing**, text rendering.
 - **Audio:** sample-exact mixer, DSP for all 8 audio effects (EQ, parametric EQ, compressor, limiter, reverb, de-noise, gain, delay), AudioWorklet output with about 150 ms lead, 30 Hz meters, and video slaved to the heard audio time. Verified in headless Chrome.
+- **Export:** audio mixed to temp PCM, exact full-res frames packed on the GPU (NV12/P010/4:2:2 10-bit/RGBA), streamed to FFmpeg with back-pressure, previews about every 500 ms, cancel, and automatic encoder fallback. Verified byte-exact in headless Chrome.
 - **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
 ## In progress / not yet (in build order) — see HANDOFF.md
-1. Export: `startExport` currently rejects with "Export is unavailable in this session".
-2. 3D: `createSceneViewport` rejects with a message, scene clips render nothing, and 3D import needs this milestone.
-3. `npm run fetch-resources` (per-platform FFmpeg download with checksums).
+1. 3D: `createSceneViewport` rejects with a message, scene clips render nothing, and 3D import needs this milestone.
+2. `npm run fetch-resources` (per-platform FFmpeg download with checksums).
 
 ## Known limitations
 - HDR sources preview tone-mapped to SDR (Chromium converts video frames to sRGB on import).
