@@ -161,6 +161,46 @@ class FloatAccumulator {
   }
 }
 
+const MAX_SHUTTER_SAMPLES = 64;
+const SHUTTER_PX_PER_SAMPLE = 1.25;
+
+/**
+ * Largest on-screen path length (pixels) of anything in the scene across the given
+ * times: model bounding-box corners and every bone, seen through the camera as it is
+ * at each time (so camera moves count too). Leaves the graph at the last time.
+ */
+function screenMotion(g: SceneGraph, scene: Scene3D, camId: Id | undefined, times: Flicks[], w: number, h: number): number {
+  const tracks: (THREE.Vector2 | null)[][] = [];
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  times.forEach((ts, ti) => {
+    g.update(ts);
+    const cam = g.cameraOf(camId) ?? g.frameAuto(w / h);
+    prepareCamera(cam, w, h);
+    cam.updateMatrixWorld(true);
+    let k = 0;
+    const add = (p: THREE.Vector3) => {
+      v.copy(p).project(cam);
+      (tracks[k] ??= [])[ti] = v.z > -1 && v.z < 1 ? new THREE.Vector2((v.x + 1) * w / 2, (1 - v.y) * h / 2) : null;
+      k++;
+    };
+    for (const o of scene.objects) {
+      if (o.kind !== "model") continue;
+      const root = g.modelRootOf(o.id);
+      if (!root) continue;
+      box.setFromObject(root);
+      if (!box.isEmpty()) for (let c = 0; c < 8; c++) add(new THREE.Vector3(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z));
+      root.traverse((b) => { if ((b as THREE.Bone).isBone) add(new THREE.Vector3().setFromMatrixPosition(b.matrixWorld)); });
+    }
+  });
+  let max = 0;
+  for (const tr of tracks) {
+    let len = 0;
+    for (let i = 1; i < times.length; i++) { const a = tr[i - 1], b = tr[i]; if (a && b) len += a.distanceTo(b); }
+    max = Math.max(max, len);
+  }
+  return Number.isFinite(max) ? max : 0;
+}
+
 class ClipFrames implements SceneProvider {
   private graphs = new Map<Id, SceneGraph>();
   private last = new Map<string, { key: string; bmp: ImageBitmap; version: number }>();
@@ -218,12 +258,19 @@ class ClipFrames implements SceneProvider {
     const cam = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
     const camData = r.scene.objects.find((o) => o.id === camId);
     const mb = camData?.kind === "camera" && camData.motionBlur.enabled;
-    const samples = final && opts && opts.frameDuration > 0 ? Math.max(opts.temporalSamples, mb ? 8 : 1) : 1;
+    let samples = final && opts && opts.frameDuration > 0 ? Math.max(opts.temporalSamples, mb ? 8 : 1) : 1;
+    if (samples > 1) {
+      // Enough sub-frames that the smear has no visible steps: ~1 px of screen motion per sub-frame.
+      const shutterFrac = mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5;
+      const half = (shutterFrac * opts!.frameDuration) / 2;
+      const px = screenMotion(r.g, r.scene, camId, [Math.round(t - half), t, Math.round(t + half)], w, h);
+      samples = Math.max(samples, Math.min(MAX_SHUTTER_SAMPLES, Math.ceil(px / SHUTTER_PX_PER_SAMPLE)));
+    }
     const pt = final && r.scene.render.pathTraced?.enabled && pathTracerReady();
     let bmp: ImageBitmap;
     if (pt) {
       // Path tracing: split the sample budget across shutter sub-frames for motion blur.
-      const subs = samples > 1 ? Math.min(samples, 8) : 1;
+      const subs = samples > 1 ? Math.min(samples, 32) : 1;
       const shutter = (mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5) * (opts?.frameDuration ?? 0);
       const per = { ...r.scene, render: { ...r.scene.render, pathTraced: { ...r.scene.render.pathTraced!, samples: Math.max(1, Math.ceil(r.scene.render.pathTraced!.samples / subs)) } } };
       const acc = new FloatAccumulator(w, h);

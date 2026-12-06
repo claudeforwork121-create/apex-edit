@@ -66,6 +66,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
     - The smoke test now adds a close-up shot.
   - New contract: `SceneViewport.getWorldPose`, `SceneObjectBase.groundTrack`.
 
+- Motion blur check (Dec 6): `tools/headless/e2e-motionblur.ts` sweeps a box at 75 px/frame through renderFrame and measures smear length (matches shutter × speed), energy conservation and stepping. Found visible copies with the fixed 8 sub-frames; the shutter now takes ~1 sub-frame per 1.25 px of on-screen motion (model box corners and every bone, through the moving camera), 8–64, path tracing up to 32. Passes on WebGPU and WebGL2; e2e-shots still passes (fast shots render slower, slow shots unchanged).
 - 3D physics (Dec 6, engine account; UI built too while the UI account was out, with Charles's OK):
   - Rapier (`@dimforge/rapier3d-compat`), deterministic 240 Hz, baked at 120 Hz; scrubbing and export read the bake. Code in `packages/engine/src/scene/physics/`.
   - Active ragdolls for humanoid rigs (Mixamo/Unreal/VRM/Rigify/Biped names): behaviours animated, stumble (Bodycam-style catch steps → fall → writhe), limp, brace, protect head, writhe, flail; hits on bones, lethal head shots, explosions, behaviour changes over time.
@@ -80,13 +81,11 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 1 (motion blur check) by live session (engine account) 2026-12-06T19:20Z
+- CLAIMED 2 (character animation part 2) by live session (engine account) 2026-12-06T19:50Z
 - CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z (UI account out of usage; engine account takes it over after items 1–2)
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-1. 3D shot tools, part 2:
-   - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
 2. Character animation, part 2 (part 1 is done):
    - spectral visemes
    - test on Charles's face-rig model
