@@ -5,13 +5,17 @@ import fs from "node:fs";
 // @ts-expect-error plain .mjs helper without types
 import { engineAliases } from "./scripts/engine-resolve.mjs";
 
-/** Strict CSP for the packaged app only (Vite's dev server needs inline scripts for HMR). */
+/**
+ * Strict CSP for the packaged app only (Vite's dev server needs inline scripts for HMR).
+ * 'unsafe-eval' is allowed (Charles, Dec 6 2026) for the KTX2/Basis texture transcoder,
+ * which generates code at runtime; no remote scripts are allowed either way.
+ */
 const csp: Plugin = {
   name: "apex-csp",
   apply: "build",
   transformIndexHtml: (html) => html.replace(
     "<head>",
-    `<head>\n    <meta http-equiv="Content-Security-Policy" content="default-src 'self' apex-media:; img-src 'self' data: blob: apex-media:; media-src 'self' blob: apex-media:; connect-src 'self' apex-media: blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:" />`,
+    `<head>\n    <meta http-equiv="Content-Security-Policy" content="default-src 'self' apex-media:; img-src 'self' data: blob: apex-media:; media-src 'self' blob: apex-media:; connect-src 'self' apex-media: blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:" />`,
   ),
 };
 
