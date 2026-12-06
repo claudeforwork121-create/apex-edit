@@ -211,6 +211,8 @@ export interface TextClip extends ClipBase {
   stroke?: { color: Animatable<Color>; width: Animatable<number> };
   shadow?: { color: Color; blur: number; offset: Vec2 };
   align: "left" | "center" | "right";
+  /** Typewriter reveal: fraction of characters shown (0..1). Layout uses the full text, so it types in place. */
+  reveal?: Animatable<number>;
   transform: ClipTransform;
 }
 

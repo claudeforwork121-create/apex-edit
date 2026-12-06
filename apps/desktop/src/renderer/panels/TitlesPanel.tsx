@@ -33,7 +33,7 @@ export function TitlesPanel() {
       <div className="tpl-grid">
         {TITLE_TEMPLATES.map((tpl) => (
           <button key={tpl.id} className="tpl-card" onClick={() => insertTemplate(tpl)} title={`${tpl.description} — click to add at the playhead`}>
-            <div className={`tpl-preview tpl-${tpl.id}`}><span>{tpl.name === "Countdown 3-2-1" ? "3" : "Aa"}</span></div>
+            <div className={`tpl-preview tpl-${tpl.id}`}><span>{tpl.id === "countdown" ? "3" : tpl.id === "slam-word" ? "SLAM" : tpl.id === "typewriter" ? "> Police._" : "Aa"}</span></div>
             <div className="tpl-name">{tpl.name}</div>
             <div className="tpl-desc">{tpl.description}</div>
           </button>

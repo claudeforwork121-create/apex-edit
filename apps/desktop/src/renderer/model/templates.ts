@@ -143,6 +143,47 @@ export const TITLE_TEMPLATES: TitleTemplate[] = [
       return c;
     }),
   },
+  {
+    id: "slam-word", name: "Slam word", description: "One huge word slams in with a punch-in and shake",
+    build: (t, s) => {
+      const d = S(1.6);
+      const c = text(t, d, "FACTORY", s.height * 0.26);
+      c.font = { ...c.font, family: "Inter", weight: 900 };
+      c.stroke = { color: { value: [0, 0, 0, 1] }, width: { value: s.height * 0.006 } };
+      c.shadow = { color: [0, 0, 0, 0.55], blur: s.height * 0.02, offset: [0, s.height * 0.01] };
+      c.transform.scale = anim<[number, number]>(k(0, [2.4, 2.4], "linear"), k(S(0.09), [0.94, 0.94]), k(S(0.16), [1.03, 1.03]), k(S(0.24), [1, 1]), k(d, [1.06, 1.06]));
+      c.transform.position = anim<[number, number]>(k(S(0.09), [0, 0], "linear"), k(S(0.12), [s.width * 0.008, -s.height * 0.006], "linear"), k(S(0.15), [-s.width * 0.006, s.height * 0.005], "linear"), k(S(0.18), [0, 0]));
+      c.transform.opacity = anim(k(0, 0, "linear"), k(S(0.05), 1), k(d - S(0.12), 1), k(d, 0));
+      return [c];
+    },
+  },
+  {
+    id: "typewriter", name: "Typewriter transcript", description: "Monospace lines typed out one after another, coloured per speaker",
+    build: (t, s) => {
+      const lines: [string, Color][] = [
+        ["Police. What's happened?", [1, 0.05, 0.05, 1]],
+        ["The dogs along here suddenly went mad.", [0.95, 0.95, 0.95, 1]],
+        ["Where are you calling from? Which town?", [1, 0.05, 0.05, 1]],
+        ["Gorovka. Near the houses.", [0.95, 0.95, 0.95, 1]],
+      ];
+      const size = s.height * 0.034, lineH = size * 1.45, cps = 28;
+      let at = 0;
+      const total = lines.reduce((n, [l]) => n + S(l.length / cps + 0.35), 0) + S(2.5);
+      return lines.map(([str, col], i) => {
+        const typeDur = S(str.length / cps);
+        // Monospace + padding every line to the same length keeps the left edges aligned.
+        const width = Math.max(...lines.map(([l]) => l.length));
+        const c = text(t + at, total - at, str.padEnd(width, " "), size, { align: "left", fill: { value: col } });
+        c.name = str;
+        c.font = { ...c.font, family: "Consolas", weight: 500 };
+        c.shadow = { color: [0, 0, 0, 0.8], blur: size * 0.25, offset: [0, size * 0.06] };
+        c.transform.position = { value: [-s.width * 0.42 + (width * size * 0.55) / 2, -s.height * 0.38 + i * lineH] };
+        c.reveal = anim(k(0, 0, "linear"), k(Math.round(typeDur * (width / Math.max(1, str.length))), 1, "linear"));
+        at += typeDur + S(0.35);
+        return c;
+      });
+    },
+  },
 ];
 
 /** Countdown numbers go on one track; other templates use one track per layer. */

@@ -13,6 +13,10 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
 
+- Text and motion:
+  - Typewriter reveal on text clips.
+  - Title templates "Slam word" and "Typewriter transcript".
+  - "Animate In/Out" presets on every visual clip: pop, slam, slides, fade, punch-in zoom, zoom out.
 - Captions tab:
   - Transcribes locally with Whisper (transformers.js; WebGPU with a WASM fallback; model downloaded once from Hugging Face; ONNX Runtime wasm shipped in `out/renderer/ort`).
   - Styles: punch word groups, punch upper case, one word at a time, classic subtitles. Per-speaker colours.
@@ -30,13 +34,12 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-1. Text animation presets: kinetic slam-in title words, pop-up image cards (scale-in with shadow), and monospace typewriter text with per-line colours.
-2. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
-3. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
-4. Nested sequences + multicam.
-5. HDR preview + checks against USDZ/VOX/STEP samples.
-6. Final integration check.
-7. CAD Part Studio on OpenCascade, then assemblies with mates.
+1. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
+2. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
+3. Nested sequences + multicam.
+4. HDR preview + checks against USDZ/VOX/STEP samples.
+5. Final integration check.
+6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

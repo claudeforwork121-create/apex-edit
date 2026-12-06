@@ -35,11 +35,14 @@ export class TextRasterizer {
     // Quantise so tiny keyframe changes don't re-raster every frame needlessly.
     const rs = Math.round(Math.max(0.05, Math.min(8, rasterScale)) * 64) / 64;
     const px = Math.round(size * rs * 2) / 2;
-    const key = JSON.stringify([clip.text, clip.font.family, clip.font.weight, clip.font.italic, px, fill.map((v) => Math.round(v * 1000)), strokeW && Math.round(strokeW * rs * 2) / 2, strokeC?.map((v) => Math.round(v * 1000)), sh, clip.align, rs]);
+    const totalChars = clip.text.replace(/\r?\n/g, "").length;
+    const shown = clip.reveal ? Math.max(0, Math.min(totalChars, Math.floor(evaluate(clip.reveal, local) * totalChars + 1e-6))) : totalChars;
+    if (shown === 0) return null;
+    const key = JSON.stringify([shown, clip.text, clip.font.family, clip.font.weight, clip.font.italic, px, fill.map((v) => Math.round(v * 1000)), strokeW && Math.round(strokeW * rs * 2) / 2, strokeC?.map((v) => Math.round(v * 1000)), sh, clip.align, rs]);
     const hit = this.cache.get(key);
     if (hit) return hit;
 
-    const font = `${clip.font.italic ? "italic " : ""}${Math.round(clip.font.weight)} ${px}px "${clip.font.family.replace(/"/g, "")}", sans-serif`;
+    const font = `${clip.font.italic ? "italic " : ""}${Math.round(clip.font.weight)} ${px}px "${clip.font.family.replace(/"/g, "")}", ${/mono|courier|consolas|menlo/i.test(clip.font.family) ? "monospace" : "sans-serif"}`;
     if (!this.measure) this.measure = new OffscreenCanvas(1, 1).getContext("2d");
     const m = this.measure;
     if (!m) return null;
@@ -65,8 +68,11 @@ export class TextRasterizer {
     g.textBaseline = "alphabetic";
     g.lineJoin = "round";
     g.miterLimit = 2;
+    // Characters left to draw (typewriter reveal), counted across lines.
+    const visible: string[] = [];
+    { let left = shown; for (const l of lines) { visible.push(l.slice(0, Math.max(0, left))); left -= l.length; } }
     const draw = (pass: "shadow" | "stroke" | "fill") => {
-      lines.forEach((line, i) => {
+      visible.forEach((line, i) => {
         const lw = widths[i]!;
         const x = clip.align === "left" ? pad : clip.align === "right" ? pad + maxW - lw : pad + (maxW - lw) / 2;
         const y = pad + ascent + i * lineH;

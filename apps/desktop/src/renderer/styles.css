@@ -396,3 +396,5 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .captions .cap-progress .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
 .captions .swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer; padding: 0; }
 .captions .swatch:disabled { opacity: 0.35; cursor: default; }
+.tpl-slam-word span { font-size: 26px; font-weight: 900; -webkit-text-stroke: 1px #000; }
+.tpl-typewriter span { position: absolute; left: 8%; top: 12%; font: 500 10px Consolas, monospace; color: #ff3b30; }

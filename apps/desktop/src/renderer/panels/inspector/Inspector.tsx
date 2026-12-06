@@ -6,6 +6,7 @@ import { engine } from "../../engine";
 import { findClip, setClipSpeed, expandLinked } from "../../model/edit";
 import { maskPreset } from "../MaskOverlay";
 import { LOOKS } from "../../model/looks";
+import { applyMotion, MOTION_PRESETS, type MotionPreset } from "../../model/motion-presets";
 import { newId } from "../../model/factory";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
@@ -32,6 +33,19 @@ function TransformSection({ clipId, tf, ctx }: { clipId: string; tf: ClipTransfo
   });
   return (
     <Section title="Transform" right={<button className="icon-btn small" title="Reset" onClick={reset}><Icon name="undo" /></button>}>
+      <Row label="Animate">
+        {(["in", "out"] as const).map((edge) => (
+          <select key={edge} className="input" style={{ flex: 1 }} value="" title={`Add an ${edge} animation (keyframes you can edit)`} onChange={(e) => {
+            const id = e.target.value as MotionPreset; if (!id) return;
+            const st = useEditor.getState(); const seq = activeSequence(st);
+            const label = MOTION_PRESETS.find((m) => m.id === id)!.label;
+            st.apply(`Animate ${edge}: ${label}`, (d) => { const c = clipIn(d, clipId); if (c) applyMotion(c, id, edge, seq.settings.width, seq.settings.height); });
+          }}>
+            <option value="">{edge === "in" ? "In…" : "Out…"}</option>
+            {MOTION_PRESETS.filter((m) => m.edges.includes(edge)).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        ))}
+      </Row>
       <VecProp label="Position" a={tf.position} locate={L((t) => t.position) as Locator<[number, number]>} ctx={ctx} step={1} decimals={0} unit="px" />
       <VecProp label="Scale" a={tf.scale} locate={L((t) => t.scale) as Locator<[number, number]>} ctx={ctx} step={0.5} decimals={1} scale={100} unit="%" linkable />
       <NumberProp label="Rotation" a={tf.rotation} locate={L((t) => t.rotation) as Locator<number>} ctx={ctx} step={0.5} decimals={1} unit="°" />
@@ -317,6 +331,16 @@ function ClipInspector({ clipId }: { clipId: string }) {
             <ColorProp label="Stroke color" a={clip.stroke.color} locate={L((c) => c.type === "text" ? c.stroke?.color : undefined) as Locator<[number, number, number, number]>} ctx={ctx} />
             <NumberProp label="Stroke width" a={clip.stroke.width} locate={L((c) => c.type === "text" ? c.stroke?.width : undefined) as Locator<number>} ctx={ctx} step={0.5} min={0} decimals={1} unit="px" />
           </>}
+          <Row label="Typewriter">
+            <input type="checkbox" checked={!!clip.reveal} title="Reveal the text letter by letter" onChange={(e) => useEditor.getState().apply("Typewriter", (d) => {
+              const c = clipIn(d, clipId); if (c?.type !== "text") return;
+              if (!e.target.checked) { delete c.reveal; return; }
+              // Type out over ~25 characters per second, capped at the clip length.
+              const end = Math.min(c.duration, Math.round((Math.max(1, c.text.length) / 25) * 705_600_000));
+              c.reveal = { value: 0, keyframes: [{ id: newId(), t: 0, v: 0, interp: "linear" }, { id: newId(), t: end, v: 1, interp: "linear" }] };
+            })} />
+          </Row>
+          {clip.reveal && <NumberProp label="Revealed" a={clip.reveal} locate={L((c) => c.type === "text" ? c.reveal : undefined) as Locator<number>} ctx={ctx} step={1} min={0} max={100} decimals={0} scale={100} unit="%" slider={[0, 100]} />}
           <Row label="Drop shadow">
             <input type="checkbox" checked={!!clip.shadow} onChange={(e) => useEditor.getState().apply("Shadow", (d) => { const c = clipIn(d, clipId); if (c?.type === "text") { if (e.target.checked) c.shadow = { color: [0, 0, 0, 0.6], blur: 12, offset: [4, 6] }; else delete c.shadow; } })} />
           </Row>

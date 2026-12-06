@@ -18,3 +18,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## 2026-12-06 — offline audio render
 - `Engine.renderAudio(start, end, { sampleRate?, onProgress? }): Promise<Float32Array>` returns a mono mix of the active sequence (default 16 kHz), used for speech-to-text.
+
+## 2026-12-06 — typewriter text
+- `TextClip.reveal?: Animatable<number>`: the fraction of characters shown (0..1), for typewriter text. The layout uses the full text.
