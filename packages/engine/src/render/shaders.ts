@@ -44,7 +44,8 @@ fn encodeT(c: vec3f, t: f32) -> vec3f {
   if (t < 0.5) { return c; }
   if (t < 1.5) { return toEnc(c); }
   if (t < 2.5) { return linToPq(c); }
-  return linToHlg(c);
+  if (t < 3.5) { return linToHlg(c); }
+  return sign(c) * toEnc(abs(c));
 }
 fn aces(x: vec3f) -> vec3f { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0)); }
 fn blendCh(m: i32, cb: vec3f, cs: vec3f) -> vec3f {
@@ -111,7 +112,8 @@ vec3 encodeT(vec3 c, float t) {
   if (t < 0.5) { return c; }
   if (t < 1.5) { return toEnc(c); }
   if (t < 2.5) { return linToPq(c); }
-  return linToHlg(c);
+  if (t < 3.5) { return linToHlg(c); }
+  return sign(c) * toEnc(abs(c));
 }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 blendCh(int m, vec3 cb, vec3 cs) {
@@ -305,7 +307,10 @@ ${WGSL_FULLSCREEN_VS}
   if (u.p.y > 0.5) { rgb = aces(rgb); }
   var e = encodeT(rgb, u.p.x);
   if (u.p.z > 0.0) { e = e + (hash12(q) - 0.5) * u.p.z; }
-  return vec4f(clamp(e, vec3f(0.0), vec3f(1.0)) * select(1.0, c.a, u.p.w > 0.5), select(1.0, c.a, u.p.w > 0.5));
+  // Extended-range output (HDR canvas) keeps values above SDR white; everything else clamps.
+  let hi = select(1.0, 64.0, u.p.x > 3.5);
+  let lo = select(0.0, -1.0, u.p.x > 3.5);
+  return vec4f(clamp(e, vec3f(lo), vec3f(hi)) * select(1.0, c.a, u.p.w > 0.5), select(1.0, c.a, u.p.w > 0.5));
 }
 `;
 
@@ -329,7 +334,7 @@ void main() {
   vec3 e = encodeT(rgb, u_p.x);
   if (u_p.z > 0.0) { e = e + (hash12(q) - 0.5) * u_p.z; }
   float a = u_p.w > 0.5 ? c.a : 1.0;
-  outColor = vec4(clamp(e, 0.0, 1.0) * a, a);
+  outColor = vec4(clamp(e, u_p.x > 3.5 ? -1.0 : 0.0, u_p.x > 3.5 ? 64.0 : 1.0) * a, a);
 }
 `;
 

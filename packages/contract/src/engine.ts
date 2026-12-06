@@ -278,6 +278,11 @@ export interface Engine {
   getState(): PlaybackState;
   /** "auto" drops resolution to hold real-time frame rate. */
   setPreviewQuality(q: "full" | "half" | "quarter" | "auto"): void;
+  /**
+   * HDR preview: show HDR (PQ/HLG) sequences on the program monitor in extended range instead of
+   * tone-mapping them to SDR. Needs WebGPU and a display/OS in HDR mode. Resolves to whether it's on.
+   */
+  setHdrPreview?(on: boolean): boolean;
   /** Program monitor canvas size changed. */
   resizeProgram(width: number, height: number, devicePixelRatio: number): void;
   setMasterVolume(gain: number): void;

@@ -64,6 +64,7 @@ export class WebGPUCompositor implements Compositor {
   readonly maxTextureSize: number;
   private bitmapCanvases = new Map<string, { canvas: OffscreenCanvas; ctx: GPUCanvasContext; format: GPUTextureFormat }>();
   private readonly canvasFormat: GPUTextureFormat;
+  private presentFormat: GPUTextureFormat;
   private disposed = false;
 
   private constructor(
@@ -73,6 +74,7 @@ export class WebGPUCompositor implements Compositor {
     private readonly luts_: LutStore,
   ) {
     this.canvasFormat = navigator.gpu.getPreferredCanvasFormat();
+    this.presentFormat = this.canvasFormat;
     this.maxTextureSize = device.limits.maxTextureDimension2D;
     this.context.configure({ device, format: this.canvasFormat, alphaMode: "opaque" });
     this.pool = new TexturePool(device);
@@ -418,13 +420,28 @@ export class WebGPUCompositor implements Compositor {
     return u;
   }
 
+  setHdrOutput(on: boolean): boolean {
+    if (this.disposed) return false;
+    if (on) {
+      try {
+        this.context.configure({ device: this.device, format: "rgba16float", colorSpace: "srgb", toneMapping: { mode: "extended" }, alphaMode: "opaque" } as GPUCanvasConfiguration);
+        const cfg = (this.context as GPUCanvasContext & { getConfiguration?: () => { toneMapping?: { mode?: string } } | null }).getConfiguration?.();
+        // Browsers without HDR canvases ignore toneMapping; treat that as no HDR.
+        if (cfg && cfg.toneMapping?.mode === "extended") { this.presentFormat = "rgba16float"; return true; }
+      } catch { /* fall back to SDR */ }
+    }
+    this.context.configure({ device: this.device, format: this.canvasFormat, alphaMode: "opaque" });
+    this.presentFormat = this.canvasFormat;
+    return false;
+  }
+
   present(canvasWidth: number, canvasHeight: number, out: OutputSpec): void {
     const s = this.slots.program;
     if (!s || this.disposed) return;
     const target = this.context.getCurrentTexture();
     const rect = letterbox(target.width, target.height, s.w, s.h);
     const enc = this.device.createCommandEncoder();
-    const pipe = this.pipeline("output", WGSL_OUTPUT, this.canvasFormat);
+    const pipe = this.pipeline("output", WGSL_OUTPUT, this.presentFormat);
     this.pass(enc, target.createView(), pipe, [
       { binding: 0, resource: this.sampler },
       { binding: 1, resource: s.tex.createView() },

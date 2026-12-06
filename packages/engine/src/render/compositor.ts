@@ -28,6 +28,11 @@ export interface Compositor {
   trim(): void;
   /** Rough GPU memory held by caches (MB). */
   memoryMB(): number;
+  /**
+   * Switch the program canvas to an extended-range (HDR) surface, or back to SDR. Returns whether
+   * the HDR surface is active; backends or browsers without HDR canvases return false.
+   */
+  setHdrOutput?(on: boolean): boolean;
   onDeviceLost: ((reason: string) => void) | null;
   /** Set by the engine: re-render the current frame (backend switched strategy). */
   onNeedsRedraw: (() => void) | null;

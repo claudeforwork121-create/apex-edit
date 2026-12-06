@@ -94,6 +94,7 @@ export class RealEngine implements Engine {
   private unsubBridge: (() => void) | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private quality: QualityMode = "auto";
+  private hdrPreview = false;
   private masterVolume = 1;
   private pendingResize: [number, number, number] | null = null;
   private sources = new Set<SourceMonitor>();
@@ -149,6 +150,7 @@ export class RealEngine implements Engine {
       emit: this.emitPublic,
     };
     this.player = new ProgramPlayer(deps, opts.programCanvas);
+    if (this.hdrPreview) this.player.setHdrPreview(true);
     this.player.setQuality(this.quality);
     this.offline = new OfflineRenderer({
       media: this.media, luts: this.luts, text: this.text,
@@ -334,6 +336,11 @@ export class RealEngine implements Engine {
   setPreviewQuality(q: "full" | "half" | "quarter" | "auto"): void {
     this.quality = q;
     this.player?.setQuality(q);
+  }
+
+  setHdrPreview(on: boolean): boolean {
+    this.hdrPreview = on;
+    return this.player ? this.player.setHdrPreview(on) : false;
   }
 
   resizeProgram(width: number, height: number, devicePixelRatio: number): void {

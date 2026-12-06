@@ -13,12 +13,16 @@ export const BLEND_MODES: BlendMode[] = [
 ];
 export const blendIndex = (m: BlendMode | undefined): number => Math.max(0, BLEND_MODES.indexOf(m ?? "normal"));
 
-/** Transfer function of a source's samples: 0 linear, 1 sRGB/Rec.709 display, 2 PQ, 3 HLG. */
-export type Transfer = 0 | 1 | 2 | 3;
+/**
+ * Transfer function of a source's samples: 0 linear, 1 sRGB/Rec.709 display, 2 PQ, 3 HLG.
+ * 4 is output only: extended-range sRGB for an HDR canvas (1.0 = SDR white, brighter values pass through).
+ */
+export type Transfer = 0 | 1 | 2 | 3 | 4;
 export const TRANSFER_LINEAR: Transfer = 0;
 export const TRANSFER_SRGB: Transfer = 1;
 export const TRANSFER_PQ: Transfer = 2;
 export const TRANSFER_HLG: Transfer = 3;
+export const TRANSFER_EXTENDED_SRGB: Transfer = 4;
 
 export type Gamut = "rec709" | "rec2020";
 
