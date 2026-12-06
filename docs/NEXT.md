@@ -39,8 +39,8 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - Lip-sync from a voice clip under the scene, using waveform peaks to build an envelope. It drives the jaw blend shape (plus a rounder secondary shape), or a jaw bone, or small head motion for masked models.
   - Body-language presets: nod, shake, tilt, shrug, talking gestures, point, look around.
   - Tests: `apps/desktop/test/posing.test.ts` and `packages/engine/test/character.test.ts`, which uses the RobotExpressive fixture (CC0).
+  - `tools/headless/e2e-bones.ts` drives the real viewport: joint pick, gizmo on the bone, and a 30° drag reproduced within 0.03°.
   - Still to do:
-    - a viewport e2e for bone mode
     - test on Charles's Sketchfab male model with 50 blend shapes once he attaches it
     - visemes from the speech spectrum (the lip-sync is amplitude-only for now)
 - Shot presets re-tested on Charles's Halo Mark IV (`tools/headless/e2e-shots-halo.ts`). The gun camera found Right_wrist and stays rigid within 2e-6 units through the punch, and the close-up keeps the head framed.
@@ -71,14 +71,13 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 2 (full-body posing to the fingers and toes + face/mouth: morph targets, jaw, lip-sync; Charles's request, inserted ahead of nested sequences) by live session 2026-12-06T17:00Z
+- CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
    - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
 2. Character animation, part 2 (part 1 is done):
-   - viewport bone-mode e2e
    - spectral visemes
    - test on Charles's face-rig model
    Original brief (Dec 6):
