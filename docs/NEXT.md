@@ -50,6 +50,10 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
+## Claims (avoid duplicate work)
+A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
+- CLAIMED 1 (path-traced export + motion blur check) by live session 2026-12-06T08:40Z
+
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
