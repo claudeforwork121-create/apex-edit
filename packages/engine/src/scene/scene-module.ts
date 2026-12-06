@@ -2,6 +2,7 @@
  * The engine's 3D subsystem: model cache, scene3d clip rendering for the
  * compositor, scene thumbnails, model posters and the interactive viewport.
  */
+import { fitShadowsToView } from "./shadow-fit";
 import * as THREE from "three";
 import type { EngineEvents, Flicks, Id, MediaAsset, Project, Scene3D, Scene3DClip } from "@apex/contract";
 import { getBridge, mediaUrl } from "../bridge/client";
@@ -101,6 +102,7 @@ class OffscreenRender {
     r.setClearColor(0x000000, 0);
     setup?.(r);
     prepareCamera(cam, w, h);
+    if (r.shadowMap.enabled) fitShadowsToView(scene, cam);
     if (settings && needsPost(settings.scene, cam)) {
       this.post ??= new PostChain(r);
       this.post.run(scene, cam, settings.scene, settings.t, w, h, settings.final);
@@ -389,9 +391,10 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
       const cam = r.g.cameraOf(r.scene.activeCameraId) ?? r.g.frameAuto(width / height);
       return offscreen.render(r.g.scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
     },
-    async modelPoster(asset: MediaAsset, width: number, height: number) {
+    async modelPoster(asset: MediaAsset, width: number, height: number, opts?: { framing?: "object" | "map" }) {
       const m = await models.request(asset);
       if (!m) throw new Error("Model failed to load");
+      if (opts?.framing === "map") return mapPoster(offscreen, m.root, width, height);
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x24272e);
       scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.4));
@@ -415,4 +418,55 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
       offscreen.dispose();
     },
   };
+}
+
+/**
+ * Map poster: a three-quarter aerial view of the middle of the map (about 40% of its width
+ * across), with a low sun, shadows and a little haze, so a big map reads as a place rather
+ * than a speck.
+ */
+function mapPoster(offscreen: OffscreenRender, root: THREE.Object3D, width: number, height: number): ImageBitmap {
+  const scene = new THREE.Scene();
+  const inst = root.clone();
+  scene.add(inst);
+  inst.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inst);
+  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
+  const span = Math.max(size.x, size.z, 1);
+  // Interest point: the centre of the densest geometry (mesh centres weighted by triangle count) near the middle.
+  const focus = new THREE.Vector3(), tmp = new THREE.Vector3();
+  let wsum = 0;
+  inst.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
+    const bs = b.getSize(tmp);
+    if (Math.max(bs.x, bs.z) > span * 0.6) return; // terrain and sky domes don't pick the focus
+    const tris = (g.index ? g.index.count : g.attributes.position!.count) / 3;
+    focus.addScaledVector(b.getCenter(tmp), tris); wsum += tris;
+  });
+  if (wsum) focus.divideScalar(wsum); else focus.copy(centre);
+  focus.lerp(centre, 0.3);
+  focus.y = box.min.y + Math.min(size.y * 0.15, 3);
+  const view = Math.min(span * 0.4, Math.max(25, span * 0.25)); // metres across the frame
+  const cam = new THREE.PerspectiveCamera(40, width / height, 0.1, span * 6 + 100);
+  const dist = (view / 2) / Math.tan((cam.fov * Math.PI) / 360) * 1.1;
+  const dir = new THREE.Vector3(0.62, 0.55, 0.78).normalize();
+  cam.position.copy(focus).addScaledVector(dir, dist);
+  cam.lookAt(focus);
+  cam.updateMatrixWorld();
+  scene.background = new THREE.Color(0xb9c4cf);
+  scene.fog = new THREE.Fog(0xb9c4cf, dist * 1.2, dist * 4 + span * 0.5);
+  scene.add(new THREE.HemisphereLight(0xdfe8f2, 0x5a5348, 1.1));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
+  sun.position.copy(focus).add(new THREE.Vector3(-0.5, 0.75, 0.35).multiplyScalar(span));
+  sun.target.position.copy(focus);
+  sun.castShadow = true;
+  sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
+  inst.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; } });
+  return offscreen.render(scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (r: THREE.WebGLRenderer) => {
+    r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = 1.1; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  });
 }

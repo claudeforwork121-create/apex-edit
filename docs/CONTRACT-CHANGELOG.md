@@ -73,3 +73,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `ModelObject.isMap?: boolean`: level geometry from the map library. Static (no poses or animation), and the surface ground snapping lands on.
 - `SceneViewport.surfaceBelow?(point, { ignore? })`: casts a ray straight down from a world point and returns the first model surface hit (`y`, `normal`, `objectId`), for ground snapping of spawns, characters and cameras.
 - `ApexBridge.getMapLibraryDir?()` and `scanMapLibrary?(roots)` with type `MapFolderScan` (folder, `map.json` text, model files largest first, thumbnail): every sub-folder of a library root is one map.
+
+## 2026-12-06 — map posters
+- `Engine.renderModelPoster?(mediaId, width, height, { framing })`: model poster image; `framing: "map"` gives a closer three-quarter aerial view of a large environment with sun and shadows (Maps library thumbnails).

@@ -1,4 +1,5 @@
 /** Interactive 3D viewport: orbit camera, gizmos, picking, shading modes, grid. */
+import { fitShadowsToView } from "./shadow-fit";
 import * as THREE from "three";
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -420,6 +421,7 @@ export class SceneViewportImpl implements SceneViewport {
     if (scene) applyHdri(s, scene, this.hdri);
     const bg = s.background;
     if (!rendered) s.background = new THREE.Color(0x161616);
+    if (rendered && this.renderer.shadowMap.enabled) fitShadowsToView(s, cam);
     if (rendered && scene && needsPost(scene, cam)) {
       this.post ??= new PostChain(this.renderer);
       this.post.run(s, cam, scene, this.time, w, h);

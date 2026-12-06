@@ -506,7 +506,8 @@ function updateLight(light: THREE.Light, o: LightObject, t: Flicks): void {
   }
   if (light.castShadow && (light as THREE.DirectionalLight).shadow) {
     const sh = (light as THREE.DirectionalLight).shadow;
-    sh.mapSize.set(2048, 2048);
+    // Directional shadows are sized and fitted per view (shadow-fit.ts); others use 2048.
+    if (!(light as THREE.DirectionalLight).isDirectionalLight) sh.mapSize.set(2048, 2048);
     sh.bias = -0.0005;
   }
 }

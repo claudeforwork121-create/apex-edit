@@ -261,6 +261,11 @@ export interface Engine {
   relink(mediaId: Id, newPath: string): Promise<MediaAsset>;
   /** Filmstrip thumbnails for timeline clips / bin. Engine caches. */
   getThumbnail(mediaId: Id, sourceTime: Flicks, height: number): Promise<ImageBitmap>;
+  /**
+   * Poster image of a 3D model asset. `framing: "map"` looks down at a three-quarter angle onto the
+   * middle of a large environment, with a low sun and shadows, instead of fitting the whole bounds.
+   */
+  renderModelPoster?(mediaId: Id, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap>;
   /** Audio peaks for waveforms: min/max pairs per bucket, normalised -1..1. */
   getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array>;
   /**

@@ -44,7 +44,7 @@ export interface SceneModule {
   provider: SceneProvider;
   createViewport(canvas: HTMLCanvasElement, sceneId: Id): Promise<SceneViewport>;
   renderThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap>;
-  modelPoster(asset: MediaAsset, width: number, height: number): Promise<ImageBitmap>;
+  modelPoster(asset: MediaAsset, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap>;
   inspectModel(path: string): Promise<MediaAsset["model"]>;
   setProject(project: Project): void;
   /** Called when a model finishes loading (re-render frames that show it). */
@@ -300,6 +300,13 @@ export class RealEngine implements Engine {
 
   getThumbnail(mediaId: Id, sourceTime: Flicks, height: number): Promise<ImageBitmap> {
     return this.media.thumbnail(mediaId, sourceTime, height, (a, w, h) => this.modelPoster(a, w, h));
+  }
+
+  async renderModelPoster(mediaId: Id, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap> {
+    const asset = this.project?.media.find((m) => m.id === mediaId) ?? this.media.asset(mediaId);
+    if (!asset) throw new Error("Unknown media");
+    if (!this.scenes) throw new Error("3D isn't available");
+    return this.scenes.modelPoster(asset, width, height, opts);
   }
 
   private async modelPoster(asset: MediaAsset, w: number, h: number): Promise<ImageBitmap> {

@@ -2,7 +2,7 @@
 // loads it back through the engine's model loader and renders an aerial and a ground-level view
 // through renderFrame (fog, lights and the map's look from its manifest). Also times the load,
 // and checks ground snapping through a real viewport (surfaceBelow) on the desert compound.
-// Writes www/uploads/maps-sheet.png. Run: node run-check.mjs e2e-maps.ts 600000 (and GL=1).
+// Writes www/uploads/maps-sheet.png and maps-thumbs.png (library thumbnails: map framing on top, whole-bounds below). Run: node run-check.mjs e2e-maps.ts 600000 (and GL=1).
 import createEngine from "../../src/index";
 import { loadModelFile } from "../../src/scene/scene-module";
 import { modelInfo } from "../../src/scene/model-loader";
@@ -106,6 +106,20 @@ const light = (id: string, type: string, p: number[], r: number[], c: number[], 
       sg.fillStyle = "rgba(0,0,0,0.55)"; sg.fillRect(x, y, 230, 24); sg.fillStyle = "#fff"; sg.font = "14px sans-serif"; sg.fillText(cl.name, x + 8, y + 17);
     }
     await fetch("/upload/maps-sheet.png", { method: "POST", body: await sheet.convertToBlob({ type: "image/png" }) });
+
+    // Library thumbnails: map framing (closer three-quarter aerial with sun) above the old whole-bounds poster.
+    P("thumbnails");
+    const TW = 384, TH = 216, thumbs = new OffscreenCanvas(TW * media.length, TH * 2), tg = thumbs.getContext("2d")!;
+    for (const [i, m] of media.entries()) {
+      const a: ImageBitmap = await engine.renderModelPoster(m.id, TW, TH, { framing: "map" });
+      tg.drawImage(a, i * TW, 0); a.close();
+      const b: ImageBitmap = await engine.getThumbnail(m.id, 0, TH);
+      tg.drawImage(b, i * TW, TH, TW, TH); b.close();
+      const px = tg.getImageData(i * TW, 0, TW, TH).data; const cols = new Set<number>();
+      for (let q = 0; q < px.length; q += 16) cols.add((px[q]! >> 4) << 8 | (px[q + 1]! >> 4) << 4 | (px[q + 2]! >> 4));
+      if (cols.size < 24) fails.push(`${m.id}: flat map thumbnail`);
+    }
+    await fetch("/upload/maps-thumbs.png", { method: "POST", body: await thumbs.convertToBlob({ type: "image/png" }) });
 
     // Ground snapping through a real viewport on the desert compound.
     P("viewport");

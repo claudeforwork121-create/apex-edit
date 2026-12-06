@@ -18,7 +18,10 @@ const ROOTS_KEY = "mapLibrary.extraRoots";
 /** PNG thumbnail of a model file, rendered by the engine (the model is not added to the project). */
 async function renderThumbnail(modelPath: string): Promise<Uint8Array | null> {
   const asset = await engine.importFile(modelPath);
-  const bmp = await engine.getThumbnail(asset.id, 0, 216);
+  // A closer three-quarter aerial view with sun and shadows; whole-bounds framing makes big maps look tiny.
+  const bmp = engine.renderModelPoster
+    ? await engine.renderModelPoster(asset.id, 384, 216, { framing: "map" }).catch(() => engine.getThumbnail(asset.id, 0, 216))
+    : await engine.getThumbnail(asset.id, 0, 216);
   const c = new OffscreenCanvas(bmp.width, bmp.height);
   c.getContext("2d")!.drawImage(bmp, 0, 0);
   bmp.close();
