@@ -160,6 +160,8 @@ export class TimelineResolver implements SourceResolver {
     return r === "pending" && this.mode === "exact" ? null : r;
   }
 
+  sequence(id: string) { return this.media.sequence(id); }
+
   stabilize(asset: MediaAsset, sourceTime: Flicks, params: EvaluatedParams): StabilizeSample | null {
     const s = this.stab.sample(asset, sourceTime, params);
     if (!s && this.mode === "collect") {

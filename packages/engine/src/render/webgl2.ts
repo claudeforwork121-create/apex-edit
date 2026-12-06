@@ -191,6 +191,13 @@ export class WebGL2Compositor implements Compositor {
 
   private drawSource(src: LayerSource | { kind: "texture"; tex: WebGLTexture; w: number; h: number },
     m: number[], crop: number[], opacity: number, blend: number, rotation: number, dst: Target | null, out: Target): void {
+    if (src.kind === "plan") {
+      // Nested sequence: composite it first, then draw the result like any premultiplied texture.
+      const t = this.composite(src.plan);
+      this.drawSource({ kind: "texture", tex: t.tex, w: src.width, h: src.height }, m, crop, opacity, blend, rotation, dst, out);
+      this.release(t);
+      return;
+    }
     const gl = this.gl;
     const p = this.program("layer", GLSL_LAYER_VS, GLSL_LAYER_FS);
     this.use(p);
@@ -297,6 +304,14 @@ export class WebGL2Compositor implements Compositor {
 
   render(plan: FramePlan, slot: "program" | "offline"): void {
     if (this.disposed || this.gl.isContextLost()) return;
+    const acc = this.composite(plan);
+    this.release(this.slots[slot]);
+    this.slots[slot] = acc;
+    this.slotWorking[slot] = plan.working;
+  }
+
+  /** Composite a plan into a pooled target (the caller releases it). */
+  private composite(plan: FramePlan): Target {
     const W = Math.max(1, Math.round(plan.width)), H = Math.max(1, Math.round(plan.height));
     this.working = plan.working;
     let acc = this.acquire(W, H);
@@ -326,9 +341,7 @@ export class WebGL2Compositor implements Compositor {
       }
     }
     this.release(spare);
-    this.release(this.slots[slot]);
-    this.slots[slot] = acc;
-    this.slotWorking[slot] = plan.working;
+    return acc;
   }
 
   hasProgramFrame(): boolean { return !!this.slots.program; }

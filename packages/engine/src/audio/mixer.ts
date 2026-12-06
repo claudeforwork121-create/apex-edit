@@ -4,7 +4,7 @@
  * automation, crossfade transitions and per-clip effect DSP. Pure apart from
  * the injected PCM provider, so placement is unit-tested.
  */
-import { evaluate, FLICKS_PER_SECOND, type Clip, type Id, type MediaClip, type Sequence, type Track, clipSourceTime } from "@apex/contract";
+import { evaluate, FLICKS_PER_SECOND, type Clip, type Id, type MediaClip, type Sequence, type SequenceClip, type Track, clipSourceTime } from "@apex/contract";
 import { clipEnd, transitionWindow } from "../core/timeline";
 import { crossfadeGains } from "../effects/transitions";
 import { createProcessor, dbToGain, type Processor } from "./dsp";
@@ -41,6 +41,13 @@ export class Mixer {
   hasAudio: (mediaId: Id) => boolean = () => true;
   /** A chunk was missing while mixing (the caller may want to report under-runs). */
   missed = 0;
+  /** Sequence lookup for nested sequence clips. */
+  sequence: (id: Id) => Sequence | undefined = () => undefined;
+  /** Sequences being mixed above this one (cycle guard for nesting). */
+  private chain: Id[] = [];
+  private child: Mixer | null = null;
+  private nl = new Float32Array(0);
+  private nr = new Float32Array(0);
 
   constructor(readonly sampleRate: number, private readonly pcm: PcmProvider, maxBlock = 4096) {
     this.flicksPerSample = FLICKS_PER_SECOND / sampleRate;
@@ -49,7 +56,7 @@ export class Mixer {
   }
 
   /** Forget DSP state (seek / discontinuity). */
-  reset(): void { for (const p of this.fx.values()) p.reset(); }
+  reset(): void { for (const p of this.fx.values()) p.reset(); this.child?.reset(); }
 
   /**
    * Mix n output frames starting at timeline sample position `pos` (may be
@@ -70,12 +77,16 @@ export class Mixer {
       const clips = track.clips;
       for (let i = 0; i < clips.length; i++) {
         const c = clips[i]!;
-        if (c.type !== "media" || !c.enabled || c.audio?.muted || c.stream !== "audio") continue;
+        if ((c.type !== "media" && c.type !== "sequence") || !c.enabled || c.audio?.muted || c.stream !== "audio") continue;
         const next = clips[i + 1];
         const range = activeRange(c, next);
         if (range.end <= lo || range.start >= hi + fps) continue;
-        if (!this.hasAudio(c.mediaId)) continue;
-        if (!this.renderClip(c, next, range, pos, rate, n)) continue;
+        if (c.type === "sequence") {
+          if (!this.renderNested(seq, c, next, range, pos, rate, n)) continue;
+        } else {
+          if (!this.hasAudio(c.mediaId)) continue;
+          if (!this.renderClip(c, next, range, pos, rate, n)) continue;
+        }
         for (let k = 0; k < n; k++) {
           outL[k] = outL[k]! + this.l[k]! * tg * tl;
           outR[k] = outR[k]! + this.r[k]! * tg * tr;
@@ -133,6 +144,52 @@ export class Mixer {
       any = true;
     }
     if (!any) return false;
+    this.clipEffects(c, localA, n);
+    return true;
+  }
+
+  /** A nested sequence's mix into this.l / this.r, with the clip's gain, pan, fades and effects; false when silent. */
+  private renderNested(parent: Sequence, c: SequenceClip, next: Clip | undefined, range: { start: number; end: number }, pos: number, rate: number, n: number): boolean {
+    const nested = this.sequence(c.sequenceId);
+    const chain = this.chain.length ? this.chain : [parent.id];
+    if (!nested || chain.includes(nested.id) || chain.length > 8) return false;
+    const fps = this.flicksPerSample;
+    if (!this.child) {
+      this.child = new Mixer(this.sampleRate, this.pcm, Math.max(n, this.l.length));
+      this.child.hasAudio = this.hasAudio;
+    }
+    this.child.sequence = this.sequence;
+    this.child.chain = [...chain, nested.id];
+    if (this.nl.length < n) { this.nl = new Float32Array(n); this.nr = new Float32Array(n); }
+    // Timeline samples → nested-sequence samples (same rate).
+    this.child.render(nested, pos + (c.sourceIn - c.start) / fps, rate, this.nl, this.nr, n);
+    this.missed += this.child.missed;
+    const L = this.l, R = this.r;
+    const localA = pos * fps - c.start, localB = (pos + rate * n) * fps - c.start;
+    const gA = dbToGain(c.audio ? evaluate(c.audio.gainDb, localA) : 0), gB = dbToGain(c.audio ? evaluate(c.audio.gainDb, localB) : 0);
+    const pA = c.audio ? evaluate(c.audio.pan, localA) : 0, pB = c.audio ? evaluate(c.audio.pan, localB) : 0;
+    const inWin = c.transitionIn && c.transitionIn.duration > 0 ? transitionWindow(c) : null;
+    const outWin = next && next.enabled && next.start === clipEnd(c) && next.transitionIn && next.transitionIn.duration > 0 ? transitionWindow(next) : null;
+    let any = false;
+    for (let k = 0; k < n; k++) {
+      const t = (pos + rate * k) * fps;
+      if (t < range.start || t >= range.end) { L[k] = 0; R[k] = 0; continue; }
+      const a = n > 1 ? k / (n - 1) : 0;
+      let g = gA + (gB - gA) * a;
+      if (inWin && t < inWin.end) g *= crossfadeGains(c.transitionIn!.type, (t - inWin.start) / Math.max(1, inWin.end - inWin.start))[1];
+      if (outWin && t >= outWin.start) g *= crossfadeGains(next!.transitionIn!.type, (t - outWin.start) / Math.max(1, outWin.end - outWin.start))[0];
+      const [pl, pr] = panGains(pA + (pB - pA) * a);
+      L[k] = this.nl[k]! * g * pl;
+      R[k] = this.nr[k]! * g * pr;
+      if (L[k] !== 0 || R[k] !== 0) any = true;
+    }
+    if (!any) return false;
+    this.clipEffects(c, localA, n);
+    return true;
+  }
+
+  private clipEffects(c: Clip, localA: number, n: number): void {
+    const L = this.l, R = this.r;
     for (const e of c.effects) {
       if (!e.enabled) continue;
       const key = `${c.id}|${e.id}`;
@@ -148,7 +205,6 @@ export class Mixer {
       for (const [k, a] of Object.entries(e.params)) params[k] = evaluate(a, localA);
       p.process(L, R, n, params);
     }
-    return true;
   }
 }
 

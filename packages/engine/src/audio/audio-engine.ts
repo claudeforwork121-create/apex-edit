@@ -56,6 +56,7 @@ export class AudioEngine implements AudioDriver, SourceAudio {
     this.pcm = new PcmCache(media, ctx.sampleRate);
     this.mixer = new Mixer(ctx.sampleRate, this.pcm, BLOCK);
     this.mixer.hasAudio = (id) => { const a = media.asset(id); return !!a && !!a.audio && !a.offline; };
+    this.mixer.sequence = (id) => media.sequence(id);
     this.fps = FLICKS_PER_SECOND / ctx.sampleRate;
     node.port.onmessage = (e: MessageEvent<PosReport & { t: string }>) => this.onReport(e.data);
   }
@@ -131,6 +132,7 @@ export class AudioEngine implements AudioDriver, SourceAudio {
   async mixRange(seq: Sequence, start: Flicks, end: Flicks, onBlock: (l: Float32Array, r: Float32Array, n: number) => Promise<void> | void, isCancelled: () => boolean): Promise<void> {
     const mixer = new Mixer(this.ctx.sampleRate, this.pcm, 8192);
     mixer.hasAudio = this.mixer.hasAudio;
+    mixer.sequence = this.mixer.sequence;
     const fps = this.fps;
     let pos = Math.round(start / fps);
     const endPos = Math.round(end / fps);
@@ -222,10 +224,10 @@ export class AudioEngine implements AudioDriver, SourceAudio {
     const t0 = this.pos * fps;
     const span = PREFETCH_SEC * FLICKS_PER_SECOND * Math.max(1, Math.abs(this.rate));
     const lo = this.rate >= 0 ? t0 : t0 - span, hi = this.rate >= 0 ? t0 + span : t0;
-    forClipsIn(seq, lo, hi, (c) => {
-      const [a, b] = sourceSampleRange(c, Math.max(lo, c.start), Math.min(hi, c.start + c.duration), fps);
+    forClipsIn(seq, lo, hi, (c, l, h) => {
+      const [a, b] = sourceSampleRange(c, Math.max(l, c.start), Math.min(h, c.start + c.duration), fps);
       this.pcm.prefetch(c.mediaId, a - this.ctx.sampleRate * 0.1, b + this.ctx.sampleRate * 0.1);
-    });
+    }, this.mixer.sequence);
   }
 
   private async waitForPcm(seq: Sequence, lo: Flicks, hi: Flicks, rate: number, timeoutMs: number): Promise<void> {
@@ -240,9 +242,9 @@ export class AudioEngine implements AudioDriver, SourceAudio {
   private pcmReady(seq: Sequence, lo: Flicks, hi: Flicks, rate: number): boolean {
     const fps = this.fps;
     let ok = true;
-    forClipsIn(seq, lo, hi, (c) => {
+    forClipsIn(seq, lo, hi, (c, l, h) => {
       if (!this.mixer.hasAudio(c.mediaId)) return;
-      const [a, b0] = sourceSampleRange(c, Math.max(lo, c.start), Math.min(hi, c.start + c.duration), fps);
+      const [a, b0] = sourceSampleRange(c, Math.max(l, c.start), Math.min(h, c.start + c.duration), fps);
       const b = b0 + 2;
       this.pcm.prefetch(c.mediaId, a, b);
       if (!this.pcm.ready(c.mediaId, a, b)) ok = false;
@@ -280,17 +282,26 @@ export class AudioEngine implements AudioDriver, SourceAudio {
 }
 
 /** Calls fn for every audible audio media clip overlapping [lo, hi) (flicks). */
-function forClipsIn(seq: Sequence, lo: number, hi: number, fn: (c: Extract<Track["clips"][number], { type: "media" }>) => void): void {
+/**
+ * Audible media audio clips overlapping [lo, hi), including those inside nested
+ * sequences; `fn` gets each clip with the range in that clip's own sequence time.
+ */
+function forClipsIn(seq: Sequence, lo: number, hi: number, fn: (c: MediaClip, lo: number, hi: number) => void,
+  lookup: (id: string) => Sequence | undefined = () => undefined, chain: string[] = [seq.id]): void {
   const solo = seq.audioTracks.some((t) => t.solo && !t.muted);
   for (const track of seq.audioTracks) {
     if (track.muted || (solo && !track.solo)) continue;
     const clips = track.clips;
     for (let i = 0; i < clips.length; i++) {
       const c = clips[i]!;
-      if (c.type !== "media" || !c.enabled || c.stream !== "audio") continue;
+      if ((c.type !== "media" && c.type !== "sequence") || !c.enabled || c.stream !== "audio") continue;
       const r = activeRange(c, clips[i + 1]);
       if (r.end <= lo || r.start >= hi) continue;
-      fn(c);
+      if (c.type === "media") { fn(c, lo, hi); continue; }
+      const nested = lookup(c.sequenceId);
+      if (!nested || chain.includes(nested.id) || chain.length > 8) continue;
+      const off = c.sourceIn - c.start;
+      forClipsIn(nested, Math.max(lo, r.start) + off, Math.min(hi, r.end) + off, fn, lookup, [...chain, nested.id]);
     }
   }
 }

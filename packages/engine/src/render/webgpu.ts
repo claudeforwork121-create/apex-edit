@@ -207,6 +207,13 @@ export class WebGPUCompositor implements Compositor {
   private drawSource(enc: GPUCommandEncoder, src: LayerSource | { kind: "texture"; tex: GPUTexture; w: number; h: number },
     m: number[], crop: number[], opacity: number, blend: number, rotation: number, working: "rec709" | "rec2020",
     dst: GPUTexture | null, out: GPUTexture): void {
+    if (src.kind === "plan") {
+      // Nested sequence: composite it first, then draw the result like any premultiplied texture.
+      const tex = this.composite(enc, src.plan);
+      this.drawSource(enc, { kind: "texture", tex, w: src.width, h: src.height }, m, crop, opacity, blend, rotation, working, dst, out);
+      this.pool.release(tex);
+      return;
+    }
     let flags = dst ? 0 : LAYER_FLAG_NO_DST;
     let transfer = 0, srcW = 1, srcH = 1, mix = 0;
     let color = [0, 0, 0, 0];
@@ -370,6 +377,19 @@ export class WebGPUCompositor implements Compositor {
     if (this.disposed) return;
     const W = Math.max(1, Math.round(plan.width)), H = Math.max(1, Math.round(plan.height));
     const enc = this.device.createCommandEncoder();
+    const acc = this.composite(enc, plan);
+    this.device.queue.submit([enc.finish()]);
+    const t0 = performance.now();
+    this.device.queue.onSubmittedWorkDone().then(() => { this.lastGpuMs = performance.now() - t0; }).catch(() => undefined);
+    const prev = this.slots[slot];
+    if (prev) this.pool.release(prev.tex);
+    this.slots[slot] = { tex: acc, w: W, h: H, working: plan.working };
+    this.ringOffset = 0;
+  }
+
+  /** Composite a plan into a pooled texture (the caller releases it). */
+  private composite(enc: GPUCommandEncoder, plan: FramePlan): GPUTexture {
+    const W = Math.max(1, Math.round(plan.width)), H = Math.max(1, Math.round(plan.height));
     let acc = this.pool.acquire(W, H);
     let spare = this.pool.acquire(W, H);
     const bg = plan.background;
@@ -396,14 +416,8 @@ export class WebGPUCompositor implements Compositor {
         }
       }
     }
-    this.device.queue.submit([enc.finish()]);
-    const t0 = performance.now();
-    this.device.queue.onSubmittedWorkDone().then(() => { this.lastGpuMs = performance.now() - t0; }).catch(() => undefined);
     this.pool.release(spare);
-    const prev = this.slots[slot];
-    if (prev) this.pool.release(prev.tex);
-    this.slots[slot] = { tex: acc, w: W, h: H, working: plan.working };
-    this.ringOffset = 0;
+    return acc;
   }
 
   hasProgramFrame(): boolean { return !!this.slots.program; }

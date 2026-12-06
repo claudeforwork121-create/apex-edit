@@ -49,7 +49,9 @@ export type LayerSource =
       version: number;
       premultiplied?: boolean;
     }
-  | { kind: "solid"; color: Color };
+  | { kind: "solid"; color: Color }
+  /** A nested sequence: composited into a texture first (premultiplied, working space). */
+  | { kind: "plan"; plan: FramePlan; width: number; height: number };
 
 export interface EffectRun {
   type: string;

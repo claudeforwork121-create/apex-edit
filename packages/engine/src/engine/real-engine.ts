@@ -266,7 +266,10 @@ export class RealEngine implements Engine {
   private applyActiveSequence(): void {
     if (!this.player || !this.project) return;
     const seq = this.project.sequences.find((s) => s.id === this.activeSeqId) ?? this.project.sequences[0] ?? null;
+    const same = seq === this.player.sequence;
     this.player.setSequence(seq);
+    // A nested sequence may have changed even though this one didn't: redraw if it uses any.
+    if (same && seq && [...seq.videoTracks, ...seq.audioTracks].some((t) => t.clips.some((c) => c.type === "sequence"))) this.player.invalidate(true);
   }
 
   /* ------------------------------- media ------------------------------- */

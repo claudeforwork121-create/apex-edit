@@ -5,7 +5,7 @@
  */
 import {
   evaluate, frameDuration, type Clip, type EffectInstance, type Flicks, type MediaAsset, type MediaClip,
-  type Scene3DClip, type Sequence, type TextClip,
+  type Scene3DClip, type Sequence, type SequenceClip, type TextClip,
 } from "@apex/contract";
 import { videoItemsAt, sourceTimeAt, type ClipRef, type TrackItem } from "../core/timeline";
 import { evaluateTransform, fitBox, outputToLayerUv, type Mat3 } from "../core/transform";
@@ -26,6 +26,8 @@ export interface SourceResolver {
   image(asset: MediaAsset): Resolved;
   text(clip: TextClip, local: Flicks, rasterScale: number): Resolved;
   scene(clip: Scene3DClip, local: Flicks, width: number, height: number): Resolved;
+  /** Another sequence of the project (nested sequence clips). */
+  sequence?(id: string): Sequence | undefined;
   /** Stabilisation correction (source px / radians) or null while analysing. */
   stabilize?(asset: MediaAsset, sourceTime: Flicks, params: EvaluatedParams): StabilizeSample | null;
 }
@@ -41,6 +43,8 @@ export interface PlanInput {
   /** Override the background (exports with alpha use transparent). */
   background?: [number, number, number, number];
   onUnknownEffect?: (type: string) => void;
+  /** Sequence ids being built (nested sequences): guards against a sequence containing itself. */
+  nesting?: readonly string[];
 }
 
 export interface PlanResult {
@@ -169,6 +173,23 @@ function buildLayer(ctx: Ctx, ref: ClipRef, role: "main" | "out", trackId: strin
     case "scene3d":
       source = ctx.resolve.scene(clip, local, ctx.W, ctx.H);
       break;
+    case "sequence": {
+      if (clip.stream !== "video") return null;
+      const nested = nestedSequence(ctx, clip);
+      if (!nested) return null;
+      const nw = nested.settings.width, nh = nested.settings.height;
+      box = fitBox(nw, nh, seqW, seqH);
+      // Render the nested frame at the size it is shown (up to 2x for scaled-up clips), not its full size.
+      const zoom = Math.min(2, Math.max(1, Math.abs(tf.scale[0]), Math.abs(tf.scale[1])));
+      const nScale = Math.max(0.05, Math.min(4, (ctx.scale * box[0] * zoom) / nw));
+      const r = buildPlan({ ...ctx, seq: nested, t: clip.sourceIn + local, scale: nScale, background: [0, 0, 0, 0], nesting: [...(ctx.nesting ?? [ctx.seq.id]), nested.id] });
+      if (r.pending > 0) return "pending";
+      // Composite the nested frame in this sequence's working space.
+      const plan = { ...r.plan, working: ctx.seq.settings.colorSpace === "rec709" ? "rec709" as const : "rec2020" as const };
+      source = { kind: "plan", plan, width: plan.width, height: plan.height };
+      srcPx = [r.plan.width, r.plan.height];
+      break;
+    }
     default:
       return null;
   }
@@ -228,4 +249,15 @@ function buildEffects(
     if (passes.length) runs.push({ type: inst.type, passes, aux });
   }
   return { runs, padSeq };
+}
+
+/** The sequence a nested clip shows (only the chosen angle's video track for multicam), or null. */
+function nestedSequence(ctx: Ctx, clip: SequenceClip): Sequence | null {
+  const nested = ctx.resolve.sequence?.(clip.sequenceId);
+  if (!nested) return null;
+  const chain = ctx.nesting ?? [ctx.seq.id];
+  if (chain.includes(nested.id) || chain.length > 8) return null; // a sequence can't contain itself
+  if (clip.angle === undefined) return nested;
+  const track = nested.videoTracks[clip.angle];
+  return track ? { ...nested, videoTracks: [track] } : null;
 }

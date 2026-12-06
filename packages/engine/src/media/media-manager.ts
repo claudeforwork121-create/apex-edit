@@ -78,7 +78,12 @@ export class MediaManager {
 
   /* ------------------------------ registry ------------------------------ */
 
+  /** Sequences of the project, for nested sequence clips (renderer and mixer). */
+  private sequences = new Map<Id, import("@apex/contract").Sequence>();
+  sequence(id: Id): import("@apex/contract").Sequence | undefined { return this.sequences.get(id); }
+
   syncProject(project: Project): void {
+    this.sequences = new Map(project.sequences.map((s) => [s.id, s]));
     const seen = new Set<Id>();
     for (const a of project.media) {
       seen.add(a.id);

@@ -256,7 +256,24 @@ export interface AdjustmentClip extends ClipBase {
   transform: ClipTransform; // only opacity is used (effect mix)
 }
 
-export type Clip = MediaClip | Scene3DClip | TextClip | SolidClip | AdjustmentClip;
+/**
+ * Another sequence of the project used as a clip (nested sequence), or a multicam
+ * clip when `angle` is set. Like media clips, the picture and the sound are two
+ * linked clips: `stream: "video"` on a video track, `stream: "audio"` on an audio track.
+ */
+export interface SequenceClip extends ClipBase {
+  type: "sequence";
+  sequenceId: Id;
+  /** Time in the nested sequence at the clip's first frame. */
+  sourceIn: Flicks;
+  stream: "video" | "audio";
+  transform?: ClipTransform; // video only
+  audio?: AudioSettings; // audio only
+  /** Multicam: show only this video track of the nested sequence (0 = V1). Video only. */
+  angle?: number;
+}
+
+export type Clip = MediaClip | Scene3DClip | TextClip | SolidClip | AdjustmentClip | SequenceClip;
 
 export interface Track {
   id: Id;
@@ -306,6 +323,8 @@ export interface Sequence {
   markers: Marker[];
   inPoint?: Flicks;
   outPoint?: Flicks;
+  /** A multicam source: each video track is one camera angle (track names are the angle names). */
+  multicam?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
