@@ -84,6 +84,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - `tools/headless/e2e-formats.ts` loads and renders USDZ (textured), USDA, two MagicaVoxel VOX files (one 359k triangles) and two STEP files (a cube and the CAx-IF AS1 assembly, 18 bodies with colours) through OpenCascade. All pass.
   - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
 
+- Speaker detection (Dec 6, UI account; engine-account handoff): Captions → Speakers ("Detect speakers", Auto or 1–6 speakers; rename, recolour, merge). Energy speech detection → WavLM embeddings (`Xenova/wavlm-base-plus-sv`, spectral fallback offline) → cosine k-means with silhouette + same-voice merge → segments smoothed under 0.5 s. Stored as `MediaAsset.speakers`; captions split and coloured by speaker; 3D Speech section has a per-character "Speaker" (`ModelObject.speaker`), and lip-sync follows only that speaker (engine account). WavLM path untested in the UI account's workspace (Hugging Face blocked there).
 - Map library, part 2 (Dec 6, UI account):
   - Sun shadows fitted to the camera view every frame (`scene/shadow-fit.ts`): view slice clipped to the scene, casters behind the view included, texel-snapped, 2048 or 4096 maps. Before this, directional shadows covered a fixed 10 m box.
   - Map thumbnails: `Engine.renderModelPoster(id, w, h, { framing: "map" })`, a closer three-quarter aerial with sun and shadows (the Maps tab uses it; "Render new thumbnail" refreshes old ones).
