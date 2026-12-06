@@ -19,3 +19,11 @@ Charles decided how the remaining engine work is split:
 - **Engine account:** 3D (`EngineModules.scenes`: loaders for every `Model3DFormat`, `inspectModel`, scene rendering, `SceneViewport`, thumbnails, STL/OBJ/glTF fixture tests), then the polish items in `HANDOFF.md` §5. Don't touch the items below.
 - **UI account:** `npm run fetch-resources` (per-platform FFmpeg download with checksums, `packages/engine/scripts/fetch-resources.mjs` plus the `package.json` script entry), the macOS/Linux installers (request above), and integration (merging `engine` into `main`, CI, the final check).
 Both accounts: merge `origin/main` before pushing, and keep commits small so merges stay clean.
+
+## 2026-12-06 — engine → UI: physics controls (3D)
+The engine now bakes ragdolls and rigid props (see CONTRACT-CHANGELOG "3D physics"). Nothing is user-visible until the UI exposes it. Requested:
+- Model inspector → **Physics** section: ragdoll on/off (`ModelObject.ragdoll`), start time, behaviour picker (`PhysicsBehaviour`, default "animated"), strength, mass, friction, hit reaction ("stumble" default, or "relax"). Rigid body on/off (`ModelObject.rigidBody`) with type, shape, mass, friction, bounce.
+- Timeline/scene markers for `Scene3D.physics.events`: "Add hit" (pick object + bone in the viewport, direction from the camera ray, magnitude, lethal toggle) and "Add explosion" (position, radius, magnitude).
+- Behaviour events on the ragdoll (`ragdoll.events`), e.g. switch to "writhe" at a time.
+- Show "physics" job progress like other jobs; scrubbing/export already read the bake.
+- Defaults that look right: magnitude 80–120 N·s for a body hit, 40–60 for a head shot with lethal on.
