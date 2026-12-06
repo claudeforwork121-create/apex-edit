@@ -101,13 +101,13 @@ export function findMorph(morphs: string[], ...names: string[]): string | null {
 /** Expression presets: weights keyed by alternative morph names; the first name the model has wins. */
 export const EXPRESSIONS: { id: string; label: string; weights: [string[], number][] }[] = [
   { id: "neutral", label: "Neutral", weights: [] },
-  { id: "smile", label: "Smile", weights: [[["mouthSmileLeft", "Mouth_Smile_L", "happy", "Joy"], 0.85], [["mouthSmileRight", "Mouth_Smile_R"], 0.85], [["cheekSquintLeft"], 0.4], [["cheekSquintRight"], 0.4], [["eyeSquintLeft"], 0.25], [["eyeSquintRight"], 0.25]] },
-  { id: "smug", label: "Smug", weights: [[["mouthSmileLeft", "Mouth_Smile_L", "relaxed", "fun"], 0.7], [["browDownRight", "Brow_Drop_R"], 0.5], [["eyeSquintRight"], 0.45], [["mouthPressLeft"], 0.3], [["mouthPressRight"], 0.3]] },
-  { id: "angry", label: "Angry", weights: [[["browDownLeft", "Brow_Drop_L", "angry"], 1], [["browDownRight", "Brow_Drop_R"], 1], [["noseSneerLeft"], 0.5], [["noseSneerRight"], 0.5], [["mouthFrownLeft", "Mouth_Frown_L"], 0.45], [["mouthFrownRight", "Mouth_Frown_R"], 0.45], [["jawForward"], 0.2], [["eyeSquintLeft"], 0.4], [["eyeSquintRight"], 0.4]] },
-  { id: "sad", label: "Sad", weights: [[["browInnerUp", "Brow_Raise_Inner_L", "sad", "sorrow"], 0.85], [["mouthFrownLeft", "Mouth_Frown_L"], 0.7], [["mouthFrownRight", "Mouth_Frown_R"], 0.7], [["mouthPucker"], 0.15], [["eyeLookDownLeft"], 0.3], [["eyeLookDownRight"], 0.3]] },
-  { id: "surprised", label: "Surprised", weights: [[["browInnerUp", "surprised"], 1], [["browOuterUpLeft"], 1], [["browOuterUpRight"], 1], [["eyeWideLeft"], 1], [["eyeWideRight"], 1], [["jawOpen", "mouthOpen", "aa", "A"], 0.45]] },
-  { id: "shocked", label: "Shocked", weights: [[["jawOpen", "mouthOpen", "aa", "A", "surprised"], 0.9], [["eyeWideLeft"], 1], [["eyeWideRight"], 1], [["browInnerUp"], 0.9], [["mouthStretchLeft"], 0.4], [["mouthStretchRight"], 0.4]] },
-  { id: "blink", label: "Blink", weights: [[["eyeBlinkLeft", "Eye_Blink_L", "blink", "blinkLeft"], 1], [["eyeBlinkRight", "Eye_Blink_R", "blinkRight"], 1]] },
+  { id: "smile", label: "Smile", weights: [[["mouthSmileLeft", "Mouth_Smile_L", "Smile_Left", "happy", "Joy"], 0.85], [["mouthSmileRight", "Mouth_Smile_R", "Smile_Right"], 0.85], [["cheekSquintLeft", "CheekPuff_Left"], 0.25], [["cheekSquintRight", "CheekPuff_Right"], 0.25], [["eyeSquintLeft", "Squint_Left"], 0.3], [["eyeSquintRight", "Squint_Right"], 0.3]] },
+  { id: "smug", label: "Smug", weights: [[["mouthSmileLeft", "Mouth_Smile_L", "Smile_Left", "relaxed", "fun"], 0.7], [["browDownRight", "Brow_Drop_R", "BrowsDown_Right"], 0.5], [["eyeSquintRight", "Squint_Right"], 0.45], [["mouthPressLeft", "Midmouth_Left"], 0.3], [["mouthPressRight"], 0.3]] },
+  { id: "angry", label: "Angry", weights: [[["browDownLeft", "Brow_Drop_L", "BrowsDown_Left", "angry"], 1], [["browDownRight", "Brow_Drop_R", "BrowsDown_Right"], 1], [["BrowsIn_Left"], 0.6], [["BrowsIn_Right"], 0.6], [["noseSneerLeft", "NoseScrunch_Left"], 0.5], [["noseSneerRight", "NoseScrunch_Right"], 0.5], [["mouthFrownLeft", "Mouth_Frown_L", "Frown_Left"], 0.45], [["mouthFrownRight", "Mouth_Frown_R", "Frown_Right"], 0.45], [["jawForward", "JawForeward"], 0.2], [["eyeSquintLeft", "Squint_Left"], 0.4], [["eyeSquintRight", "Squint_Right"], 0.4]] },
+  { id: "sad", label: "Sad", weights: [[["browInnerUp", "Brow_Raise_Inner_L", "BrowsIn_Left", "sad", "sorrow"], 0.85], [["BrowsIn_Right"], 0.85], [["BrowsOuterLower_Left"], 0.6], [["BrowsOuterLower_Right"], 0.6], [["mouthFrownLeft", "Mouth_Frown_L", "Frown_Left"], 0.7], [["mouthFrownRight", "Mouth_Frown_R", "Frown_Right"], 0.7], [["mouthPucker", "LowerLipOut"], 0.25], [["eyeLookDownLeft"], 0.3], [["eyeLookDownRight"], 0.3]] },
+  { id: "surprised", label: "Surprised", weights: [[["browInnerUp", "BrowsUp_Left", "surprised"], 1], [["browOuterUpLeft", "BrowsUp_Right"], 1], [["browOuterUpRight"], 1], [["eyeWideLeft", "EyesWide_Left"], 1], [["eyeWideRight", "EyesWide_Right"], 1], [["jawOpen", "Jaw_Down", "mouthOpen", "aa", "A"], 0.45]] },
+  { id: "shocked", label: "Shocked", weights: [[["jawOpen", "Jaw_Down", "mouthOpen", "aa", "A", "surprised"], 0.9], [["MouthOpen"], 0.5], [["eyeWideLeft", "EyesWide_Left"], 1], [["eyeWideRight", "EyesWide_Right"], 1], [["browInnerUp", "BrowsUp_Left"], 0.9], [["BrowsUp_Right"], 0.9], [["mouthStretchLeft"], 0.4], [["mouthStretchRight"], 0.4]] },
+  { id: "blink", label: "Blink", weights: [[["eyeBlinkLeft", "Eye_Blink_L", "Blink_Left", "blink", "blinkLeft"], 1], [["eyeBlinkRight", "Eye_Blink_R", "Blink_Right", "blinkRight"], 1]] },
 ];
 
 /** Key a facial expression at t (other face morphs the preset doesn't use go to 0). Returns morphs written. */
@@ -119,7 +119,12 @@ export function applyExpression(o: ModelObject, morphs: string[], id: string, t:
   for (const [names, w] of p.weights) { const m = findMorph(morphs, ...names); if (m) targets.set(m, Math.max(targets.get(m) ?? 0, w)); }
   // Everything already animated on the face resets unless the preset sets it.
   for (const name of Object.keys(o.morphs)) if (!targets.has(name)) targets.set(name, 0);
-  for (const [name, w] of targets) setAnimatable((o.morphs[name] ??= constant(0)), t, w, true, tol);
+  for (const [name, w] of targets) {
+    // A shape keyed for the first time starts from rest, not from this value held backwards.
+    // Ease in over a quarter second rather than drifting from the start of the scene.
+    if (!o.morphs[name]) { const t0 = Math.max(0, t - secondsToFlicks(0.25)); o.morphs[name] = t0 > tol ? { value: 0, keyframes: [{ id: newId(), t: t0, v: 0, interp: "bezier" }] } : constant(0); }
+    setAnimatable(o.morphs[name]!, t, w, true, tol);
+  }
   return targets.size;
 }
 
@@ -130,7 +135,7 @@ export type LipSyncTarget = { kind: "morph"; name: string; secondary?: string | 
 /** Best way to show speech on this model: a mouth/jaw blend shape, a jaw bone, or (masked characters) head motion. */
 export function lipSyncTarget(morphs: string[], bones: string[]): LipSyncTarget | null {
   const open = findMorph(morphs, "jawOpen", "mouthOpen", "viseme_aa", "aa", "A", "Mouth_Open", "MTH_A", "Fcl_MTH_A", "vrc.v_aa", "Jaw_Open");
-  if (open) return { kind: "morph", name: open, secondary: findMorph(morphs, "viseme_O", "mouthFunnel", "oh", "O", "ou", "Fcl_MTH_O", "vrc.v_oh") };
+  if (open) return { kind: "morph", name: open, secondary: findMorph(morphs, "viseme_O", "mouthFunnel", "oh", "O", "ou", "Fcl_MTH_O", "vrc.v_oh", "Jaw_Down") };
   const jaw = bones.find((b) => /jaw/i.test(canonicalBone(b)));
   if (jaw) return { kind: "jaw", bone: jaw };
   const head = bones.find((b) => /^head$/i.test(canonicalBone(b))) ?? bones.find((b) => /head(?!.*(end|top))/i.test(canonicalBone(b)));
@@ -178,9 +183,13 @@ export function applyLipSync(o: ModelObject, target: LipSyncTarget, env: Float32
   if (!keys.length) return 0;
   const span: [Flicks, Flicks] = [keys[0]!.t, keys[keys.length - 1]!.t];
   const merge = <T extends number | Vec3>(a: Animatable<T>, ks: { t: Flicks; v: T }[]) => {
+    // Bracket the speech with the shape's own value so it doesn't leak before or after.
+    const rest = (a.keyframes?.length ? evaluate(a, span[0]) : a.value) as T;
+    const restAfter = (a.keyframes?.length ? evaluate(a, span[1]) : a.value) as T;
     const kept = (a.keyframes ?? []).filter((k) => k.t < span[0] - 1 || k.t > span[1] + 1);
+    if (!kept.some((k) => k.t < span[0])) kept.push({ id: newId(), t: Math.max(0, span[0] - 1), v: rest, interp: "linear" } as Keyframe<T>);
+    if (!kept.some((k) => k.t > span[1])) kept.push({ id: newId(), t: span[1] + 1, v: restAfter, interp: "linear" } as Keyframe<T>);
     a.keyframes = [...kept, ...ks.map((k) => ({ id: newId(), t: k.t, v: k.v, interp: "linear" }) as Keyframe<T>)].sort((x, y) => x.t - y.t);
-    a.value = ks[0]!.v;
   };
   if (target.kind === "morph") {
     o.morphs ??= {};

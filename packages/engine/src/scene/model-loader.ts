@@ -91,6 +91,52 @@ const text = (b: ArrayBuffer) => new TextDecoder().decode(b);
 export async function parseModel(format: Model3DFormat, data: ArrayBuffer, url: ResourceUrl = (r) => r): Promise<LoadedModel> {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((u) => (/^(data|blob|https?|apex-media):/.test(u) ? u : url(u)));
+  // Loaders return the scene before its textures arrive; track them so the model is only
+  // handed out complete (otherwise the first rendered/exported frames are untextured).
+  let open = 0;
+  const waiters: (() => void)[] = [];
+  const settle = () => { if (open === 0) for (const w of waiters.splice(0)) w(); };
+  const { itemStart, itemEnd, itemError } = manager;
+  manager.itemStart = (u: string) => { open++; itemStart.call(manager, u); };
+  manager.itemEnd = (u: string) => { open = Math.max(0, open - 1); itemEnd.call(manager, u); settle(); };
+  manager.itemError = (u: string) => { open = Math.max(0, open - 1); itemError.call(manager, u); settle(); };
+  const resources = () => new Promise<void>((res) => { if (open === 0) res(); else { waiters.push(res); setTimeout(res, 120_000); } });
+  const m = await parseModelWith(format, data, url, manager);
+  await resources();
+  removeBlendShapeSources(m.root);
+  // Loaders that drop weights beyond 4 influences (FBX) leave the rest un-normalised,
+  // which pulls vertices toward the origin (e.g. a face rig's mouth hangs open).
+  m.root.traverse((o) => { const sk = o as THREE.SkinnedMesh; if (sk.isSkinnedMesh) sk.normalizeSkinWeights(); });
+  return m;
+}
+
+/**
+ * Some exporters (Maya/Fuse FBX) leave each blend shape's sculpt target in the
+ * file as its own visible mesh, sitting exactly on top of the character. They
+ * are named after the shape and have the base mesh's vertex count; drop them.
+ */
+export function removeBlendShapeSources(root: THREE.Object3D): number {
+  const shapes = new Map<string, number>(); // morph name → vertex count of the mesh that owns it
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.morphTargetDictionary) return;
+    const n = (mesh.geometry as THREE.BufferGeometry).getAttribute("position")?.count ?? 0;
+    for (const k of Object.keys(mesh.morphTargetDictionary)) shapes.set(k, n);
+  });
+  if (!shapes.size) return 0;
+  const drop: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.morphTargetDictionary || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const n = shapes.get(mesh.name);
+    const count = (mesh.geometry as THREE.BufferGeometry).getAttribute("position")?.count ?? -1;
+    if (n !== undefined && Math.abs(count - n) <= Math.max(16, n * 0.001)) drop.push(mesh);
+  });
+  for (const d of drop) { d.removeFromParent(); (d as THREE.Mesh).geometry.dispose(); }
+  return drop.length;
+}
+
+async function parseModelWith(format: Model3DFormat, data: ArrayBuffer, url: ResourceUrl, manager: THREE.LoadingManager): Promise<LoadedModel> {
   switch (format) {
     case "stl": {
       const { STLLoader } = await import("three/examples/jsm/loaders/STLLoader.js");
