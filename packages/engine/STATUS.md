@@ -2,17 +2,26 @@
 
 _Last updated 2026-12-05 by the engine account._
 
+The app now builds against the real engine (`packages/engine/src/index.ts`). The headless Electron smoke test passes with zero console errors; it ran on WebGL2 (llvmpipe) locally.
+
 ## Done
 - **IPC bridge** (`window.apexEngine`): channel whitelist in preload, argument validation in main.
-- **Media import (main process):** ffprobe → `MediaAsset` fields (codec, exact rational fps with NTSC snapping, VFR detection, bit depth, colour tags, rotation, alpha, audio streams).
-- **Background media jobs with `job` events:** keyframe thumbnail strips (cached on disk) and single-frame thumbnails, conformed audio (48 kHz float, aligned to the first video frame) with waveform peaks, proxies and full-res intermediates (NVENC with CPU fallback, VP9 for alpha), TIFF/EXR/DPX conversion, vidstab analysis, system font list.
-- **Encoders:** `ffmpeg -encoders` plus a 1-frame test encode per NVENC codec (and 10-bit checks).
-- **Export muxing:** FFmpeg argument builder for 25 presets (the stub's five first), export sessions with back-pressure, progress and cancel.
-- **Tests:** 66 engine unit tests, including real FFmpeg encodes for every CPU preset.
+- **Media import (main process):** ffprobe → `MediaAsset` fields (codec, exact rational fps with NTSC snapping, VFR detection, bit depth, colour tags, rotation, alpha, audio streams). Renderer-side fallback probing when FFmpeg is missing.
+- **Background media jobs with `job` events:** thumbnail strips, conformed audio + waveform peaks, proxies, full-res intermediates for codecs this machine can't decode (codec picked by what WebCodecs can decode here), image conversion, vid.stab analysis, system fonts.
+- **Encoders (cross-platform):** NVENC, VideoToolbox, Quick Sync, AMF, VAAPI, CPU. Detected at startup with 1-frame test encodes, with automatic fallback chains.
+- **Decode:** mp4box range-read demuxer (moov anywhere, edit lists) plus web-demuxer (FFmpeg WASM) for MKV/WebM/fragmented files. WebCodecs decode scheduler with frame-accurate seek, B-frame handling, decode-ahead queue and reverse playback.
+- **Compositor:** WebGPU (zero-copy video import), with WebGL2 as a fully supported fallback. Linear-light float accumulation, transforms, crop, 13 blend modes, rotation metadata, HDR transfer decode, effect chains, transitions, adjustment layers, letterboxed present.
+- **Effects:** 23 video effects (the stub's 8 plus curves, HSL qualifier, colour wheels, glow, chromatic aberration, lens, drop shadow, warp stabilizer, denoise and more) and 17 transitions. Audio effect descriptors are listed; their DSP lands with the audio milestone.
+- **Program playback:** one decoder per clip, primed ahead so cuts don't stall. Scrubbing shows the nearest frame first, then the exact one. Buffering state, J/K/L rates, loop ranges. Auto preview resolution never renders above the monitor size and drops further when slow. Stats every second.
+- **renderFrame** (exact, full-res originals, LUTs and stabilization awaited), **scopes** (waveform, parade, vectorscope, histogram), **source monitor**, **hardware decode capability probing**, text rendering.
+- **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
-## Not yet
-- `packages/engine/src/index.ts` doesn't exist yet, so the app still runs the stub engine. Next: WebCodecs decode, WebGPU compositor and playback, then audio, export, 3D, effects and the source monitor.
-- `npm run fetch-resources` (FFmpeg download) isn't added yet.
+## Not yet (in build order)
+1. Audio: AudioWorklet mixer, audio effect DSP, meters, A/V sync on the audio clock. Playback is silent until then.
+2. Export: `startExport` currently rejects with "Export is unavailable in this session".
+3. 3D: `createSceneViewport` rejects with a message, scene clips render nothing, and 3D import needs this milestone.
+4. `npm run fetch-resources` (per-platform FFmpeg download with checksums).
 
-## Known issues
-- The root `package-lock.json` changed for engine dependencies (see `docs/REQUESTS.md`).
+## Known limitations
+- HDR sources preview tone-mapped to SDR (Chromium converts video frames to sRGB on import).
+- Reverse playback of long-GOP camera files is decode-heavy; proxies (GOP 15/30) play back smoothly.

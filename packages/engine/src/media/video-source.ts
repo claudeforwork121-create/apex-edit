@@ -73,6 +73,10 @@ export class VideoSource<C, F extends FrameLike> {
   private lastFedUs = -Infinity;
   /** First decode index fed in this generation (indexed demuxers). */
   private genStart = -1;
+  /** Time of the keyframe this generation started from (null until fed). */
+  private genKeyUs: number | null = null;
+  /** Latest frame time output in this generation. */
+  private lastOutUs = -Infinity;
   private kickResolve: (() => void) | null = null;
   private waiters: { timeUs: number; resolve: (f: DecodedFrame<F> | null) => void }[] = [];
   private fedAt = new Map<number, number>();
@@ -134,7 +138,11 @@ export class VideoSource<C, F extends FrameLike> {
     let restart = false;
     if (!this.cursor) restart = true;
     else if (!have) {
-      if (backwards || rate < 0) restart = true;
+      if (rate < 0) {
+        // Reverse: wait while this generation's GOP decode can still produce t.
+        const beforeGen = this.genKeyUs !== null && t < this.genKeyUs - 0.5;
+        restart = beforeGen || this.lastOutUs > t + 0.5 || this.drained;
+      } else if (backwards) restart = true;
       else if (this.demuxer.table && this.cursor.position >= 0) {
         const table = this.demuxer.table;
         const ticks = (t * table.timescale) / 1e6;
@@ -143,11 +151,14 @@ export class VideoSource<C, F extends FrameLike> {
         const pending = target >= this.genStart && target < this.cursor.position && t >= this.discardBeforeUs;
         restart = !pending && !shouldContinue(table, this.cursor.position, ticks, Math.ceil(this.opts.continueWindowUs / this.frameDurationUs));
       } else {
-        const horizon = Math.max(this.lastFedUs, this.frames[this.frames.length - 1]?.timeUs ?? -Infinity);
-        restart = this.drained || t > horizon + this.opts.continueWindowUs || horizon === -Infinity;
+        // No sample table: continue while t is ahead of this generation's start and
+        // within reach of what has been fed (the first feed may still be in flight).
+        const horizon = Math.max(this.lastFedUs, this.frames[this.frames.length - 1]?.timeUs ?? -Infinity, this.discardBeforeUs);
+        restart = this.drained || t < this.discardBeforeUs || t > horizon + this.opts.continueWindowUs;
       }
     }
     if (restart) this.restart(t);
+    else if (rate < 0) this.evictAfter(t);
     else this.evictBefore(t);
     this.kick();
     void this.pump();
@@ -224,6 +235,8 @@ export class VideoSource<C, F extends FrameLike> {
     this.ended = false;
     this.drained = false;
     this.lastFedUs = -Infinity;
+    this.genKeyUs = null;
+    this.lastOutUs = -Infinity;
   }
 
   /** Close frames that ended before t (forward playback); keep the one covering t. */
@@ -235,10 +248,25 @@ export class VideoSource<C, F extends FrameLike> {
     if (drop) this.frames.splice(0, drop);
   }
 
+  /** Reverse playback: frames after t have been shown already. */
+  private evictAfter(t: number): void {
+    while (this.frames.length > 1 && this.frames[this.frames.length - 1]!.timeUs > t + 0.5) this.frames.pop()!.frame.close();
+  }
+
+  /** Frames still useful in the playback direction. */
   private framesAhead(): number {
     let n = 0;
+    if (this.rate < 0) {
+      for (const f of this.frames) if (f.timeUs <= this.targetUs + 0.5) n++;
+      return n;
+    }
     for (const f of this.frames) if (f.timeUs + f.durationUs > this.targetUs) n++;
     return n;
+  }
+
+  /** Reverse playback decodes a GOP forward up to the target, then stops feeding. */
+  private fedPastTarget(): boolean {
+    return this.rate < 0 && this.lastFedUs > this.targetUs + 4 * this.frameDurationUs;
   }
 
   private kick(): void {
@@ -264,7 +292,8 @@ export class VideoSource<C, F extends FrameLike> {
         const dec = this.decoder;
         const cur = this.cursor;
         if (!dec || !cur || this.ended) break;
-        if (this.framesAhead() >= this.opts.maxQueue || dec.decodeQueueSize >= this.opts.maxDecodeQueue) {
+        const full = this.rate < 0 ? this.fedPastTarget() : this.framesAhead() >= this.opts.maxQueue;
+        if (full || dec.decodeQueueSize >= this.opts.maxDecodeQueue) {
           await this.waitForKick(50);
           continue;
         }
@@ -288,6 +317,7 @@ export class VideoSource<C, F extends FrameLike> {
         if (this.needKey) {
           if (!s.key) continue;
           this.needKey = false;
+          this.genKeyUs = s.timeUs;
         }
         this.fedAt.set(s.timeUs, this.now());
         try {
@@ -316,6 +346,7 @@ export class VideoSource<C, F extends FrameLike> {
       if (this.decodeMsCount > 240) { this.decodeMsSum = this.stats.decodeMsAvg * 120; this.decodeMsCount = 120; }
     }
     this.stats.decodedFrames++;
+    if (timeUs > this.lastOutUs) this.lastOutUs = timeUs;
     // Insert sorted; replace duplicates. Frames before the target are dropped right
     // after (only the newest one at/before it can be on screen — VFR-safe).
     let i = this.frames.length;
@@ -330,7 +361,13 @@ export class VideoSource<C, F extends FrameLike> {
   }
 
   private dropStaleBeforeTarget(): void {
-    if (this.rate < 0) return;
+    if (this.rate < 0) {
+      // Reverse: frames past the target are done; keep the newest maxQueue at/before it.
+      const lim = this.targetUs + 0.5;
+      while (this.frames.length > 1 && this.frames[this.frames.length - 1]!.timeUs > lim) this.frames.pop()!.frame.close();
+      while (this.frames.length > this.opts.maxQueue) this.frames.shift()!.frame.close();
+      return;
+    }
     const t = this.targetUs;
     let keepFrom = 0;
     for (let k = 0; k < this.frames.length; k++) if (this.frames[k]!.timeUs <= t) keepFrom = k;

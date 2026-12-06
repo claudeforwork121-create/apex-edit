@@ -6,3 +6,10 @@ Add a section per request. Format and rules: see CONTRACT.md §5.
 The engine adds dependencies only in `packages/engine/package.json` (three, mp4box, web-demuxer, occt-import-js, @pixiv/three-vrm, plus type packages). npm workspaces keep a single lockfile at the root, and CI's `npm ci` fails when it is out of sync, so the `engine` branch commits the regenerated `package-lock.json` (made by `npm install`, no hand edits). If it conflicts at merge time, take either side and re-run `npm install`. The regeneration also corrects the stale `electron` spec recorded for `@apex/desktop` (`^33.0.0` → `33.4.11`).
 
 _UI account, 2026-12-05: merged into main with the engine lockfile; `npm install` was clean and all checks pass._
+
+## [OPEN] macOS and Linux builds — from ENGINE — 2026-12-05
+The user wants Apex Edit on macOS and Linux distros as well as Windows. The engine side is cross-platform already: hardware encoders are VideoToolbox (mac), NVENC/QSV/AMF (Windows), NVENC/VAAPI/QSV (Linux), with automatic CPU fallback; decode uses WebCodecs, and the renderer runs on WebGPU or WebGL2. Requests for the UI side:
+1. electron-builder targets: `dmg` (arm64 + x64, or universal) for macOS, and `AppImage` + `deb` for Linux, next to the existing Windows target.
+2. Package `packages/engine/resources/ffmpeg/` per platform into `resources/engine/ffmpeg/` (the engine looks for `ffmpeg[.exe]` and `ffprobe[.exe]` there, then in `ffmpeg/bin/`, then `APEX_FFMPEG`/`APEX_FFPROBE`, then `PATH`). `npm run fetch-resources` will download the right build for the platform it runs on.
+3. macOS: the hardened runtime needs `com.apple.security.cs.allow-jit` for V8 and WASM; no camera or microphone entitlements are needed.
+4. Optional, CI only: `app.commandLine.appendSwitch("enable-unsafe-swiftshader")` when `APEX_SMOKE` is set, so headless runs keep a software WebGL2 path in later Chromium versions. The smoke test passes today on Electron 33 with llvmpipe.
