@@ -1,6 +1,9 @@
 import { memo, useEffect, useRef } from "react";
-import type { Clip, MediaAsset, Animatable } from "@apex/contract";
-import { FLICKS_PER_SECOND, flicksToSeconds } from "@apex/contract";
+import type { Clip, MediaAsset, Animatable, Keyframe } from "@apex/contract";
+import { FLICKS_PER_SECOND, flicksToSeconds, evaluate } from "@apex/contract";
+import { useEditor } from "../../state/store";
+import { findClip } from "../../model/edit";
+import { newId } from "../../model/factory";
 import { engine } from "../../engine";
 
 /* ---------- caches shared by all clips ---------- */
@@ -42,6 +45,101 @@ function keyTimes(c: Clip): number[] {
   if (c.type === "media" && c.audio) visit(c.audio);
   if (c.type === "text") { visit(c.fill); visit(c.font); }
   return [...out];
+}
+
+/* ---------- clip volume rubber band (audio clips) ---------- */
+
+const DB_TOP = 12, DB_BOTTOM = -48;
+const dbToFrac = (db: number) => Math.max(0, Math.min(1, (db - DB_BOTTOM) / (DB_TOP - DB_BOTTOM)));
+const fracToDb = (f: number) => Math.round((DB_BOTTOM + Math.max(0, Math.min(1, f)) * (DB_TOP - DB_BOTTOM)) * 10) / 10;
+
+function VolumeBand({ clip, width, height, pxPerSecond }: { clip: Clip & { type: "media" }; width: number; height: number; pxPerSecond: number }) {
+  const gain = clip.audio!.gainDb;
+  const h = Math.max(4, height - 18);
+  const yOf = (db: number) => (1 - dbToFrac(db)) * h;
+  const tOf = (x: number) => Math.round((Math.max(0, Math.min(width, x)) / pxPerSecond) * FLICKS_PER_SECOND);
+  const keys = gain.keyframes ?? [];
+  const pts: string[] = [];
+  if (keys.length) {
+    const step = Math.max(2, width / 400);
+    for (let x = 0; x <= width + 0.01; x += step) pts.push(`${x.toFixed(1)},${yOf(evaluate(gain, tOf(x))).toFixed(1)}`);
+  } else pts.push(`0,${yOf(gain.value).toFixed(1)}`, `${width.toFixed(1)},${yOf(gain.value).toFixed(1)}`);
+
+  const mutate = (fn: (a: Animatable<number>) => void, transient: boolean) => {
+    const recipe = (d: Parameters<Parameters<ReturnType<typeof useEditor.getState>["apply"]>[1]>[0]) => {
+      const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
+      const r = findClip(q, clip.id);
+      if (r && r.clip.type === "media" && r.clip.audio) fn(r.clip.audio.gainDb);
+    };
+    if (transient) useEditor.getState().applyTransient(recipe); else useEditor.getState().apply("Clip volume", recipe);
+  };
+
+  const startDrag = (e: React.PointerEvent, keyId: string | null) => {
+    e.stopPropagation(); e.preventDefault();
+    const svg = (e.currentTarget as SVGElement).ownerSVGElement ?? (e.currentTarget as SVGSVGElement);
+    const rect = svg.getBoundingClientRect();
+    const st = useEditor.getState();
+    const local = (ev: PointerEvent | React.PointerEvent) => ({ x: ev.clientX - rect.left, f: 1 - (ev.clientY - rect.top) / h });
+    const p0 = local(e);
+    // Ctrl+click on the line adds a keyframe here (or when the line is already animated).
+    let id = keyId;
+    if (!id && (e.ctrlKey || e.metaKey || keys.length)) {
+      id = newId();
+      const t = tOf(p0.x), v = fracToDb(p0.f);
+      const newKey = id;
+      st.apply("Add volume keyframe", (d) => {
+        const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
+        const r = findClip(q, clip.id);
+        if (!r || r.clip.type !== "media" || !r.clip.audio) return;
+        const a = r.clip.audio.gainDb;
+        if (!a.keyframes?.length) a.keyframes = [{ id: newId(), t: 0, v: a.value, interp: "linear" } as Keyframe<number>, { id: newId(), t: clip.duration, v: a.value, interp: "linear" } as Keyframe<number>];
+        a.keyframes.push({ id: newKey, t, v, interp: "linear" } as Keyframe<number>);
+        a.keyframes.sort((x, y) => x.t - y.t);
+      });
+      if (e.ctrlKey || e.metaKey) return;
+    }
+    st.beginGesture();
+    const base = useEditor.getState().project;
+    const target = e.currentTarget as Element;
+    (target as HTMLElement).setPointerCapture?.(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const p = local(ev);
+      useEditor.setState({ project: base });
+      mutate((a) => {
+        if (id) {
+          const k = a.keyframes?.find((x) => x.id === id); if (!k) return;
+          k.v = fracToDb(p.f);
+          if (!ev.shiftKey) k.t = tOf(p.x); // Shift = vertical only
+          a.keyframes!.sort((x, y) => x.t - y.t);
+        } else a.value = fracToDb(p.f);
+      }, true);
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); useEditor.getState().commitGesture(id ? "Move volume keyframe" : "Clip volume"); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  return (
+    <svg className="clip-vol" width={width} height={h} style={{ height: h }}>
+      <polyline className="hit" points={pts.join(" ")} onPointerDown={(e) => startDrag(e, null)}>
+        <title>{`Volume ${keys.length ? "(keyframed)" : `${gain.value.toFixed(1)} dB`} — drag to change, Ctrl+click to add a keyframe`}</title>
+      </polyline>
+      <polyline className="band" points={pts.join(" ")} pointerEvents="none" />
+      {keys.map((k) => (
+        <circle key={k.id} className="kf" cx={(k.t / FLICKS_PER_SECOND) * pxPerSecond} cy={yOf(k.v as number)} r={4}
+          onPointerDown={(e) => {
+            if (e.altKey) {
+              e.stopPropagation();
+              mutate((a) => { a.keyframes = a.keyframes?.filter((x) => x.id !== k.id); if (a.keyframes && a.keyframes.length < 2) { a.value = (a.keyframes[0]?.v as number) ?? a.value; delete a.keyframes; } }, false);
+              return;
+            }
+            startDrag(e, k.id);
+          }}>
+          <title>{`${(k.v as number).toFixed(1)} dB — drag to move, Alt+click to delete`}</title>
+        </circle>
+      ))}
+    </svg>
+  );
 }
 
 export interface ClipViewProps {
@@ -141,6 +239,7 @@ export const ClipView = memo(function ClipView(p: ClipViewProps) {
         {fxCount > 0 && <span className="fx">fx {fxCount}</span>}
         {clip.type === "media" && clip.speed !== 1 && <span className="speed">{Math.round(clip.speed * 100)}%</span>}
       </div>}
+      {kind === "audio" && clip.type === "media" && clip.audio && height > 26 && width > 12 && <VolumeBand clip={clip} width={width} height={height} pxPerSecond={pxPerSecond} />}
       {keys.length > 0 && <div className="clip-keys">{keys.map((t) => <i key={t} style={{ left: flicksToSeconds(t) * pxPerSecond }} />)}</div>}
       {trans && <div className={`clip-trans ${p.transitionSelected ? "selected" : ""}`} data-transition-of={clip.id} style={{ left: transLeft, width: transW }} title={`${trans.type} (${flicksToSeconds(trans.duration).toFixed(2)} s)`} />}
       <div className="clip-edge l" data-edge="start" />
