@@ -102,13 +102,13 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
 
     // Out-of-range shade
     const endX = tToX(scene.duration);
-    g.fillStyle = "rgba(0,0,0,0)"; g.fillRect(endX, 0, size.width - endX, size.height);
+    g.fillStyle = "rgba(0,0,0,0.35)"; g.fillRect(endX, 0, size.width - endX, size.height);
 
     // Ruler + grid
-    g.fillStyle = "#000000"; g.fillRect(0, 0, size.width, RULER_H);
+    g.fillStyle = "#111111"; g.fillRect(0, 0, size.width, RULER_H);
     const fpsN = fps.num / fps.den;
     const step = [1 / fpsN, 5 / fpsN, 0.25, 0.5, 1, 2, 5, 10, 30, 60].find((s) => s * view.pps >= 60) ?? 60;
-    g.font = "10px Inter, sans-serif"; g.fillStyle = "#ffffff"; g.strokeStyle = "#ffffff";
+    g.font = "10px Inter, sans-serif"; g.fillStyle = "#8a8a8a"; g.strokeStyle = "#1f1f1f";
     for (let s = Math.floor(view.t0 / step) * step; s < view.t0 + size.width / view.pps; s += step) {
       const x = Math.round((s - view.t0) * view.pps) + 0.5;
       g.beginPath(); g.moveTo(x, RULER_H); g.lineTo(x, size.height); g.stroke();
@@ -119,7 +119,7 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
     if (mode === "dope") {
       channels.forEach((ch, i) => {
         const y = RULER_H + i * ROW_H;
-        if (i % 2) { g.fillStyle = "rgba(0,0,0,0)"; g.fillRect(0, y, size.width, ROW_H); }
+        if (i % 2) { g.fillStyle = "rgba(255,255,255,0.02)"; g.fillRect(0, y, size.width, ROW_H); }
         const keys = ch.anim.keyframes ?? [];
         // Connect keys whose value doesn't change (hold bars).
         for (let k = 0; k < keys.length - 1; k++) {
@@ -136,8 +136,8 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
       });
     } else {
       // zero line
-      g.strokeStyle = "#ffffff"; g.beginPath(); g.moveTo(0, vToY(0)); g.lineTo(size.width, vToY(0)); g.stroke();
-      g.fillStyle = "#ffffff"; g.fillText(view.v1.toFixed(2), 4, RULER_H + 12); g.fillText(view.v0.toFixed(2), 4, size.height - 12);
+      g.strokeStyle = "#2e2e2e"; g.beginPath(); g.moveTo(0, vToY(0)); g.lineTo(size.width, vToY(0)); g.stroke();
+      g.fillStyle = "#5e5e5e"; g.fillText(view.v1.toFixed(2), 4, RULER_H + 12); g.fillText(view.v0.toFixed(2), 4, size.height - 12);
       for (const ch of graphChannels) {
         for (let comp = 0; comp < ch.components; comp++) {
           g.strokeStyle = ch.components > 1 ? COMP_COLORS[comp]! : "#f5c542"; g.lineWidth = 1.5;

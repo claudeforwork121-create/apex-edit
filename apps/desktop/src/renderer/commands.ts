@@ -320,7 +320,7 @@ function addGenerated(kind: "text" | "solid" | "adjustment") {
   const q = seq();
   // Top-most video track that is free at the playhead, else add a track.
   let ti = q.videoTracks.findIndex((tr, i) => i > 0 && !tr.locked && !tr.clips.some((c) => t >= c.start && t < clipEnd(c)));
-  const clip = kind === "text" ? newTextClip(t) : kind === "solid" ? newSolidClip(t, [0, 0, 0, 1] as Color) : newAdjustmentClip(t);
+  const clip = kind === "text" ? newTextClip(t) : kind === "solid" ? newSolidClip(t, [0.12, 0.12, 0.12, 1] as Color) : newAdjustmentClip(t);
   withSeq(`Add ${kind}`, (d) => {
     if (ti < 0) { d.videoTracks.push(newTrack("video", d.videoTracks.length)); ti = d.videoTracks.length - 1; }
     placeClip(d.videoTracks[ti]!, clip);

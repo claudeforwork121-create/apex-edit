@@ -1,15 +1,15 @@
 :root {
   --bg-0: #000000;
-  --bg-1: #000000;
-  --bg-2: #000000;
-  --bg-3: #000000;
-  --bg-4: #ffffff;
-  --line: #ffffff;
-  --line-soft: #ffffff;
+  --bg-1: #111111;
+  --bg-2: #1a1a1a;
+  --bg-3: #242424;
+  --bg-4: #2e2e2e;
+  --line: #333333;
+  --line-soft: #222222;
   --text-0: #ffffff;
-  --text-1: #ffffff;
-  --text-2: #ffffff;
-  --text-3: #ffffff;
+  --text-1: #bdbdbd;
+  --text-2: #8a8a8a;
+  --text-3: #5e5e5e;
   --accent: #4c8dff;
   --accent-2: #2f6fe0;
   --accent-soft: rgba(76, 141, 255, 0.16);
@@ -21,8 +21,8 @@
   --clip-audio: #2f8a64;
   --clip-3d: #8a56c9;
   --clip-text: #b3792e;
-  --clip-solid: #ffffff;
-  --clip-adjust: #ffffff;
+  --clip-solid: #5e5e5e;
+  --clip-adjust: #7d7d7d;
   --key: #f5c542;
   --radius: 6px;
   --font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -312,48 +312,3 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .btn svg[aria-hidden="true"] { width: 14px; height: 14px; }
 .panel-tab svg[aria-hidden="true"] { width: 12px; height: 12px; vertical-align: -2px; }
 .icon-btn.small svg[aria-hidden="true"] { width: 13px; height: 13px; }
-
-
-/* ================= PURE BLACK & WHITE THEME =================
-   Only #000 and #fff for every surface, line and piece of text.
-   Hover/active = inverted (white fill, black text). Colour is reserved for
-   clip-type coding and interactive accents (primary buttons, selection, playhead,
-   keyframes, meters, warnings). */
-.btn:hover, .icon-btn:hover, .btn.ghost:hover, .ws-tab:hover, .ctx-item:hover:not(.disabled),
-.insp-head:hover, .outliner-row:hover, .recent-item:hover, .scrub:hover, .panel-tab:hover {
-  background: #fff; color: #000;
-}
-.btn:hover svg, .icon-btn:hover svg { color: #000; }
-.ws-tab.active { background: #fff; color: #000; }
-.btn:disabled, .icon-btn:disabled { opacity: 1; border-style: dashed; cursor: default; }
-.btn:disabled:hover, .icon-btn:disabled:hover { background: #000; color: #fff; }
-.ws-tabs { border: 1px solid #fff; }
-.muted, .bin-meta, .statusbar { color: #fff; }
-.bin-item { background: #000; border: 1px solid #fff; }
-.bin-thumb { border-bottom: 1px solid #fff; }
-.clip-solid-text, .clip.solid .clip-label, .clip.adjustment .clip-label { color: #000; text-shadow: none; }
-.clip.solid, .clip.adjustment { border-color: #000; }
-.track-lane { border-bottom-color: #fff; }
-.tl-divider { background: #000; border-color: #fff; }
-.tl-hscroll .thumb { background: #fff; }
-.splitter { background: #fff; }
-.splitter.row { flex-basis: 1px; }
-.splitter.col { flex-basis: 1px; }
-.splitter.row::after, .splitter.col::after { content: ""; position: absolute; inset: -3px; }
-.splitter:hover, .splitter.dragging { background: var(--accent); }
-::-webkit-scrollbar-thumb { background: #fff; }
-kbd { background: #000; border-color: #fff; color: #fff; }
-.modal { border-color: #fff; box-shadow: none; }
-.modal-backdrop { background: rgba(0, 0, 0, 0.85); }
-.ctx-menu { border-color: #fff; box-shadow: none; }
-.toast { background: #000; border-color: #fff; box-shadow: none; }
-.stats-hud { background: #000; border: 1px solid #fff; }
-.viewport-toolbar { background: #000; }
-.scope { border-color: #fff; }
-.track-head.selected { background: #fff; color: #000; }
-.track-head.selected .name { color: #000; }
-.track-head.selected .icon-btn { color: #000; }
-.anim-channel.group { background: #000; border-bottom: 1px solid #fff; }
-.recent { border-color: #fff; }
-.drop-hint { border-color: #fff; }
-.input:disabled { border-style: dashed; }
