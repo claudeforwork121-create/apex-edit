@@ -170,6 +170,17 @@ class StubEngine implements Engine {
     return c.transferToImageBitmap();
   }
 
+  async getSourceFrame(mediaId: Id, sourceTime: Flicks, opts?: { maxHeight?: number }): Promise<ImageBitmap> {
+    const asset = this.project?.media.find((m) => m.id === mediaId);
+    const sw = asset?.video?.width ?? 1280, sh = asset?.video?.height ?? 720;
+    const k = opts?.maxHeight ? Math.min(1, opts.maxHeight / sh) : 1;
+    const h = Math.max(8, Math.round(sh * k)), w = Math.max(8, Math.round(sw * k));
+    // The stub's thumbnail path is the closest it has to a decoded frame.
+    const bmp = await this.getThumbnail(mediaId, sourceTime, h);
+    const c = new OffscreenCanvas(w, h); c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+    return c.transferToImageBitmap();
+  }
+
   async getWaveform(mediaId: Id, bucketsPerSecond: number) {
     const asset = this.project?.media.find((m) => m.id === mediaId);
     const n = Math.max(1, Math.ceil(flicksToSeconds(asset?.duration ?? 0) * bucketsPerSecond));

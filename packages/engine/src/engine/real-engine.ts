@@ -6,7 +6,7 @@
 import {
   type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
-  type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
+  type MediaClip, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
 import { FLICKS_PER_SECOND } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
@@ -30,6 +30,7 @@ import { OfflineRenderer } from "./offline-renderer";
 import { previewOutput, ProgramPlayer } from "./program-player";
 import { accumulateScopes, blankScopes, drawScopes, type ScopeKind } from "./scopes";
 import { SourceMonitor, type SourceAudio } from "./source-monitor";
+import { SourcePool } from "./source-pool";
 import type { SceneProvider } from "./timeline-resolver";
 
 /** Optional subsystems wired in by createEngine (kept separate so each loads lazily). */
@@ -96,10 +97,13 @@ export class RealEngine implements Engine {
   private masterVolume = 1;
   private pendingResize: [number, number, number] | null = null;
   private sources = new Set<SourceMonitor>();
+  /** Exact source decoding for getSourceFrame (motion tracking), separate from playback. */
+  private trackPool: SourcePool | null = null;
+  private trackQueue: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
   constructor(private readonly modules: EngineModules = {}) {
-    this.media.onVariantsChanged = (id) => { this.player?.mediaChanged(id); this.offline?.mediaChanged(id); };
+    this.media.onVariantsChanged = (id) => { this.player?.mediaChanged(id); this.offline?.mediaChanged(id); this.trackPool?.closeMedia(id); };
     this.media.onImageReady = () => this.player?.invalidate(false);
     this.luts.onLoaded = () => this.player?.invalidate(true);
     this.luts.onError = (path, message) => this.emitPublic("warning", { code: "lut-load-failed", message: `Can't load LUT ${path}: ${message}` });
@@ -365,6 +369,56 @@ export class RealEngine implements Engine {
     return resampleMono(mono, src, dst);
   }
 
+  getSourceFrame(mediaId: Id, sourceTime: Flicks, opts?: { maxHeight?: number }): Promise<ImageBitmap> {
+    // Serialised: the tracker walks frames in order, and one decoder serves it best.
+    const job = this.trackQueue.then(() => this.sourceFrameNow(mediaId, sourceTime, opts?.maxHeight));
+    this.trackQueue = job.catch(() => undefined);
+    return job;
+  }
+
+  private async sourceFrameNow(mediaId: Id, sourceTime: Flicks, maxHeight?: number): Promise<ImageBitmap> {
+    const asset = this.media.asset(mediaId);
+    if (!asset || asset.offline) throw new Error("That media is offline");
+    let src: CanvasImageSource, w: number, h: number, rotation = 0;
+    let frame: VideoFrame | null = null;
+    if (asset.kind === "image") {
+      const img = await this.media.imageBitmap(mediaId);
+      if (!img) throw new Error(`Can't read ${asset.name}`);
+      src = img; w = img.width; h = img.height;
+    } else if (asset.kind === "video") {
+      this.trackPool ??= new SourcePool(this.media, "offline", 2, () => undefined, (id, e) => {
+        this.emitPublic("warning", { code: "decode-error", message: `Decoding ${this.media.asset(id)?.name ?? "a clip"} failed while tracking: ${e.message}`, mediaId: id });
+      });
+      const clip = { id: "__source-frame", mediaId } as MediaClip;
+      const fd = asset.video ? (FLICKS_PER_SECOND * asset.video.fps.den) / asset.video.fps.num : 0;
+      const t = Math.max(0, Math.min(sourceTime, Math.max(0, asset.duration - fd)));
+      // Codecs this machine can't decode get an optimized copy first (can take a while).
+      if (!(await this.media.whenDecodable(mediaId))) throw new Error(`Can't decode ${asset.name}`);
+      const d = await this.trackPool.exact(clip, t);
+      if (!d) throw new Error(`Can't decode ${asset.name}`);
+      frame = d.frame;
+      src = frame; w = frame.displayWidth; h = frame.displayHeight;
+      const r = asset.video?.rotation ?? 0;
+      rotation = r === 90 || r === 180 || r === 270 ? r : 0;
+    } else {
+      throw new Error("Only video and image media have frames");
+    }
+    const dw0 = rotation % 180 ? h : w, dh0 = rotation % 180 ? w : h;
+    const k = maxHeight && maxHeight > 0 ? Math.min(1, maxHeight / dh0) : 1;
+    const dw = Math.max(1, Math.round(dw0 * k)), dh = Math.max(1, Math.round(dh0 * k));
+    const c = new OffscreenCanvas(dw, dh);
+    const g = c.getContext("2d");
+    if (!g) throw new Error("No 2D canvas");
+    g.imageSmoothingQuality = "high";
+    // Same orientation as the compositor (clockwise rotation of the coded picture).
+    if (rotation === 90) { g.translate(dw, 0); g.rotate(Math.PI / 2); }
+    else if (rotation === 180) { g.translate(dw, dh); g.rotate(Math.PI); }
+    else if (rotation === 270) { g.translate(0, dh); g.rotate(-Math.PI / 2); }
+    g.drawImage(src, 0, 0, rotation % 180 ? dh : dw, rotation % 180 ? dw : dh);
+    this.trackPool?.sweep(new Set([`__source-frame|${mediaId}`]), 30_000);
+    return c.transferToImageBitmap();
+  }
+
   async getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>> {
     const comp = this.comp;
     const seq = this.player?.sequence;
@@ -449,6 +503,7 @@ export class RealEngine implements Engine {
     for (const s of [...this.sources]) s.dispose();
     this.player?.dispose();
     this.offline?.release();
+    this.trackPool?.closeAll();
     this.audio?.dispose();
     this.scenes?.dispose();
     this.media.dispose();

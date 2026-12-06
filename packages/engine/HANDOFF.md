@@ -49,6 +49,7 @@ ffmpeg -y -f lavfi -i "color=c=black:s=1280x720:r=30:d=4,format=yuv420p,geq=lum=
   -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=4" -filter:a volume=4 \
   -c:v libx264 -crf 8 -g 30 -bf 2 -c:a aac -shortest test.mp4
 ffmpeg -y -i test.mp4 -vn -ac 2 -ar 48000 -f f32le test.f32
+# motion tracking footage for e2e-track.ts (commands at the top of that file make track.mp4)
 cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; prints results or {timeout, progress}
 # WebGL2 variant: in run-check.mjs, append ?gl to the check.html URL
 ```

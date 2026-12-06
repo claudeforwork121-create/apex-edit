@@ -191,6 +191,30 @@ export interface MediaClip extends ClipBase {
   stream: "video" | "audio";
   transform?: ClipTransform; // video/image only
   audio?: AudioSettings; // audio only
+  /** Motion tracks measured on this clip's footage (video only). */
+  motionTracks?: MotionTrack[];
+}
+
+/** One tracked position. */
+export interface MotionTrackSample {
+  /** Clip-local timeline time (same base as keyframes). */
+  t: Flicks;
+  /** Position in the displayed source frame, 0..1 on each axis (rotation metadata applied). */
+  p: Vec2;
+  /** Match quality 0..1 (normalised cross-correlation); 1 for points the user placed. */
+  score: number;
+}
+
+/** A point/region tracker on a media clip. */
+export interface MotionTrack {
+  id: Id;
+  name: string;
+  /** Pattern box size as a fraction of the displayed frame (w, h). */
+  pattern: Vec2;
+  /** Search box size as a fraction of the displayed frame (w, h); must contain the pattern. */
+  search: Vec2;
+  /** Sorted by t, at most one per frame. */
+  samples: MotionTrackSample[];
 }
 
 export interface Scene3DClip extends ClipBase {

@@ -448,6 +448,17 @@ export class MediaManager {
     return s.decodable;
   }
 
+  /**
+   * Wait until a video can be opened: decodable as is, or once the optimized
+   * intermediate exists (made on demand). False when neither will happen.
+   */
+  async whenDecodable(mediaId: Id): Promise<boolean> {
+    const s = this.states.get(mediaId);
+    if (!s || s.asset.kind !== "video") return false;
+    if (await this.ensureDecodable(s)) return true;
+    return !!(await this.ensureIntermediate(s));
+  }
+
   private ensureIntermediate(s: AssetState): Promise<string | null> {
     if (!s.intermediate) {
       s.intermediate = (async () => {

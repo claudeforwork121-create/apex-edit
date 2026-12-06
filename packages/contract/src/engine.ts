@@ -261,6 +261,12 @@ export interface Engine {
    * Returns mono samples at `sampleRate` (default 16 kHz).
    */
   renderAudio(start: Flicks, end: Flicks, opts?: { sampleRate?: number; onProgress?: (fraction: number) => void }): Promise<Float32Array>;
+  /**
+   * One exact decoded frame of a media asset (not the sequence): no effects or
+   * transform, rotation metadata applied, scaled down to fit `maxHeight` (default:
+   * full size). Used for motion tracking. Images return the image.
+   */
+  getSourceFrame(mediaId: Id, sourceTime: Flicks, opts?: { maxHeight?: number }): Promise<ImageBitmap>;
   /** Video scopes computed on the GPU from the current program frame. */
   getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>>;
 
