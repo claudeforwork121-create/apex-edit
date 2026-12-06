@@ -1,6 +1,7 @@
 /** Detect which encoders this FFmpeg build (and GPU) can actually use. */
 import type { EncoderInfo } from "@apex/contract";
-import { ENCODER_CATALOG, NVENC_IDS, encoderInfo, parseEncoderList } from "../export/encoder-catalog";
+import { ENCODER_CATALOG, HARDWARE_IDS, VAAPI_DEVICE, encoderInfo, parseEncoderList } from "../export/encoder-catalog";
+import { encoderFamily } from "../export/ffmpeg-args";
 import { run } from "./ffmpeg";
 
 export interface EncoderDetection {
@@ -9,12 +10,20 @@ export interface EncoderDetection {
   hwaccels: string[];
 }
 
-/** One-frame test encode; NVENC is listed by every GPL build but needs a real GPU. */
-async function testEncode(ffmpeg: string, encoder: string, extra: string[]): Promise<boolean> {
+/**
+ * One-frame test encode. Hardware encoders are listed by every full build but
+ * need the matching GPU/driver (NVENC, VideoToolbox, Quick Sync, AMF, VAAPI).
+ */
+async function testEncode(ffmpeg: string, encoder: string, extra: string[], tenBit = false): Promise<boolean> {
+  const vaapi = encoderFamily(encoder) === "vaapi";
+  const fmt = tenBit ? "p010le" : "nv12";
   const args = [
     "-hide_banner", "-loglevel", "error", "-nostdin",
+    ...(vaapi ? ["-vaapi_device", VAAPI_DEVICE] : []),
     "-f", "lavfi", "-i", "color=c=black:s=256x256:r=30",
-    "-frames:v", "1", "-c:v", encoder, ...extra, "-f", "null", "-",
+    "-frames:v", "1",
+    ...(vaapi ? ["-vf", `format=${fmt},hwupload`] : encoderFamily(encoder) === "cpu" ? [] : ["-pix_fmt", fmt]),
+    "-c:v", encoder, ...extra, "-f", "null", "-",
   ];
   try {
     const r = await run(ffmpeg, args, { timeoutMs: 20_000 });
@@ -36,17 +45,22 @@ export async function detectEncoders(ffmpeg: string): Promise<EncoderDetection> 
   const usable = new Set<string>();
   const overrides = new Map<string, Partial<EncoderInfo>>();
 
-  await Promise.all(NVENC_IDS.filter((id) => listed.has(id)).map(async (id) => {
-    if (!(await testEncode(ffmpeg, id, []))) return;
+  // Test hardware encoders one family at a time (some drivers dislike parallel sessions).
+  for (const id of HARDWARE_IDS.filter((x) => listed.has(x))) {
+    if (id === "prores_videotoolbox") {
+      if (await testEncode(ffmpeg, id, ["-profile:v", "hq"])) usable.add(id);
+      continue;
+    }
+    if (!(await testEncode(ffmpeg, id, []))) continue;
     usable.add(id);
-    // 10-bit support differs by GPU generation (H.264 10-bit needs Blackwell).
-    const profile = id === "h264_nvenc" ? ["-profile:v", "high10"] : id === "hevc_nvenc" ? ["-profile:v", "main10"] : [];
-    const tenBit = await testEncode(ffmpeg, id, ["-pix_fmt", "p010le", ...profile]);
-    overrides.set(id, { tenBit });
-  }));
+    if (!ENCODER_CATALOG[id]?.tenBit && !id.startsWith("h264_")) continue;
+    // 10-bit support differs by GPU generation (H.264 10-bit needs NVIDIA Blackwell).
+    const profile = id.startsWith("h264_") ? ["-profile:v", "high10"] : id.startsWith("hevc_") ? ["-profile:v", "main10"] : [];
+    overrides.set(id, { tenBit: await testEncode(ffmpeg, id, profile, true) });
+  }
 
   for (const id of Object.keys(ENCODER_CATALOG)) {
-    if (NVENC_IDS.includes(id as (typeof NVENC_IDS)[number])) continue;
+    if (ENCODER_CATALOG[id]?.hardware) continue;
     if (listed.has(id)) usable.add(id);
   }
   if (usable.has("libx264")) {

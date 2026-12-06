@@ -113,6 +113,8 @@ export interface ProxyRequest {
   hdr: boolean;
   width: number;
   height: number;
+  /** Codec this machine's Chromium can decode (renderer checks with VideoDecoder.isConfigSupported). */
+  codec: "h264" | "hevc" | "av1" | "vp9";
   label: string;
 }
 

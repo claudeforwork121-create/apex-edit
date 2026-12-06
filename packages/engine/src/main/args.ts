@@ -2,6 +2,8 @@
  * FFmpeg argument builders for the main-process media tools. Pure functions so
  * they can be unit-tested without spawning anything.
  */
+import { CODEC_CHAIN, ENCODER_CATALOG } from "../export/encoder-catalog";
+import { encoderArgs, encoderFamily, encoderPixFmt, hwUploadFilters, preInputArgs, type EncodeSpec } from "../export/ffmpeg-args";
 
 /** SDR tone-map for PQ/HLG sources (needs zscale/libzimg, present in the GPL builds). */
 export const HDR_TO_SDR =
@@ -132,8 +134,10 @@ export interface ProxyArgsInput {
   bitDepth: number;
   hasAlpha: boolean;
   hdr: boolean;
+  /** Codec the renderer verified it can decode on this machine. */
+  codec: "h264" | "hevc" | "av1" | "vp9";
   /** Encoders that passed the startup test encode. */
-  available: Set<string>;
+  available: ReadonlySet<string>;
   hwaccel?: string;
 }
 
@@ -145,79 +149,54 @@ export interface ProxyPlan {
 
 /**
  * Proxies (scale < 1) are short-GOP, B-frame-free edit files; intermediates
- * (scale 1) are high-quality full-res transcodes of codecs Chromium can't decode.
+ * (scale 1) are high-quality full-res transcodes of codecs this machine's
+ * Chromium can't decode. The encoder is the best one available for the codec
+ * (NVENC → VideoToolbox → Quick Sync → AMF → VAAPI → CPU).
  */
 export function proxyPlan(i: ProxyArgsInput): ProxyPlan {
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
   const w = even(i.width * i.scale);
   const h = even(i.height * i.scale);
   const intermediate = i.scale === 1;
-  const highDepth = i.bitDepth > 8 || i.hdr;
+  const codec = i.hasAlpha ? "vp9" : i.codec;
+  const chain = CODEC_CHAIN[codec] ?? ["libx264"];
+  // H.264 hardware encoders top out at 4096 wide.
+  const fits = (id: string) => !(id.startsWith("h264_") && (w > 4096 || h > 4096));
+  const encoder = chain.find((id) => (ENCODER_CATALOG[id]?.hardware ? i.available.has(id) : true) && fits(id)) ?? chain[chain.length - 1]!;
+  const tenBit = (i.bitDepth > 8 || i.hdr) && codec !== "h264" && (ENCODER_CATALOG[encoder]?.tenBit ?? false);
   const gop = intermediate ? 30 : 15;
-  const scaleFilter = i.scale === 1 ? [] : [`scale=${w}:${h}:flags=bicubic`];
-  const base = [
+  const spec: EncodeSpec = {
+    encoderId: encoder,
+    container: codec === "vp9" ? "webm" : "mp4",
+    width: w, height: h,
+    fps: { num: 30, den: 1 },
+    rateControl: { mode: "cq", quality: intermediate ? (codec === "vp9" ? 20 : 18) : codec === "vp9" ? 32 : 23 },
+    tenBit,
+    preset: intermediate ? "quality" : "fast",
+    keyframeIntervalSec: 1,
+    colorSpace: "rec709",
+    alpha: i.hasAlpha,
+    gop,
+    bframes: 0,
+  };
+  const pixFmt = encoderPixFmt(spec);
+  const filters = [...(i.scale === 1 ? [] : [`scale=${w}:${h}:flags=bicubic`])];
+  if (encoderFamily(encoder) === "vaapi") filters.push(...hwUploadFilters(encoder, pixFmt));
+  else filters.push(`format=${pixFmt}`);
+  const container: ProxyPlan["container"] = codec === "vp9" ? "webm" : "mp4";
+  const args = [
     "-hide_banner", "-loglevel", "error", "-nostdin", "-nostats",
+    ...preInputArgs(encoder),
     ...(i.hwaccel ? ["-hwaccel", i.hwaccel] : []),
     "-i", i.path,
     "-map", "0:v:0", "-an", "-sn", "-dn",
+    "-vf", filters.join(","),
+    ...encoderArgs(spec),
+    ...(codec === "hevc" ? ["-tag:v", "hvc1"] : []),
+    ...(container === "mp4" ? ["-movflags", "+faststart"] : []),
+    "-progress", "pipe:1", "-y", i.outPath,
   ];
-  const tail = ["-progress", "pipe:1", "-y", i.outPath];
-
-  if (i.hasAlpha) {
-    // Chromium decodes VP9 alpha in WebM; nothing else with alpha is portable.
-    const vf = [...scaleFilter, "format=yuva420p"].join(",");
-    return {
-      encoder: "libvpx-vp9",
-      container: "webm",
-      args: [...base, "-vf", vf, "-c:v", "libvpx-vp9", "-crf", intermediate ? "20" : "32", "-b:v", "0",
-        "-deadline", "good", "-cpu-used", intermediate ? "2" : "5", "-row-mt", "1", "-g", String(gop),
-        "-auto-alt-ref", "0", "-metadata:s:v:0", "alpha_mode=1", ...tail],
-    };
-  }
-
-  const cq = intermediate ? "18" : "23";
-  if (highDepth) {
-    const vf = [...scaleFilter, "format=p010le"].join(",");
-    if (i.available.has("hevc_nvenc")) {
-      return {
-        encoder: "hevc_nvenc", container: "mp4",
-        args: [...base, "-vf", vf, "-c:v", "hevc_nvenc", "-preset", intermediate ? "p5" : "p3", "-tune", "hq",
-          "-rc", "vbr", "-cq", cq, "-b:v", "0", "-profile:v", "main10", "-g", String(gop), "-bf", "0",
-          "-tag:v", "hvc1", "-movflags", "+faststart", ...tail],
-      };
-    }
-    const vfSw = [...scaleFilter, "format=yuv420p10le"].join(",");
-    return {
-      encoder: "libx265", container: "mp4",
-      args: [...base, "-vf", vfSw, "-c:v", "libx265", "-preset", intermediate ? "medium" : "ultrafast",
-        "-crf", intermediate ? "16" : "24", "-profile:v", "main10",
-        "-x265-params", `keyint=${gop}:min-keyint=${gop}:bframes=0:log-level=error`,
-        "-tag:v", "hvc1", "-movflags", "+faststart", ...tail],
-    };
-  }
-  const vf = [...scaleFilter, "format=yuv420p"].join(",");
-  if (i.available.has("h264_nvenc") && w <= 4096 && h <= 4096) {
-    return {
-      encoder: "h264_nvenc", container: "mp4",
-      args: [...base, "-vf", vf, "-c:v", "h264_nvenc", "-preset", intermediate ? "p5" : "p3", "-tune", "hq",
-        "-rc", "vbr", "-cq", cq, "-b:v", "0", "-profile:v", "high", "-g", String(gop), "-bf", "0",
-        "-movflags", "+faststart", ...tail],
-    };
-  }
-  if (i.available.has("hevc_nvenc")) {
-    return {
-      encoder: "hevc_nvenc", container: "mp4",
-      args: [...base, "-vf", vf, "-c:v", "hevc_nvenc", "-preset", intermediate ? "p5" : "p3", "-tune", "hq",
-        "-rc", "vbr", "-cq", cq, "-b:v", "0", "-profile:v", "main", "-g", String(gop), "-bf", "0",
-        "-tag:v", "hvc1", "-movflags", "+faststart", ...tail],
-    };
-  }
-  return {
-    encoder: "libx264", container: "mp4",
-    args: [...base, "-vf", vf, "-c:v", "libx264", "-preset", intermediate ? "medium" : "veryfast",
-      "-crf", intermediate ? "16" : "22", "-profile:v", "high", "-g", String(gop), "-keyint_min", String(gop),
-      "-bf", "0", "-movflags", "+faststart", ...tail],
-  };
+  return { args, encoder, container };
 }
 
 /** Convert an image Chromium can't decode (TIFF, EXR, DPX, TGA, HDR) to 16-bit PNG. */

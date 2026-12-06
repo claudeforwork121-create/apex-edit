@@ -220,10 +220,11 @@ export async function makeProxy(ctx: ToolContext, req: ProxyRequest, durationSec
   const available = await ctx.availableEncoders();
   return once(`proxy:${req.key}:${req.scale}`, () => heavyLimiter.run(() => ctx.jobs.run("proxy", req.label, async (job) => {
     const tryPlan = async (hwaccel: string | undefined, avail: Set<string>) => {
-      const probe = proxyPlan({ path: req.path, outPath: "", scale: req.scale, width: req.width, height: req.height, bitDepth: req.bitDepth, hasAlpha: req.hasAlpha, hdr: req.hdr, available: avail, hwaccel });
+      const input = { path: req.path, scale: req.scale, width: req.width, height: req.height, bitDepth: req.bitDepth, hasAlpha: req.hasAlpha, hdr: req.hdr, codec: req.codec, available: avail, hwaccel };
+      const probe = proxyPlan({ ...input, outPath: "" });
       const out = proxyPathFor(ctx.cache, req.key, req.scale, probe.container);
       const part = `${out}.part.${probe.container}`;
-      const plan = proxyPlan({ path: req.path, outPath: part, scale: req.scale, width: req.width, height: req.height, bitDepth: req.bitDepth, hasAlpha: req.hasAlpha, hdr: req.hdr, available: avail, hwaccel });
+      const plan = proxyPlan({ ...input, outPath: part });
       const parser = new ProgressParser((p) => { if (durationSec > 0) job.progress(p.outTimeSec / durationSec); });
       const r = await run(ctx.ffmpeg, plan.args, { signal: job.signal, onStdoutLine: (l) => parser.line(l), timeoutMs: 12 * 3600_000 });
       if (r.code !== 0) {
