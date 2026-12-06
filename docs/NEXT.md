@@ -13,6 +13,12 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
 
+- Captions tab:
+  - Transcribes locally with Whisper (transformers.js; WebGPU with a WASM fallback; model downloaded once from Hugging Face; ONNX Runtime wasm shipped in `out/renderer/ort`).
+  - Styles: punch word groups, punch upper case, one word at a time, classic subtitles. Per-speaker colours.
+  - SRT import/export.
+  - Captions are text clips on a "Captions" track.
+  - NOT YET VERIFIED: a full transcription run. The sandbox can't reach huggingface.co; check on a real machine or in CI.
 - Looks: a "+ Look" menu adds editable effect stacks (night vision white/green, binocular and quad tube, thermal white-hot/black-hot, red alarm, sodium-light night, military daylight), built on the new Gradient Map and Scan Lines effects. `tools/headless/e2e-looks.ts` renders all of them.
 - Halo punch test (`tools/headless/punch-render.sh`): bone-keyframed punch with a camera rigidly attached to the fist, rendered through the engine.
 - Masks UI: a "+ Mask" menu in Effects (ellipse, rectangle, pen path, night-vision binocular and quad tube), shape-aware parameters, and handles on the program monitor (drag the centre, corners and points; Shift-click an edge to add a point, Alt-click to remove one).
@@ -24,17 +30,13 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-1. Captions: a captions track, local Whisper transcription (FFmpeg whisper filter; model downloaded on first use), SRT import/export. Styles:
-   - word-by-word "punch" captions (bold, thick outline)
-   - per-speaker colours
-   - burn-in on export
-2. Text animation presets: kinetic slam-in title words, pop-up image cards (scale-in with shadow), and monospace typewriter text with per-line colours.
-3. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
-4. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
-5. Nested sequences + multicam.
-6. HDR preview + checks against USDZ/VOX/STEP samples.
-7. Final integration check.
-8. CAD Part Studio on OpenCascade, then assemblies with mates.
+1. Text animation presets: kinetic slam-in title words, pop-up image cards (scale-in with shadow), and monospace typewriter text with per-line colours.
+2. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
+3. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
+4. Nested sequences + multicam.
+5. HDR preview + checks against USDZ/VOX/STEP samples.
+6. Final integration check.
+7. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

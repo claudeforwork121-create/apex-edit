@@ -65,6 +65,11 @@
   "waitMs": 500
  },
  {
+  "name": "06c-captions",
+  "js": "const a = window.__apex; a.run('view.edit'); const wait = (ms) => new Promise(r => setTimeout(r, ms)); return wait(300).then(() => { const tab = [...document.querySelectorAll('.panel-tab')].find(b => b.textContent === 'Captions'); if (!tab) throw new Error('captions tab missing'); tab.click(); return a.engine.renderAudio(0, 705600000, { sampleRate: 16000 }); }).then(x => { if (!(x instanceof Float32Array) || Math.abs(x.length - 16000) > 2) throw new Error('renderAudio returned ' + (x && x.length)); return wait(300); }).then(() => { if (!document.querySelector('.captions')) throw new Error('captions panel did not render'); return true; });",
+  "waitMs": 400
+ },
+ {
   "name": "07-scene",
   "js": "window.__apex.run('scene.new')",
   "waitMs": 1500

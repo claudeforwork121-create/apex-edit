@@ -386,3 +386,13 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .mask-overlay .mask-line { fill: transparent; stroke: #e0b040; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: move; }
 .mask-overlay .mask-handle { fill: #161616; stroke: #e0b040; stroke-width: 1.5; pointer-events: all; cursor: pointer; }
 .mask-overlay .mask-handle:hover { fill: #e0b040; }
+
+/* Captions panel */
+.captions { padding: 10px; }
+.captions .cap-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
+.captions .cap-row label { color: var(--text-2); font-size: 12px; }
+.captions .cap-progress { margin-top: 8px; }
+.captions .cap-progress .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.captions .cap-progress .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+.captions .swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); cursor: pointer; padding: 0; }
+.captions .swatch:disabled { opacity: 0.35; cursor: default; }

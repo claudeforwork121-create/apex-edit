@@ -22,6 +22,7 @@
   "devDependencies": {
     "@apex/contract": "*",
     "@apex/engine-stub": "*",
+    "@huggingface/transformers": "^3.8.1",
     "@types/node": "^22.20.7",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
@@ -39,7 +40,7 @@
   "build": {
     "appId": "com.apexaero.apexedit",
     "productName": "Apex Edit",
-    "copyright": "Copyright \u00a9 2026 Charles Lorimer",
+    "copyright": "Copyright © 2026 Charles Lorimer",
     "directories": {
       "output": "release",
       "buildResources": "build"

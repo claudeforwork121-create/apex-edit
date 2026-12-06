@@ -8,6 +8,7 @@ import {
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
   type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
+import { FLICKS_PER_SECOND } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
 import { getBridge, mediaUrl } from "../bridge/client";
 import type { EngineBridge, MainEvent } from "../bridge/channels";
@@ -348,6 +349,22 @@ export class RealEngine implements Engine {
     return this.offline.renderThen(seq, t, scale, () => comp.toBitmap("offline", W, H, previewOutput(seq)));
   }
 
+  async renderAudio(start: Flicks, end: Flicks, opts?: { sampleRate?: number; onProgress?: (fraction: number) => void }): Promise<Float32Array> {
+    await this.ready();
+    const seq = this.player?.sequence;
+    const audio = this.audio;
+    if (!seq || !audio) throw new Error("No sequence audio to render");
+    const src = audio.sampleRate, dst = opts?.sampleRate ?? 16000;
+    const total = Math.max(0, Math.round(((end - start) / FLICKS_PER_SECOND) * src));
+    const mono = new Float32Array(total);
+    let at = 0;
+    await audio.mixRange(seq, start, end, (l, r, n) => {
+      for (let i = 0; i < n && at < total; i++) mono[at++] = (l[i]! + r[i]!) * 0.5;
+      opts?.onProgress?.(at / Math.max(1, total));
+    }, () => false);
+    return resampleMono(mono, src, dst);
+  }
+
   async getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>> {
     const comp = this.comp;
     const seq = this.player?.sequence;
@@ -448,3 +465,19 @@ export class RealEngine implements Engine {
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+
+
+/** Band-limited resample (box low-pass over the decimation window, then linear interpolation). */
+export function resampleMono(x: Float32Array, from: number, to: number): Float32Array {
+  if (from === to) return x;
+  const ratio = from / to, n = Math.floor(x.length / ratio), out = new Float32Array(n);
+  const w = Math.max(1, Math.round(ratio));
+  // Prefix sums make the moving average O(1) per output sample.
+  const ps = new Float64Array(x.length + 1);
+  for (let i = 0; i < x.length; i++) ps[i + 1] = ps[i]! + x[i]!;
+  for (let i = 0; i < n; i++) {
+    const c = i * ratio, a = Math.max(0, Math.floor(c - w / 2)), b = Math.min(x.length, a + w);
+    out[i] = (ps[b]! - ps[a]!) / Math.max(1, b - a);
+  }
+  return out;
+}

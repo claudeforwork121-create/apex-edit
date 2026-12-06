@@ -209,6 +209,9 @@ class StubEngine implements Engine {
     return c.transferToImageBitmap();
   }
   async getScopes() { return {}; }
+  async renderAudio(start: Flicks, end: Flicks, opts?: { sampleRate?: number }) {
+    return new Float32Array(Math.max(0, Math.round(((end - start) / 705_600_000) * (opts?.sampleRate ?? 16000))));
+  }
 
   async openSource(canvas: HTMLCanvasElement, mediaId: Id): Promise<SourcePlayer> {
     const g = canvas.getContext("2d")!;

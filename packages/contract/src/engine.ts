@@ -256,6 +256,11 @@ export interface Engine {
 
   /** Render one frame of the active sequence (scopes, snapshots, "export frame"). */
   renderFrame(t: Flicks, opts?: { width?: number; height?: number }): Promise<ImageBitmap>;
+  /**
+   * Mix a range of the active sequence offline (e.g. for speech-to-text).
+   * Returns mono samples at `sampleRate` (default 16 kHz).
+   */
+  renderAudio(start: Flicks, end: Flicks, opts?: { sampleRate?: number; onProgress?: (fraction: number) => void }): Promise<Float32Array>;
   /** Video scopes computed on the GPU from the current program frame. */
   getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>>;
 
