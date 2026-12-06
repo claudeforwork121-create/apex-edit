@@ -437,6 +437,8 @@ export interface Scene3D {
     ambientOcclusion: boolean;
     bloom: { enabled: boolean; strength: number; threshold: number };
     antialias: "fxaa" | "msaa4" | "taa";
+    /** Path-traced final renders (export / render frame): global illumination, true soft shadows and lens blur. */
+    pathTraced?: { enabled: boolean; samples: number; bounces: number };
   };
   duration: Flicks;
   /** Units: 1 scene unit = this many metres (CAD imports default to mm → 0.001). */

@@ -89,6 +89,23 @@ function SceneSettings({ scene, ctx }: { scene: Scene3D; ctx: PropContext }) {
             <span className="muted">strength</span><input type="range" min={0} max={3} step={0.05} value={scene.render.bloom.strength} onChange={(e) => apply("Bloom strength", (s) => { s.render.bloom.strength = Number(e.target.value); })} />
           </>}
         </Row>
+        <Row label="Path-traced export">
+          <input type="checkbox" checked={!!scene.render.pathTraced?.enabled} title="Exports use a path tracer: real bounced light, soft shadows and lens blur. Much slower than the live view."
+            onChange={(e) => apply("Path-traced export", (s) => { s.render.pathTraced = { samples: 256, bounces: 5, ...s.render.pathTraced, enabled: e.target.checked }; })} />
+        </Row>
+        {scene.render.pathTraced?.enabled && <>
+          <Row label="Samples per frame">
+            <select className="input" value={scene.render.pathTraced.samples} onChange={(e) => apply("Path-trace samples", (s) => { s.render.pathTraced!.samples = Number(e.target.value); })}>
+              {[32, 64, 128, 256, 512, 1024, 2048].map((n) => <option key={n} value={n}>{n}{n === 256 ? " (balanced)" : n <= 64 ? " (draft)" : n >= 1024 ? " (final)" : ""}</option>)}
+            </select>
+          </Row>
+          <Row label="Light bounces">
+            <select className="input" value={scene.render.pathTraced.bounces} onChange={(e) => apply("Path-trace bounces", (s) => { s.render.pathTraced!.bounces = Number(e.target.value); })}>
+              {[2, 3, 4, 5, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </Row>
+          <div className="muted" style={{ fontSize: 11 }}>The viewport stays real-time; exports and "render frame" are path traced. Motion blur splits the samples across the shutter.</div>
+        </>}
       </Section>
     </>
   );

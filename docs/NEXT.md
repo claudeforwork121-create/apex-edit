@@ -32,6 +32,13 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
   - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
 
+- Path-traced export (Dec 6, live session):
+  - `Scene3D.render.pathTraced { enabled, samples, bounces }`, using three-gpu-pathtracer 0.0.27 (pinned: the last version with the WebGL path tracer; 0.0.29+ is WebGPU-only).
+  - Exports and renderFrame are path traced; the viewport stays real-time.
+  - The tracer gets real thin-lens DOF from the camera's DOF settings (aperture scaled by unitScale), and the ambient/hemisphere colours become a gradient environment when there's no HDRI.
+  - Motion blur splits the samples across up to 8 shutter sub-frames. Sub-frames now accumulate in float (rasterised motion blur too).
+  - Offline renders compile the tracer's shader synchronously, which is why `_compilePromise` is cleared.
+  - Test: `tools/headless/e2e-punch-pt.ts` (`QS=pt=<samples> HASH=<frame>`).
 - 3D shot tools, part 1 (Dec 6):
   - "Shots ▾" in the 3D viewport adds a preset camera on the selected model, placed from its live pose:
     - Gun-locked: rigid on the weapon or right-hand bone, behind and above it.
@@ -52,13 +59,11 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 1 (path-traced export + motion blur check) by live session 2026-12-06T08:40Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
-   - Path-traced export mode (three-gpu-pathtracer, MIT; peer deps react/r3f are optional): an additive `Scene3D.render.pathTraced` setting, used only for export/renderFrame.
-   - Motion blur check: the shutter accumulation already blurs every moving object and camera move in exact renders. Measure it, as the DOF test does, and move the accumulation to float so 8+ sub-frames don't band.
+   - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
    - Re-test the presets on the Halo Mark IV FBX (Right_wrist bone) when Charles's files are in the workspace; this run only had free test rigs.
 2. Nested sequences + multicam.
 3. HDR preview + checks against USDZ/VOX/STEP samples.
