@@ -387,6 +387,18 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .mask-overlay .mask-handle { fill: #161616; stroke: #e0b040; stroke-width: 1.5; pointer-events: all; cursor: pointer; }
 .mask-overlay .mask-handle:hover { fill: #e0b040; }
 
+/* Motion tracker on the program monitor */
+.track-overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.track-overlay .track-path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-opacity: 0.8; }
+.track-overlay .track-search { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 1; stroke-dasharray: 4 3; }
+.track-overlay .track-pattern { fill: rgba(76, 141, 255, 0.08); stroke: var(--accent); stroke-width: 1.5; pointer-events: all; cursor: move; }
+.track-overlay .track-pattern.good { stroke: var(--ok); fill: rgba(62, 207, 142, 0.08); }
+.track-overlay .track-pattern.weak { stroke: var(--warn); fill: rgba(255, 181, 71, 0.08); }
+.track-overlay .track-cross { stroke: #ffffff; stroke-width: 1; }
+.track-buttons { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; flex-wrap: wrap; }
+.track-progress { flex: 1; min-width: 60px; height: 4px; border-radius: 2px; background: var(--bg-4); overflow: hidden; }
+.track-progress > div { height: 100%; background: var(--accent); }
+
 /* Captions panel */
 .captions { padding: 10px; }
 .captions .cap-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -398,3 +410,6 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .captions .swatch:disabled { opacity: 0.35; cursor: default; }
 .tpl-slam-word span { font-size: 26px; font-weight: 900; -webkit-text-stroke: 1px #000; }
 .tpl-typewriter span { position: absolute; left: 8%; top: 12%; font: 500 10px Consolas, monospace; color: #ff3b30; }
+
+/* Section-header menus ("+ Mask", "+ Look") stay compact; their options still list in full. */
+.insp-head select.input.small { width: 84px; min-width: 0; text-overflow: ellipsis; }

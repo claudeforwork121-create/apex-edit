@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-05 (evening) by the UI account._
+_Last updated 2026-12-06._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -20,6 +20,8 @@ _Last updated 2026-12-05 (evening) by the UI account._
 - **Branding:** the AAA-2 monogram is the app/installer/document icon and the in-app logo. Theme is soft black, with colour only on clip types and interactive UI.
 - **Installers for all three platforms**, built on every push to `main` (`.github/workflows/installers.yml`): Windows NSIS (desktop shortcut, `.apex` association), macOS dmg/zip (arm64 + x64, ad-hoc signed, so the first launch needs right-click → Open), Linux AppImage + deb. Each bundles a checksum-verified FFmpeg (`npm run fetch-resources -w @apex/engine`).
 - **Smoke test** now does a real 720p export and fails unless the file is written.
+
+- **Motion tracking** (Inspector → Tracking on any video clip): add a track point, drag its box onto a detail on the program monitor, then track forward or back from the playhead. ZNCC template matching, coarse-to-fine, with Lucas–Kanade sub-pixel refinement and re-anchoring to the first frame to stop drift; lost points stop the run with a message. Apply a track to another clip's position (titles and graphics follow the point), to a mask's centre or pen path, or as stabilisation, with optional smoothing. Tracks are saved on the clip (`MediaClip.motionTracks`) and every run or apply is one undo step.
 
 ## Engine (merged into main)
 Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.

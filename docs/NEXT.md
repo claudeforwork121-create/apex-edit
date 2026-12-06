@@ -29,20 +29,23 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Rigid bone attachment: scene objects can attach to a bone or part of a parent model (`parentBone`, optional `keepLevel`) for cameras locked to a rifle or a vehicle. Non-looping animations now hold their last frame.
 - Real 3D files from Charles verified: a binary STL (40x40 aluminium profile, 13,404 triangles) and a skinned FBX (Halo Mark IV armor, 54k triangles, 4 materials). Loose PBR maps in a sibling `textures/` folder are matched to materials by name (`src/scene/texture-sets.ts` plus main-process `findTextures`) and loaded at full resolution and bit depth (no downscaling, per Charles); 16-bit normal maps decode in a worker into half-float textures. `tools/headless/e2e-model.ts` renders the model; it needs the files linked into `www/media`.
 
+- Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
+  - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-1. Motion tracking: a point/region tracker that writes position keyframes to a clip transform or mask centre.
-2. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
-3. Nested sequences + multicam.
-4. HDR preview + checks against USDZ/VOX/STEP samples.
-5. Final integration check.
-6. CAD Part Studio on OpenCascade, then assemblies with mates.
+1. 3D shot tools: camera presets (gun-locked, vehicle-mounted, low tracking shot), DOF focus-on-object default for close-ups, per-object motion blur, plus a path-traced export mode (three-gpu-pathtracer). Test with the Halo Mark IV FBX.
+2. Nested sequences + multicam.
+3. HDR preview + checks against USDZ/VOX/STEP samples.
+4. Final integration check.
+5. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
-- `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2)
+- `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2). Test media goes in `www/media` (see `packages/engine/HANDOFF.md`). The "played ~1.5 s" check is wall-clock based and can fail under load; rerun before suspecting playback.
+- Tracking: `node run-check.mjs e2e-track.ts 120000` (and `GL=1`); it needs `track.mp4` (commands at the top of the file).
 - `cd apps/desktop && npm run build && xvfb-run -a npm run smoke`
 - Push `main`, then `git push origin main:ui main:engine`. The Installers workflow publishes a `build-<n>` pre-release. To find the newest one, use `gh api 'repos/claudeforwork121-create/apex-edit/releases?per_page=30' --jq 'sort_by(.created_at) | last | .html_url'`, because the API's default order isn't chronological.

@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
 import { Section, NumberProp, VecProp, ColorProp, Row, DescriptorProp, type PropContext, type Locator } from "./props";
 import { SceneObjectInspector } from "./SceneInspector";
+import { TrackingSection } from "./TrackingSection";
 
 const BLEND_MODES: BlendMode[] = ["normal", "add", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion"];
 
@@ -379,6 +380,7 @@ function ClipInspector({ clipId }: { clipId: string }) {
       )}
 
       <EffectsSection clip={clip} ctx={ctx} kind={kind} />
+      {clip.type === "media" && kind === "video" && <TrackingSection clip={clip} />}
       {clip.transitionIn && <TransitionInspector clipId={clip.id} />}
     </>
   );

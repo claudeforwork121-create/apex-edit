@@ -8,6 +8,7 @@ import { Icon } from "../ui/icons";
 import { useElementSize } from "../ui/common";
 import { sequenceDuration } from "../model/edit";
 import { MaskOverlay } from "./MaskOverlay";
+import { TrackOverlay } from "./TrackOverlay";
 
 let engineReady: Promise<void> | null = null;
 
@@ -54,6 +55,7 @@ function ProgramView({ visible }: { visible: boolean }) {
           <div className="safe-area" style={{ left: fx + fw * 0.1, top: fy + fh * 0.1, width: fw * 0.8, height: fh * 0.8 }} />
         </>}
         <MaskOverlay frame={{ fx, fy, fw, fh, seqW: seqSettings.width, seqH: seqSettings.height }} />
+        <TrackOverlay frame={{ fx, fy, fw, fh, seqW: seqSettings.width, seqH: seqSettings.height }} />
         {showStats && stats && (
           <div className="stats-hud">
             <div className={stats.fps >= target * 0.97 ? "good" : "bad"}>{stats.fps.toFixed(1)} / {target.toFixed(2).replace(/\.00$/, "")} fps</div>
