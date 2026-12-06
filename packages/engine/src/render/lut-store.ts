@@ -1,5 +1,5 @@
 /** Loads and caches .cube LUTs and curve LUTs for both compositor backends. */
-import { curvesLut, packCube, parseCube, type CurvesNeed, type LutNeed } from "../effects/video-effects";
+import { curvesLut, packCube, packPoints, parseCube, type AuxNeed } from "../effects/video-effects";
 
 export interface LutData { key: string; width: number; height: number; data: Uint8Array; size: number }
 
@@ -19,7 +19,19 @@ export class LutStore {
     return typeof e === "object" && "size" in e ? e.size : 0;
   }
 
-  get(need: LutNeed | CurvesNeed): LutData | null {
+  get(need: AuxNeed): LutData | null {
+    if (need.kind === "points") {
+      const key = `points|${need.points}`;
+      let c = this.curves.get(key);
+      if (!c) {
+        const flat = need.points ? need.points.split(",").map(Number) : [];
+        const pk = packPoints(flat);
+        c = { key, width: pk.width, height: 1, data: pk.data, size: pk.width };
+        if (this.curves.size > 64) this.curves.delete(this.curves.keys().next().value as string);
+        this.curves.set(key, c);
+      }
+      return c;
+    }
     if (need.kind === "cube") {
       const e = this.cubes.get(need.path);
       return e && typeof e === "object" && "data" in e ? e : null;

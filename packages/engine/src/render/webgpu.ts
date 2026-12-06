@@ -180,6 +180,11 @@ export class WebGPUCompositor implements Compositor {
     if (hit) { hit.used = performance.now(); return hit.tex; }
     const tex = this.device.createTexture({ size: { width: data.width, height: data.height }, format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.device.queue.writeTexture({ texture: tex }, data.data as Uint8Array<ArrayBuffer>, { bytesPerRow: data.width * 4 }, { width: data.width, height: data.height });
+    if (this.luts.size > 128) { // animated mask paths make a new texture per frame
+      let oldK = "", oldT = Infinity;
+      for (const [k, v] of this.luts) if (v.used < oldT) { oldT = v.used; oldK = k; }
+      const v = this.luts.get(oldK); if (v) { v.tex.destroy(); this.luts.delete(oldK); }
+    }
     this.luts.set(data.key, { tex, version: 0, w: data.width, h: data.height, used: performance.now() });
     return tex;
   }

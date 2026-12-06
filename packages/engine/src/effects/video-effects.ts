@@ -17,6 +17,9 @@ export interface PassRun {
 
 export interface LutNeed { kind: "cube"; path: string }
 export interface CurvesNeed { kind: "curves"; master: string; red: string; green: string; blue: string }
+/** Polygon vertices (box uv, may lie outside 0..1) packed into a Nx1 texture. */
+export interface PointsNeed { kind: "points"; points: string }
+export type AuxNeed = LutNeed | CurvesNeed | PointsNeed;
 
 export interface VideoEffectImpl {
   descriptor: EffectDescriptor;
@@ -25,7 +28,7 @@ export interface VideoEffectImpl {
   /** Padding (sequence px) the effect needs around the clip (blurs, shadows). */
   pad?(p: EvaluatedParams): number;
   /** Auxiliary texture (LUT / curves). */
-  lut?(p: EvaluatedParams): LutNeed | CurvesNeed | null;
+  lut?(p: EvaluatedParams): AuxNeed | null;
 }
 
 /** Per-frame data computed outside the shader (e.g. stabilisation transforms). */
@@ -35,6 +38,9 @@ export interface EffectExtra {
   lutSize?: number;
   width: number;
   height: number;
+  /** Clip box (unpadded) in clip-space texels. */
+  boxW?: number;
+  boxH?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -92,6 +98,106 @@ const blurPasses = (radiusTexels: number): PassRun[] => radiusTexels < 0.3 ? [] 
 /* ------------------------------------------------------------------ */
 
 export const EFFECT_SHADERS: Record<string, { wgsl: string; glsl: string }> = {
+  mask: {
+    // p0=(shape 0 rect/1 ellipse/2 path, feather px, expansion px, invert), p1=(cx, cy, w, h) box uv,
+    // p2=(rotation rad, roundness 0..1, opacity 0..1, nPoints), p3=(boxW, boxH) texels. Path vertices in lut.
+    wgsl: `fn maskPt(i: i32, n: i32) -> vec2f {
+  let t = L(vec2f((f32(i) + 0.5) / f32(n), 0.5));
+  return vec2f(t.r * 255.0 * 256.0 + t.g * 255.0, t.b * 255.0 * 256.0 + t.a * 255.0) / 65535.0 * 3.0 - 1.0;
+}
+fn fx(uv: vec2f) -> vec4f {
+  let c = S(uv);
+  let box = max(P(3).xy, vec2f(1.0));
+  let p = uv * RES() - (RES() - box) * 0.5;
+  var d = 0.0;
+  if (P(0).x < 1.5) {
+    let ctr = P(1).xy * box;
+    let half = max(P(1).zw * box * 0.5, vec2f(0.5));
+    let cs = cos(-P(2).x); let sn = sin(-P(2).x);
+    let q0 = p - ctr;
+    let q = vec2f(q0.x * cs - q0.y * sn, q0.x * sn + q0.y * cs);
+    if (P(0).x < 0.5) {
+      let r = P(2).y * min(half.x, half.y);
+      let k = abs(q) - half + vec2f(r);
+      d = length(max(k, vec2f(0.0))) + min(max(k.x, k.y), 0.0) - r;
+    } else {
+      let k = q / half;
+      d = (length(k) - 1.0) * min(half.x, half.y);
+    }
+  } else {
+    let n = i32(P(2).w);
+    if (n < 3) { return c; }
+    var v0 = maskPt(0, n) * box;
+    var dd = dot(p - v0, p - v0);
+    var s = 1.0;
+    var j = n - 1;
+    for (var i = 0; i < n; i = i + 1) {
+      let vi = maskPt(i, n) * box; let vj = maskPt(j, n) * box;
+      let e = vj - vi; let w = p - vi;
+      let b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+      dd = min(dd, dot(b, b));
+      let c1 = p.y >= vi.y; let c2 = p.y < vj.y; let c3 = e.x * w.y > e.y * w.x;
+      if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) { s = -s; }
+      j = i;
+    }
+    d = s * sqrt(dd);
+  }
+  d = d - P(0).z;
+  let f = max(P(0).y, 1.0);
+  var m = 1.0 - smoothstep(-f * 0.5, f * 0.5, d);
+  if (P(0).w > 0.5) { m = 1.0 - m; }
+  m = mix(1.0, m, P(2).z);
+  return c * m;
+}`,
+    glsl: `vec2 maskPt(int i, int n) {
+  vec4 t = L(vec2((float(i) + 0.5) / float(n), 0.5));
+  return vec2(t.r * 255.0 * 256.0 + t.g * 255.0, t.b * 255.0 * 256.0 + t.a * 255.0) / 65535.0 * 3.0 - 1.0;
+}
+vec4 fx(vec2 uv) {
+  vec4 c = S(uv);
+  vec2 box = max(P(3).xy, vec2(1.0));
+  vec2 p = uv * RES() - (RES() - box) * 0.5;
+  float d = 0.0;
+  if (P(0).x < 1.5) {
+    vec2 ctr = P(1).xy * box;
+    vec2 hf = max(P(1).zw * box * 0.5, vec2(0.5));
+    float cs = cos(-P(2).x); float sn = sin(-P(2).x);
+    vec2 q0 = p - ctr;
+    vec2 q = vec2(q0.x * cs - q0.y * sn, q0.x * sn + q0.y * cs);
+    if (P(0).x < 0.5) {
+      float r = P(2).y * min(hf.x, hf.y);
+      vec2 k = abs(q) - hf + vec2(r);
+      d = length(max(k, vec2(0.0))) + min(max(k.x, k.y), 0.0) - r;
+    } else {
+      vec2 k = q / hf;
+      d = (length(k) - 1.0) * min(hf.x, hf.y);
+    }
+  } else {
+    int n = int(P(2).w);
+    if (n < 3) { return c; }
+    vec2 v0 = maskPt(0, n) * box;
+    float dd = dot(p - v0, p - v0);
+    float s = 1.0;
+    int j = n - 1;
+    for (int i = 0; i < n; i++) {
+      vec2 vi = maskPt(i, n) * box; vec2 vj = maskPt(j, n) * box;
+      vec2 e = vj - vi; vec2 w = p - vi;
+      vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+      dd = min(dd, dot(b, b));
+      bool c1 = p.y >= vi.y; bool c2 = p.y < vj.y; bool c3 = e.x * w.y > e.y * w.x;
+      if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) { s = -s; }
+      j = i;
+    }
+    d = s * sqrt(dd);
+  }
+  d = d - P(0).z;
+  float f = max(P(0).y, 1.0);
+  float m = 1.0 - smoothstep(-f * 0.5, f * 0.5, d);
+  if (P(0).w > 0.5) { m = 1.0 - m; }
+  m = mix(1.0, m, P(2).z);
+  return c * m;
+}`,
+  },
   copy: {
     wgsl: `fn fx(uv: vec2f) -> vec4f { return S(uv); }`,
     glsl: `vec4 fx(vec2 uv) { return S(uv); }`,
@@ -726,6 +832,33 @@ export const VIDEO_EFFECTS: VideoEffectImpl[] = [
     descriptor: { type: "stylize.posterize", label: "Posterize", category: "Stylize", appliesTo: ["video"], params: [num("levels", "Levels", 6, 2, 64, { step: 1 })] },
     passes: (p) => [{ shader: "posterize", p: pack(Math.round(n(p, "levels", 6))) }],
   },
+  {
+    descriptor: { type: "utility.mask", label: "Mask", category: "Utility", appliesTo: ["video"], description: "Shows only part of the clip. Stack several masks to intersect them; invert one to cut a hole.", params: [
+      { key: "shape", label: "Shape", type: "enum", default: "ellipse", animatable: false, options: [{ value: "rectangle", label: "Rectangle" }, { value: "ellipse", label: "Ellipse" }, { value: "path", label: "Pen path" }] },
+      { key: "center", label: "Center", type: "vec2", default: [0.5, 0.5], animatable: true, step: 0.001 },
+      { key: "size", label: "Size", type: "vec2", default: [0.5, 0.5], animatable: true, step: 0.001 },
+      angle("rotation", "Rotation", 0),
+      pct("roundness", "Roundness", 0),
+      { key: "path", label: "Path", type: "string", default: "0.3,0.3;0.7,0.3;0.7,0.7;0.3,0.7", animatable: true },
+      bool("smooth", "Smooth path", true),
+      num("feather", "Feather", 20, 0, 1000, { softMax: 200, unit: "px" }),
+      num("expansion", "Expansion", 0, -2000, 2000, { softMin: -200, softMax: 200, unit: "px" }),
+      pct("opacity", "Mask opacity", 100),
+      bool("invert", "Invert", false),
+    ] },
+    passes: (p, px, x) => {
+      const shape = p.shape === "rectangle" ? 0 : p.shape === "path" ? 2 : 1;
+      const pts = shape === 2 ? maskPolygon(String(p.path ?? ""), p.smooth !== false) : [];
+      const c = v2(p, "center", [0.5, 0.5]), s = v2(p, "size", [0.5, 0.5]);
+      return [{ shader: "mask", p: pack(
+        [shape, n(p, "feather", 20) * px, n(p, "expansion") * px, p.invert ? 1 : 0],
+        [c[0], c[1], s[0], s[1]],
+        [n(p, "rotation") * Math.PI / 180, n(p, "roundness") / 100, n(p, "opacity", 100) / 100, pts.length / 2],
+        [x.boxW ?? x.width, x.boxH ?? x.height, 0, 0],
+      ) }];
+    },
+    lut: (p) => p.shape === "path" ? { kind: "points", points: maskPolygon(String(p.path ?? ""), p.smooth !== false).map((v) => v.toFixed(5)).join(",") } : null,
+  },
 ];
 
 export const VIDEO_EFFECT_MAP = new Map(VIDEO_EFFECTS.map((e) => [e.descriptor.type, e]));
@@ -850,4 +983,48 @@ export function packCube(lut: CubeLut): { width: number; height: number; data: U
     out[dst + 3] = 255;
   }
   return { width: N * N, height: N, data: out };
+}
+
+
+/** Parses "x,y;x,y;..." (box uv). */
+export function parseMaskPath(path: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const part of path.split(";")) {
+    const [a, b] = part.split(",").map(Number);
+    if (Number.isFinite(a) && Number.isFinite(b)) out.push([a!, b!]);
+  }
+  return out;
+}
+
+export const MASK_MAX_POINTS = 256;
+
+/** Flattens a mask path into polygon vertices [x0,y0,x1,y1,...]; smooth = closed Catmull-Rom through the points. */
+export function maskPolygon(path: string, smooth: boolean): number[] {
+  const pts = parseMaskPath(path).slice(0, 64);
+  if (pts.length < 3) return [];
+  if (!smooth) return pts.flat();
+  const n = pts.length, per = Math.max(2, Math.min(16, Math.floor(MASK_MAX_POINTS / n)));
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n]!, p1 = pts[i]!, p2 = pts[(i + 1) % n]!, p3 = pts[(i + 2) % n]!;
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      for (let a = 0; a < 2; a++) {
+        out.push(0.5 * (2 * p1[a]! + (-p0[a]! + p2[a]!) * t + (2 * p0[a]! - 5 * p1[a]! + 4 * p2[a]! - p3[a]!) * t2 + (-p0[a]! + 3 * p1[a]! - 3 * p2[a]! + p3[a]!) * t3));
+      }
+    }
+  }
+  return out;
+}
+
+/** Nx1 RGBA8 texture: each vertex as 16-bit x (RG) and y (BA), mapped from [-1, 2]. */
+export function packPoints(flat: number[]): { width: number; data: Uint8Array } {
+  const n = Math.max(1, flat.length / 2), data = new Uint8Array(n * 4);
+  for (let i = 0; i < flat.length / 2; i++) {
+    for (let a = 0; a < 2; a++) {
+      const q = Math.round(Math.min(1, Math.max(0, (flat[i * 2 + a]! + 1) / 3)) * 65535);
+      data[i * 4 + a * 2] = q >> 8; data[i * 4 + a * 2 + 1] = q & 255;
+    }
+  }
+  return { width: n, data };
 }

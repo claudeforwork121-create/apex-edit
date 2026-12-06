@@ -5,7 +5,7 @@
  */
 import type { BlendMode, Color, Flicks } from "@apex/contract";
 import type { Mat3 } from "../core/transform";
-import type { CurvesNeed, LutNeed, PassRun } from "../effects/video-effects";
+import type { AuxNeed, PassRun } from "../effects/video-effects";
 
 export const BLEND_MODES: BlendMode[] = [
   "normal", "add", "multiply", "screen", "overlay", "darken", "lighten",
@@ -54,7 +54,7 @@ export type LayerSource =
 export interface EffectRun {
   type: string;
   passes: PassRun[];
-  aux: LutNeed | CurvesNeed | null;
+  aux: AuxNeed | null;
 }
 
 export interface LayerDraw {

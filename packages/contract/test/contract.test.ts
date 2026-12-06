@@ -64,3 +64,17 @@ describe("speed ramps", () => {
     expect(clipSourceTime({ start: F, sourceIn: 10, speed: 1, speedRamp: ramp }, 2 * F)).toBe(10 + rampSourceOffset(ramp, F));
   });
 });
+
+describe("numeric-list string interpolation", () => {
+  it("interpolates mask paths point by point", () => {
+    const a = { value: "0,0;1,1", keyframes: [
+      { id: "a", t: 0, v: "0,0;1,1", interp: "linear" as const },
+      { id: "b", t: 100, v: "1,0;0,1", interp: "linear" as const },
+    ] };
+    expect(evaluate(a, 50)).toBe("0.5,0;0.5,1");
+  });
+  it("holds non-numeric strings", () => {
+    const a = { value: "a", keyframes: [{ id: "a", t: 0, v: "a", interp: "linear" as const }, { id: "b", t: 10, v: "b", interp: "linear" as const }] };
+    expect(evaluate(a, 5)).toBe("a");
+  });
+});

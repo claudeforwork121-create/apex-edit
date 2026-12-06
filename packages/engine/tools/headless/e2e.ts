@@ -8,7 +8,7 @@ const P = (s: string) => { (window as any).__progress = [...((window as any).__p
 const check = (name: string, ok: boolean, info?: unknown) => { P(name); results[name] = ok ? "ok" : { FAIL: info }; if (!ok) fail.push(name); };
 
 (window as any).apex = { mediaUrl: (p: string) => `/media/${encodeURIComponent(p.split("/").pop()!)}` };
-const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 1540096 };
+const sizes: Record<string, number> = { "/m/test.mp4": 46921, "/m/test.f32": 1540096 };
 (window as any).apexEngine = {
   invoke: async (ch: string, ...a: any[]) => {
     switch (ch) {
@@ -32,7 +32,7 @@ const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 154
   onEvent: () => () => undefined,
 };
 
-const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 84662, duration: 4 * F, importedAt: "",
+const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 46921, duration: 4 * F, importedAt: "",
   video: { codec: "h264", width: 1280, height: 720, fps: { num: 30, den: 1 }, pixelFormat: "yuv420p", bitDepth: 8 },
   audio: { codec: "aac", sampleRate: 48000, channels: 2 } };
 const z = (v: any) => ({ value: v });
@@ -113,6 +113,19 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     const sp = structuredClone(project); (sp.sequences[0]!.videoTracks[0]!.clips as any[]).push({ id: "so", type: "solid", name: "s", start: 4 * F, duration: F, enabled: true, effects: [], fill: z([1, 0, 0, 1]), transform: tf });
     engine.setProject(sp);
     { const bmp: ImageBitmap = await engine.renderFrame(4 * F + FD, { width: 64, height: 36 }); const c = new OffscreenCanvas(64, 36); const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0); results.solidPx = [...g.getImageData(32, 18, 1, 1).data]; }
+    for (const [name, params] of [
+      ["mask ellipse", { shape: z("ellipse"), center: z([0.5, 0.5]), size: z([0.4, 0.4]), feather: z(0) }],
+      ["mask path", { shape: z("path"), path: z("0.3,0.3;0.7,0.3;0.7,0.7;0.3,0.7"), smooth: z(false), feather: z(0) }],
+      ["mask inverted rect", { shape: z("rectangle"), center: z([0.5, 0.5]), size: z([0.4, 0.4]), feather: z(0), invert: z(true) }],
+    ] as const) {
+      const mp = structuredClone(sp); const so = (mp.sequences[0]!.videoTracks[0]!.clips as any[]).find((c) => c.id === "so");
+      so.effects = [{ id: "mk", type: "utility.mask", enabled: true, params }];
+      engine.setProject(mp);
+      const bmp: ImageBitmap = await engine.renderFrame(4 * F + FD, { width: 64, height: 36 }); const c = new OffscreenCanvas(64, 36); const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0);
+      const mid = g.getImageData(32, 18, 1, 1).data[0]!, corner = g.getImageData(2, 2, 1, 1).data[0]!;
+      const inverted = name.includes("inverted");
+      check(name, inverted ? mid < 30 && corner > 200 : mid > 200 && corner < 30, { mid, corner, row: Array.from({ length: 16 }, (_, i) => g.getImageData(i * 4, 18, 1, 1).data[0]), col: Array.from({ length: 9 }, (_, i) => g.getImageData(32, i * 4, 1, 1).data[0]) });
+    }
     engine.setProject(project);
     { const comp = (engine as any).comp; const px = await comp.readPixels("offline", 8, 8, { transfer: 1, gamut: "rec709", toneMap: false }); results.readPx = [...px.slice(0, 8)]; }
     results.late = [await lumaAt(engine, 37 * FD), await lumaAt(engine, 89 * FD)];

@@ -178,6 +178,11 @@ export class WebGL2Compositor implements Compositor {
     const tex = this.makeTexture(1, 1, false);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, data.width, data.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data.data);
+    if (this.luts.size > 128) { // animated mask paths make a new texture per frame
+      let oldK = "", oldT = Infinity;
+      for (const [k, v] of this.luts) if (v.used < oldT) { oldT = v.used; oldK = k; }
+      const v = this.luts.get(oldK); if (v) { this.gl.deleteTexture(v.tex); this.luts.delete(oldK); }
+    }
     this.luts.set(data.key, { tex, used: performance.now() });
     return tex;
   }

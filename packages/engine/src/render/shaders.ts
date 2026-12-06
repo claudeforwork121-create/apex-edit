@@ -482,8 +482,8 @@ export const lumaCoefficients = (gamut: "rec709" | "rec2020"): [number, number] 
 /* Program assembly                                                   */
 /* ------------------------------------------------------------------ */
 
-export const wgslEffect = (body: string) => `${WGSL_EFFECT_PRELUDE}\n${WGSL_FULLSCREEN_VS}\n${body}\n@fragment fn fs(in: VOut) -> @location(0) vec4f { return fx(in.uv); }\n`;
+export const wgslEffect = (body: string) => `${WGSL_EFFECT_PRELUDE}\n${WGSL_FULLSCREEN_VS}\n${body}\n@fragment fn fs(in: VOut) -> @location(0) vec4f {\n  // Keep every binding in the auto layout even when the effect body ignores it.\n  _ = textureDimensions(origT); _ = textureDimensions(lutT); _ = smp; _ = u.res;\n  return fx(in.uv);\n}\n`;
 export const glslEffect = (body: string) => `${GLSL_EFFECT_PRELUDE}\n${body}\nvoid main() { outColor = fx(v_uv); }\n`;
-export const wgslTransition = (body: string) => `${WGSL_TRANSITION_PRELUDE}\n${WGSL_FULLSCREEN_VS}\n${body}\n@fragment fn fs(in: VOut) -> @location(0) vec4f { return tx(in.uv); }\n`;
+export const wgslTransition = (body: string) => `${WGSL_TRANSITION_PRELUDE}\n${WGSL_FULLSCREEN_VS}\n${body}\n@fragment fn fs(in: VOut) -> @location(0) vec4f {\n  _ = textureDimensions(aT); _ = textureDimensions(bT); _ = smp; _ = u;\n  return tx(in.uv);\n}\n`;
 export const glslTransition = (body: string) => `${GLSL_TRANSITION_PRELUDE}\n${body}\nvoid main() { outColor = tx(v_uv); }\n`;
 export { GLSL_FULLSCREEN_VS };

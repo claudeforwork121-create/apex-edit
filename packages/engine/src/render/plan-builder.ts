@@ -213,7 +213,7 @@ function buildEffects(
     const pad = impl.pad?.(params) ?? 0;
     padSeq += Math.max(0, pad);
     const padOut = padSeq * ctx.scale;
-    const extra: EffectExtra = { width: size.width + 2 * padOut, height: size.height + 2 * padOut };
+    const extra: EffectExtra = { width: size.width + 2 * padOut, height: size.height + 2 * padOut, boxW: size.width, boxH: size.height };
     const aux = impl.lut?.(params) ?? null;
     if (aux?.kind === "cube") extra.lutSize = ctx.luts.cubeSize(aux.path);
     if (inst.type === "transform.stabilize" && asset && stabInfo && ctx.resolve.stabilize) {

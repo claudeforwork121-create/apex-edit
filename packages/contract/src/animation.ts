@@ -8,14 +8,24 @@ import type { Animatable, Keyframe, ParamValue } from "./project";
 const isNumericArray = (v: unknown): v is number[] =>
   Array.isArray(v) && v.every((x) => typeof x === "number");
 
+/** Strings made only of numbers and "," ";" separators (e.g. mask paths "x,y;x,y") interpolate per number. */
+const NUM_LIST = /^\s*-?[\d.]+(?:e-?\d+)?(?:\s*[,;]\s*-?[\d.]+(?:e-?\d+)?)*\s*$/i;
+
 const toComponents = (v: ParamValue): number[] | null => {
   if (typeof v === "number") return [v];
   if (isNumericArray(v)) return v;
-  return null; // boolean / string: not interpolatable
+  if (typeof v === "string" && NUM_LIST.test(v)) return v.split(/[,;]/).map(Number);
+  return null; // boolean / other strings: not interpolatable
 };
 
-const fromComponents = (template: ParamValue, c: number[]): ParamValue =>
-  typeof template === "number" ? c[0]! : (c as ParamValue);
+const fromComponents = (template: ParamValue, c: number[]): ParamValue => {
+  if (typeof template === "number") return c[0]!;
+  if (typeof template === "string") {
+    const seps = template.match(/[,;]/g) ?? [];
+    return c.map((x, i) => +x.toFixed(5) + (i < seps.length ? seps[i]! : "")).join("");
+  }
+  return c as ParamValue;
+};
 
 /** Solve cubic bezier x(s) = x for s in [0,1] (x monotonic). */
 const solveBezierX = (x: number, x1: number, x2: number): number => {
