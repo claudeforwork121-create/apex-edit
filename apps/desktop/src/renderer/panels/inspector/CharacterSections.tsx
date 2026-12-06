@@ -13,6 +13,7 @@ import {
   usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
   lipSyncTarget, speechEnvelope, applyLipSync, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
+import { analyzeVisemes, applyVisemes, morphCurves, visemeRig } from "../../model/visemes";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 
@@ -117,23 +118,41 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
     setBusy(true);
     try {
       const BPS = 60;
-      const peaks = await engine.getWaveform(ac.mediaId, BPS);
-      const env = speechEnvelope(peaks);
       const F = 705_600_000;
+      // Source time (flicks) → scene time, or null outside the clip or the scene.
+      const sceneTimeOf = (src: number) => {
+        if (src < ac.sourceIn || src > ac.sourceIn + ac.duration * ac.speed) return null;
+        const tl = ac.start + (src - ac.sourceIn) / (ac.speed || 1);
+        const sc = sceneClips.find((s) => tl >= s.start && tl < s.start + s.duration);
+        return sc ? Math.round(sc.sceneIn + tl - sc.start) : null;
+      };
+      const rig = visemeRig(morphs);
       let n = 0;
-      st.apply("Lip-sync", (d) => {
-        const o = objIn(d, scene.id, obj.id);
-        if (o?.kind !== "model") return;
-        n = applyLipSync(o, target, env, (i) => {
-          const src = (i / BPS) * F; // source time of bucket i
-          if (src < ac.sourceIn || src > ac.sourceIn + ac.duration * ac.speed) return null;
-          const tl = ac.start + (src - ac.sourceIn) / (ac.speed || 1);
-          const sc = sceneClips.find((s) => tl >= s.start && tl < s.start + s.duration);
-          return sc ? Math.round(sc.sceneIn + tl - sc.start) : null;
+      if (rig && engine.getAudioSamples) {
+        // Spectral visemes: vowel shapes from formants, s/f hiss, closed lips on m/b/p.
+        const SR = 16000;
+        const from = ac.sourceIn, to = ac.sourceIn + ac.duration * (ac.speed || 1);
+        const samples = await engine.getAudioSamples(ac.mediaId, from, to, { sampleRate: SR });
+        const curves = morphCurves(analyzeVisemes(samples, SR, BPS), rig);
+        // Analysis frame i is centred 16 ms into its window.
+        st.apply("Lip-sync", (d) => {
+          const o = objIn(d, scene.id, obj.id);
+          if (o?.kind !== "model") return;
+          n = applyVisemes(o, curves, (i) => sceneTimeOf(from + ((i / BPS) + 0.016) * F));
         });
-      });
-      st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes` : "No speech found in that clip",
-        target.kind === "head" ? "This model has no face rig, so its head moves with the speech instead." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""}.`);
+        st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes on ${curves.size} mouth shapes` : "No speech found in that clip",
+          rig.family === "arkit" ? "Vowels, s/f and m/b/p shapes from the speech, on the ARKit mouth blend shapes." : "Vowels, s/f and m/b/p shapes from the speech, on the model's viseme blend shapes.");
+      } else {
+        const peaks = await engine.getWaveform(ac.mediaId, BPS);
+        const env = speechEnvelope(peaks);
+        st.apply("Lip-sync", (d) => {
+          const o = objIn(d, scene.id, obj.id);
+          if (o?.kind !== "model") return;
+          n = applyLipSync(o, target, env, (i) => sceneTimeOf((i / BPS) * F));
+        });
+        st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes` : "No speech found in that clip",
+          target.kind === "head" ? "This model has no face rig, so its head moves with the speech instead." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""} (it has no separate vowel shapes, so the mouth follows loudness).`);
+      }
     } catch (e) {
       st.toast("error", "Lip-sync failed", e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }

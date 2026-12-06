@@ -8,7 +8,7 @@ import {
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
   type MediaClip, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
-import { FLICKS_PER_SECOND } from "@apex/contract";
+import { FLICKS_PER_SECOND, flicksToSeconds } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
 import { getBridge, mediaUrl } from "../bridge/client";
 import type { EngineBridge, MainEvent } from "../bridge/channels";
@@ -306,6 +306,10 @@ export class RealEngine implements Engine {
 
   getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array> {
     return this.media.waveform(mediaId, bucketsPerSecond);
+  }
+
+  getAudioSamples(mediaId: Id, start: Flicks, end: Flicks, opts?: { sampleRate?: number }): Promise<Float32Array> {
+    return this.media.audioSamples(mediaId, flicksToSeconds(start), flicksToSeconds(end), opts?.sampleRate ?? 16000);
   }
 
   generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void> {

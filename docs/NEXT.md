@@ -66,6 +66,8 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
     - The smoke test now adds a close-up shot.
   - New contract: `SceneViewport.getWorldPose`, `SceneObjectBase.groundTrack`.
 
+- Spectral visemes (Dec 6): `apps/desktop/src/renderer/model/visemes.ts` — 60 fps spectra → formants F1/F2 pick ah/eh/ee/oh/oo, hiss picks s or f, short dips between loud speech close the lips (m/b/p), with coarticulation smoothing. Drives Oculus/RPM visemes, VRM vowels, CC visemes or ARKit shapes (both `mouthSmileLeft` and `mouthSmile_L` spellings); jaw-only models keep the loudness lip-sync. New optional engine call `getAudioSamples` (one asset's audio, mono, any rate) so lip-sync hears only the voice clip. Tests: `apps/desktop/test/visemes.test.ts` (formant-synthesised speech) and `tools/headless/e2e-visemes.ts` on three.js's FaceCap (52 ARKit shapes; renders a contact sheet).
+- glTF decoders (Dec 6): meshopt and Draco geometry, KTX2/Basis textures (`src/scene/gltf-decoders.ts`, decoders bundled). KTX2 decodes in the browser harness but NOT in the packaged app: the transcoder needs runtime code generation, which the app's CSP forbids; such models now fail with a clear "re-export with PNG/JPEG" message. Open decision for Charles (CSP change vs transcoding in the main process). Draco is untested inside the packaged app.
 - Motion blur check (Dec 6): `tools/headless/e2e-motionblur.ts` sweeps a box at 75 px/frame through renderFrame and measures smear length (matches shutter × speed), energy conservation and stepping. Found visible copies with the fixed 8 sub-frames; the shutter now takes ~1 sub-frame per 1.25 px of on-screen motion (model box corners and every bone, through the moving camera), 8–64, path tracing up to 32. Passes on WebGPU and WebGL2; e2e-shots still passes (fast shots render slower, slow shots unchanged).
 - 3D physics (Dec 6, engine account; UI built too while the UI account was out, with Charles's OK):
   - Rapier (`@dimforge/rapier3d-compat`), deterministic 240 Hz, baked at 120 Hz; scrubbing and export read the bake. Code in `packages/engine/src/scene/physics/`.
@@ -81,14 +83,11 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 2 (character animation part 2) by live session (engine account) 2026-12-06T19:50Z
-- CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z (UI account out of usage; engine account takes it over after items 1–2)
+- CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-2. Character animation, part 2 (part 1 is done):
-   - spectral visemes
-   - test on Charles's face-rig model
+2. Character animation, part 2: spectral visemes done (see Done). Left: test on Charles's face-rig model when he attaches it.
    Original brief (Dec 6):
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync

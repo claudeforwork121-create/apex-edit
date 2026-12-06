@@ -257,6 +257,11 @@ export interface Engine {
   getThumbnail(mediaId: Id, sourceTime: Flicks, height: number): Promise<ImageBitmap>;
   /** Audio peaks for waveforms: min/max pairs per bucket, normalised -1..1. */
   getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array>;
+  /**
+   * Decoded audio of one media asset (not the sequence mix), mono, between two
+   * source times. For analysis such as lip-sync visemes. Default 16 kHz.
+   */
+  getAudioSamples?(mediaId: Id, start: Flicks, end: Flicks, opts?: { sampleRate?: number }): Promise<Float32Array>;
   generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void>;
   setUseProxies(on: boolean): void;
 

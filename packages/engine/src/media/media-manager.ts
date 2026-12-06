@@ -366,6 +366,28 @@ export class MediaManager {
     return s.conform;
   }
 
+  /** Mono samples of an asset's audio between two source times (seconds), resampled to `sampleRate`. */
+  async audioSamples(mediaId: Id, startSec: number, endSec: number, sampleRate = 16000): Promise<Float32Array> {
+    const c = await this.conformed(mediaId);
+    if (!c) return new Float32Array(0);
+    const SR = 48000;
+    const f0 = Math.max(0, Math.floor(startSec * SR)), f1 = Math.min(c.frames, Math.ceil(endSec * SR));
+    if (f1 <= f0) return new Float32Array(0);
+    const res = await fetch(mediaUrl(c.pcmPath), { headers: { Range: `bytes=${f0 * 8}-${f1 * 8 - 1}` } });
+    const buf = await res.arrayBuffer();
+    const st = new Float32Array(buf, 0, Math.floor(buf.byteLength / 4));
+    const n = st.length >> 1;
+    // Box low-pass over each output period, then pick: fine for speech analysis.
+    const ratio = SR / sampleRate, out = new Float32Array(Math.floor(n / ratio));
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      for (let k = a; k < b; k++) sum += st[2 * k]! + st[2 * k + 1]!;
+      out[i] = sum / (2 * Math.max(1, b - a));
+    }
+    return out;
+  }
+
   private peaks(s: AssetState): Promise<Int16Array | null> {
     if (!s.peaks) {
       s.peaks = (async () => {

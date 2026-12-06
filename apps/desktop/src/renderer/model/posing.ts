@@ -209,6 +209,39 @@ export function applyLipSync(o: ModelObject, target: LipSyncTarget, env: Float32
   return keys.length;
 }
 
+/**
+ * Key several blend-shape curves (0..1 per analysis frame) at once, bracketing the
+ * speech with each shape's own value and thinning keys where it barely moves.
+ */
+export function applyMorphTracks(o: ModelObject, tracks: Map<string, Float32Array>, toScene: (i: number) => Flicks | null): number {
+  o.morphs ??= {};
+  let total = 0;
+  for (const [name, curve] of tracks) {
+    const keys: { t: Flicks; v: number }[] = [];
+    let last: { t: Flicks; v: number } | null = null, skipped: { t: Flicks; v: number } | null = null;
+    for (let i = 0; i < curve.length; i++) {
+      const t = toScene(i);
+      if (t === null) continue;
+      const v = Math.round(curve[i]! * 1000) / 1000;
+      if (last && Math.abs(v - last.v) < 0.03 && i + 1 < curve.length) { skipped = { t, v }; continue; }
+      if (skipped && last && skipped.t > last.t) keys.push({ t: skipped.t, v: last.v });
+      skipped = null;
+      keys.push((last = { t, v }));
+    }
+    if (!keys.length) continue;
+    const a = (o.morphs[name] ??= constant(0));
+    const span: [Flicks, Flicks] = [keys[0]!.t, keys[keys.length - 1]!.t];
+    const rest = a.keyframes?.length ? evaluate(a, span[0]) : a.value;
+    const restAfter = a.keyframes?.length ? evaluate(a, span[1]) : a.value;
+    const kept = (a.keyframes ?? []).filter((k) => k.t < span[0] - 1 || k.t > span[1] + 1);
+    if (!kept.some((k) => k.t < span[0])) kept.push({ id: newId(), t: Math.max(0, span[0] - 1), v: rest, interp: "linear" });
+    if (!kept.some((k) => k.t > span[1])) kept.push({ id: newId(), t: span[1] + 1, v: restAfter, interp: "linear" });
+    a.keyframes = [...kept, ...keys.map((k) => ({ id: newId(), t: k.t, v: k.v, interp: "linear" as const }))].sort((x, y) => x.t - y.t);
+    total += keys.length;
+  }
+  return total;
+}
+
 /* ------------------------------- body language ------------------------------- */
 
 export interface BodyPreset { id: string; label: string; seconds: number }

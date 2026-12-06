@@ -169,6 +169,8 @@ async function parseModelWith(format: Model3DFormat, data: ArrayBuffer, url: Res
         const { VRMLoaderPlugin } = await import("@pixiv/three-vrm");
         loader.register((p) => new VRMLoaderPlugin(p) as unknown as import("three/examples/jsm/loaders/GLTFLoader.js").GLTFLoaderPlugin);
       }
+      const { withGltfDecoders } = await import("./gltf-decoders");
+      await withGltfDecoders(loader, format === "gltf" ? text(data) : data);
       const gltf = await loader.parseAsync(format === "gltf" ? text(data) : data, "");
       const vrm = (gltf.userData as { vrm?: { scene: THREE.Object3D } }).vrm;
       const root = vrm?.scene ?? gltf.scene;
