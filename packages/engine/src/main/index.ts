@@ -168,6 +168,8 @@ export function registerEngineMain(ctx: EngineMainContext): void {
     }
   });
 
+  handle("apex-engine:find-textures", async (_e, p) => findTextures(absPath(p, "path")));
+
   handle("apex-engine:probe", async (_e, p) => {
     requireFfprobe();
     return probeFile(ffprobeStatus.path, absPath(p, "path"));
@@ -367,4 +369,32 @@ export function registerEngineMain(ctx: EngineMainContext): void {
   if (ctx.isDev && !fs.existsSync(ctx.engineResourcesDir)) {
     console.warn(`[engine] resources dir missing: ${ctx.engineResourcesDir}`);
   }
+}
+
+
+const TEX_EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
+const TEX_DIR = /^(textures?|tex|maps|materials?|images?|source|sourceimages)$/i;
+
+/** Images in the model's folder, its texture-like subfolders, and texture folders next to it (e.g. ../textures). */
+export async function findTextures(modelPath: string): Promise<string[]> {
+  const dir = path.dirname(modelPath);
+  const out: string[] = [];
+  const list = async (d: string, depth: number): Promise<void> => {
+    let ents: import("node:fs").Dirent[];
+    try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (out.length >= 500) return;
+      const full = path.join(d, e.name);
+      if (e.isFile() && TEX_EXT.test(e.name)) out.push(full);
+      else if (e.isDirectory() && depth > 0 && TEX_DIR.test(e.name)) await list(full, depth - 1);
+    }
+  };
+  await list(dir, 1);
+  const parent = path.dirname(dir);
+  if (parent !== dir) {
+    let ents: import("node:fs").Dirent[] = [];
+    try { ents = await fsp.readdir(parent, { withFileTypes: true }); } catch { /* unreadable */ }
+    for (const e of ents) if (e.isDirectory() && TEX_DIR.test(e.name) && path.join(parent, e.name) !== dir) await list(path.join(parent, e.name), 1);
+  }
+  return [...new Set(out)];
 }

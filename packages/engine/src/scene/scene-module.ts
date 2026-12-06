@@ -4,7 +4,10 @@
  */
 import * as THREE from "three";
 import type { EngineEvents, Flicks, Id, MediaAsset, Project, Scene3D, Scene3DClip } from "@apex/contract";
-import { mediaUrl } from "../bridge/client";
+import { getBridge, mediaUrl } from "../bridge/client";
+import { applyTextureSets } from "./texture-sets";
+
+const TEXTURED_FORMATS = new Set(["fbx", "obj", "dae", "gltf", "glb", "3ds", "usdz"]);
 import { modelFormatFromPath } from "../core/formats";
 import type { SceneModule } from "../engine/real-engine";
 import type { SceneProvider } from "../engine/timeline-resolver";
@@ -34,7 +37,16 @@ export async function loadModelFile(path: string): Promise<LoadedModel> {
   if (!r.ok) throw new Error(`Can't read ${path} (HTTP ${r.status})`);
   const data = await r.arrayBuffer();
   const dir = dirOf(path);
-  return parseModel(format, data, (rel) => mediaUrl(joinPath(dir, rel)));
+  const model = await parseModel(format, data, (rel) => mediaUrl(joinPath(dir, rel)));
+  // Loose PBR maps named after materials (common for downloaded FBX/OBJ).
+  const bridge = getBridge();
+  if (bridge && TEXTURED_FORMATS.has(format)) {
+    try {
+      const files = await bridge.invoke("apex-engine:find-textures", path);
+      if (files.length) await applyTextureSets(model.root, files, mediaUrl);
+    } catch { /* textures are optional */ }
+  }
+  return model;
 }
 
 export class ModelCache implements ModelSource {

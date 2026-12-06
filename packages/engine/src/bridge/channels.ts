@@ -175,6 +175,8 @@ export interface InvokeMap {
   "apex-engine:hello": { args: []; result: HelloInfo };
   "apex-engine:subscribe": { args: []; result: true };
   "apex-engine:stat": { args: [path: string]; result: FileStat };
+  /** Image files near a 3D model (its folder, sibling/child texture folders). */
+  "apex-engine:find-textures": { args: [modelPath: string]; result: string[] };
   "apex-engine:probe": { args: [path: string]; result: ProbeResult };
   "apex-engine:thumbnail": { args: [req: ThumbnailRequest]; result: Uint8Array };
   "apex-engine:thumbnail-strip": { args: [key: string, path: string, height: number, hdr: boolean, maxFrames: number]; result: ThumbnailStrip };
@@ -209,6 +211,7 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   "apex-engine:hello",
   "apex-engine:subscribe",
   "apex-engine:stat",
+  "apex-engine:find-textures",
   "apex-engine:probe",
   "apex-engine:thumbnail",
   "apex-engine:thumbnail-strip",
