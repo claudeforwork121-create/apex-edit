@@ -2,6 +2,13 @@
 
 Owner: this repo is built by Claude for Charles. The editor list comes first, then the CAD work. Charles's PC is not available for testing; skip the Apple developer certificate.
 
+## Standing permissions from Charles (Dec 5, 2026)
+- Download free CC0/CC-BY test models, rigs and animations (GitHub sources), kept in the workspace for testing.
+- Add npm packages with permissive licences (MIT, Apache, BSD).
+- Publish every build as a GitHub pre-release.
+- Read-only use of his Chrome (new tabs only; no sign-ins, posts or purchases).
+- Labels must be sentence case, never all caps.
+
 ## Done
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
