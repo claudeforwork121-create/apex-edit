@@ -21,7 +21,7 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 
 ## In progress / not yet (in build order) — see HANDOFF.md
 1. 3D polish: check real FBX/USDZ/VOX files in the app. AO, bloom, DOF, HDRI, soft shadows and motion blur (exact renders) are done.
-2. `npm run fetch-resources` (the UI account owns this per the work split) (per-platform FFmpeg download with checksums).
+2. ~~`npm run fetch-resources`~~ Done (UI account): `scripts/fetch-resources.mjs`, per-platform with checksum verification; installers bundle it.
 
 ## Known limitations
 - HDR sources preview tone-mapped to SDR (Chromium converts video frames to sRGB on import).

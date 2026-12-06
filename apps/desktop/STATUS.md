@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-05 by the UI account._
+_Last updated 2026-12-05 (evening) by the UI account._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -15,5 +15,18 @@ _Last updated 2026-12-05 by the UI account._
 - **Dialogs:** export (presets, encoders, range, rate control, 10-bit, audio, progress with preview, cancel), sequence/project settings, speed/duration, keyboard shortcuts, preferences and about.
 - **Quality:** strict TypeScript, 23 unit tests, and a headless smoke test (`npm run smoke`) that clicks through every workspace and fails on any console error. CI runs all of it.
 
-## Waiting on the engine
+## Added since
+- **Sound library** (Sounds tab): scans `Documents/Apex Edit/Sound Library` (Sound Effects + Music) plus user-added folders, with categories from subfolders, search, SFX/Music/favorites, preview (loop, volume, ↑/↓/Space/Enter), and drag or double-click onto a free audio track.
+- **Branding:** the AAA-2 monogram is the app/installer/document icon and the in-app logo. Theme is soft black, with colour only on clip types and interactive UI.
+- **Installers for all three platforms**, built on every push to `main` (`.github/workflows/installers.yml`): Windows NSIS (desktop shortcut, `.apex` association), macOS dmg/zip (arm64 + x64, ad-hoc signed, so the first launch needs right-click → Open), Linux AppImage + deb. Each bundles a checksum-verified FFmpeg (`npm run fetch-resources -w @apex/engine`).
+- **Smoke test** now does a real 720p export and fails unless the file is written.
+
+## Engine (merged into main)
+Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.
+
+## Not verified yet
+- Real-hardware performance (4K 120 fps playback, NVENC export speed on the RTX 5070). Everything so far ran on software GPUs in CI.
+- Installing the built installers on a real Windows/macOS/Linux machine.
+
+## Previously waiting on the engine
 Real decode, playback, compositing, scopes, meters, 3D rendering and export all come from `packages/engine`. Until it lands, the stub engine draws a Canvas2D preview and fakes export progress.
