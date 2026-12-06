@@ -18,7 +18,7 @@ function rig() {
   return { root, animations: [clip], parts: [] };
 }
 
-function scene(keepLevel: boolean): any {
+function scene(keepLevel: boolean, groundTrack = false): any {
   return {
     id: "s", name: "S", activeCameraId: "cam", duration: F, unitScale: 1,
     environment: { background: { type: "color", color: [0, 0, 0, 1] }, ambient: z([1, 1, 1, 1]), groundPlane: { enabled: false, shadowOnly: true, height: 0 } },
@@ -26,7 +26,7 @@ function scene(keepLevel: boolean): any {
     objects: [
       { id: "m", name: "Soldier", kind: "model", mediaId: "rig", transform: tr(), visible: z(true), locked: false, materials: [], castShadow: false, receiveShadow: false, poses: {},
         animation: { clipName: "run", offset: 0, speed: z(1), loop: false, weight: z(1) } },
-      { id: "cam", name: "Gun cam", kind: "camera", parentId: "m", parentBone: "Weapon", keepLevel, transform: tr([0, 0.2, 0.5]), visible: z(true), locked: false,
+      { id: "cam", name: "Gun cam", kind: "camera", parentId: "m", parentBone: "Weapon", keepLevel, ...(groundTrack ? { groundTrack } : {}), transform: tr([0, 0.2, 0.5]), visible: z(true), locked: false,
         projection: "perspective", focalLengthMm: z(35), orthoHeight: z(10), near: 0.1, far: 100, depthOfField: { enabled: false, focusDistance: z(5), fStop: z(2.8) }, motionBlur: { enabled: false, shutterAngle: 180 } },
     ],
   };
@@ -52,5 +52,24 @@ describe("bone attachment", () => {
     g.update(F);
     const p = g.objectNode("cam")!.getWorldPosition(new THREE.Vector3());
     expect(p.toArray().map((v) => Math.round(v * 100) / 100)).toEqual([10, 1.2, 0.5]);
+  });
+  it("evaluating the same time twice keeps the animated pose (held last frame, re-renders)", () => {
+    const g = new SceneGraph(src, () => undefined);
+    g.sync(scene(false));
+    for (const t of [F, F, 2 * F, 2 * F]) {
+      g.update(t);
+      const p = g.objectNode("cam")!.getWorldPosition(new THREE.Vector3());
+      expect(p.toArray().map((v) => Math.round(v * 100) / 100)).toEqual([9.8, 1, 0.5]);
+    }
+  });
+  it("groundTrack follows the bone along the ground only (no height, no roll)", () => {
+    const g = new SceneGraph(src, () => undefined);
+    g.sync(scene(false, true));
+    g.update(F);
+    const p = g.objectNode("cam")!.getWorldPosition(new THREE.Vector3());
+    // Bone at (10, 1, 0): x/z follow, height from the model origin (0), rotation from the model (none).
+    expect(p.toArray().map((v) => Math.round(v * 100) / 100)).toEqual([10, 0.2, 0.5]);
+    const q = g.objectNode("cam")!.getWorldQuaternion(new THREE.Quaternion());
+    expect(Math.abs(q.w)).toBeCloseTo(1, 6);
   });
 });

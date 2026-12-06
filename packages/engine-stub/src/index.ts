@@ -278,6 +278,7 @@ class StubEngine implements Engine {
       frameObjects: () => undefined, setSelection: (ids) => { sel = ids; render(); }, setGizmo: () => undefined, setSnap: () => undefined,
       pick: () => null,
       getEditorCameraTransform: () => ({ position: [4, 3, 6], rotation: [-20, 35, 0], focalLengthMm: 35 }),
+      getWorldPose: () => null,
       onTransform: () => () => undefined, onSelect: () => () => undefined,
       resize: (w, h, dpr) => { canvas.width = Math.max(1, w * dpr); canvas.height = Math.max(1, h * dpr); render(); },
       dispose: () => undefined,

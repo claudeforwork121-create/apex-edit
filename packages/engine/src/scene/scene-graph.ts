@@ -8,9 +8,10 @@ import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   evaluate, flicksToSeconds, type CameraObject, type Flicks, type Id, type LightObject, type MediaAsset, type ModelObject,
-  type Scene3D, type SceneObject, type Transform3D,
+  type ObjectWorldPose, type Scene3D, type SceneObject, type Transform3D,
 } from "@apex/contract";
 import type { LoadedModel } from "./model-loader";
+import type { DofInfo } from "./dof";
 
 const DEG = Math.PI / 180;
 
@@ -147,12 +148,20 @@ export class SceneGraph {
     this.scene.updateMatrixWorld(true);
     if (this.attachToBones()) this.scene.updateMatrixWorld(true);
     for (const l of this.live.values()) {
-      if (l.data.kind !== "camera" || !l.data.lookAtId) continue;
-      const target = this.live.get(l.data.lookAtId)?.node;
-      if (!target || !l.camera) continue;
-      const p = new THREE.Vector3();
-      target.getWorldPosition(p);
-      l.camera.lookAt(p);
+      if (l.data.kind !== "camera" || !l.data.lookAtId || !l.camera) continue;
+      const p = this.aimPoint(l.data.lookAtId);
+      if (p) l.camera.lookAt(p);
+    }
+    // Autofocus: keep the focus plane on the focus target.
+    for (const l of this.live.values()) {
+      const o = l.data;
+      const dof = l.camera?.userData.dof as DofInfo | null | undefined;
+      if (o.kind !== "camera" || !dof || !o.depthOfField.focusTargetId || !l.camera) continue;
+      const p = this.aimPoint(o.depthOfField.focusTargetId, true);
+      if (!p) continue;
+      l.camera.updateMatrixWorld(true);
+      const depth = -p.applyMatrix4(l.camera.matrixWorldInverse).z;
+      if (depth > 0) dof.focus = depth;
     }
     // Environment.
     const env = s.environment;
@@ -198,7 +207,13 @@ export class SceneGraph {
       const src = bone ?? parent.node;
       const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
       src.matrixWorld.decompose(pos, quat, scl);
-      if (o.keepLevel) {
+      if (o.groundTrack) {
+        // Ground-plane movement only: height and heading from the parent object.
+        const np = new THREE.Vector3(), nq = new THREE.Quaternion(), ns = new THREE.Vector3();
+        parent.node.matrixWorld.decompose(np, nq, ns);
+        pos.y = np.y;
+        quat.copy(nq);
+      } else if (o.keepLevel) {
         const e = new THREE.Euler().setFromQuaternion(quat, "YXZ");
         quat.setFromEuler(new THREE.Euler(e.x, e.y, 0, "YXZ"));
       }
@@ -209,6 +224,48 @@ export class SceneGraph {
     };
     for (const l of this.live.values()) visit(l, 0);
     return any;
+  }
+
+  /**
+   * World point a camera aims or focuses at. Models use the centre of their
+   * current (posed) bounds, so a running character stays framed and sharp
+   * even when the motion lives in its hip bone; other objects use their origin.
+   */
+  private aimPoint(id: Id, forFocus = false): THREE.Vector3 | null {
+    const l = this.live.get(id);
+    if (!l) return null;
+    if (l.model && l.node.visible) {
+      const box = boundsOf(l.model);
+      if (!box.isEmpty()) {
+        const c = box.getCenter(new THREE.Vector3());
+        // Focus on the upper body (the face, for characters) rather than the belly.
+        if (forFocus) c.y = box.min.y + (box.max.y - box.min.y) * 0.8;
+        return c;
+      }
+    }
+    return l.node.getWorldPosition(new THREE.Vector3());
+  }
+
+  /** World pose of an object or one of its bones/parts (see SceneViewport.getWorldPose). */
+  worldPose(id: Id, bone?: string): ObjectWorldPose | null {
+    const l = this.live.get(id);
+    if (!l) return null;
+    let src: THREE.Object3D = l.node;
+    if (bone) {
+      const root = l.model;
+      const b = root ? root.getObjectByName(bone) ?? findBone(root, bone) : undefined;
+      if (!b) return null;
+      src = b;
+    }
+    src.updateWorldMatrix(true, false);
+    const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    src.matrixWorld.decompose(p, q, sc);
+    const out: ObjectWorldPose = { position: [p.x, p.y, p.z], quaternion: [q.x, q.y, q.z, q.w], scale: [sc.x, sc.y, sc.z] };
+    if (l.model) {
+      const box = boundsOf(l.model);
+      if (!box.isEmpty()) out.bounds = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
+    }
+    return out;
   }
 
   /** Bone names this object's model exposes (for the attach picker). */
@@ -269,6 +326,9 @@ export class SceneGraph {
         l.action.enabled = true;
         l.action.paused = false;
         l.action.setEffectiveWeight(Math.max(0, Math.min(1, evaluate(o.animation.weight, t))));
+        // The bones were just reset to the rest pose; make the mixer write every bone even when the
+        // value equals its previous update (same time twice, a held last frame).
+        forceMixerWrite(l.mixer);
         l.mixer.setTime(o.animation.loop ? at : Math.min(at, clip.duration - 1e-4));
       }
     } else if (l.mixer && !o.animation) {
@@ -338,7 +398,10 @@ export class SceneGraph {
     c.far = Math.max(c.near * 2, o.far);
     if ((c as THREE.PerspectiveCamera).isPerspectiveCamera) (c as THREE.PerspectiveCamera).fov = fovFromFocal(evaluate(o.focalLengthMm, t));
     else c.userData.orthoHeight = evaluate(o.orthoHeight, t);
-    c.userData.dof = o.depthOfField.enabled ? { focus: evaluate(o.depthOfField.focusDistance, t), fStop: evaluate(o.depthOfField.fStop, t) } : null;
+    const dof: DofInfo | null = o.depthOfField.enabled
+      ? { focus: evaluate(o.depthOfField.focusDistance, t), fStop: evaluate(o.depthOfField.fStop, t), focalMm: evaluate(o.focalLengthMm, t), unitScale: this.data?.unitScale || 1 }
+      : null;
+    c.userData.dof = dof;
   }
 
   /** Rough scene size (for ground plane, auto camera, grid). */
@@ -401,6 +464,41 @@ function updateLight(light: THREE.Light, o: LightObject, t: Flicks): void {
   }
 }
 
+/**
+ * three.js's PropertyMixer only writes a property when the mixed value differs
+ * from the previous update's. We reset bones to the rest pose every update
+ * (so pose overrides and explode don't accumulate), so the mixer must always
+ * write: overwrite both cached results with a sentinel so the comparison
+ * never matches. The sentinel is finite so a zero-weight blend (x * 0) stays exact.
+ */
+function forceMixerWrite(mixer: THREE.AnimationMixer): void {
+  const bindings = (mixer as unknown as { _bindings?: { buffer: ArrayLike<number> & { fill(v: number, start: number, end: number): unknown }; valueSize: number }[] })._bindings;
+  if (!Array.isArray(bindings)) return;
+  for (const b of bindings) b.buffer.fill(1e30, b.valueSize, 3 * b.valueSize);
+}
+
+/** World bounds that follow skinned poses (bones), not just the bind pose. */
+function boundsOf(root: THREE.Object3D): THREE.Box3 {
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  root.traverse((c) => {
+    const sk = c as THREE.SkinnedMesh;
+    if (sk.isSkinnedMesh) {
+      // Sample up to ~256 vertices of the posed mesh: cheap and close enough for framing.
+      const pos = sk.geometry.getAttribute("position");
+      if (!pos) return;
+      const step = Math.max(1, Math.floor(pos.count / 256));
+      for (let i = 0; i < pos.count; i += step) {
+        sk.getVertexPosition(i, v);
+        box.expandByPoint(v.applyMatrix4(sk.matrixWorld));
+      }
+    } else if ((c as THREE.Mesh).isMesh) {
+      box.expandByObject(c, false);
+    }
+  });
+  return box;
+}
+
 /** Point a perspective camera so `box` fills the view. */
 export function fitCamera(cam: THREE.PerspectiveCamera, box: THREE.Box3, dir = new THREE.Vector3(1, 0.7, 1.4)): void {
   const size = box.getSize(new THREE.Vector3()).length() || 1;
@@ -440,7 +538,7 @@ export function prepareCamera(cam: THREE.Camera, w: number, h: number): void {
 
 /** Case-insensitive bone lookup that also ignores common rig prefixes ("mixamorig:", "Bip01 "). */
 function findBone(root: THREE.Object3D, name: string): THREE.Object3D | undefined {
-  const norm = (s: string) => s.toLowerCase().replace(/^(mixamorig\d*:|bip0?1[ _]|armature[|:])/, "").replace(/[\s_.:-]/g, "");
+  const norm = (s: string) => s.toLowerCase().replace(/^(mixamorig\d*:?|bip0?1[ _]|armature[|:])/, "").replace(/[\s_.:-]/g, "");
   const want = norm(name);
   let hit: THREE.Object3D | undefined;
   root.traverse((c) => { if (!hit && c.name && norm(c.name) === want) hit = c; });

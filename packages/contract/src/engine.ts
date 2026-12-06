@@ -185,6 +185,14 @@ export interface ExportPreset {
 export type GizmoMode = "translate" | "rotate" | "scale" | "none";
 export type ViewportShading = "solid" | "material" | "rendered" | "wireframe";
 
+export interface ObjectWorldPose {
+  position: [number, number, number];
+  /** Rotation quaternion [x, y, z, w]. */
+  quaternion: [number, number, number, number];
+  scale: [number, number, number];
+  bounds?: { min: [number, number, number]; max: [number, number, number] };
+}
+
 export interface SceneViewport {
   /** Render the scene at this scene time. */
   setTime(t: Flicks): void;
@@ -201,6 +209,12 @@ export interface SceneViewport {
   pick(x: number, y: number): Id | null;
   /** Current editor camera as a transform, so the UI can "create camera from view". */
   getEditorCameraTransform(): { position: [number, number, number]; rotation: [number, number, number]; focalLengthMm: number };
+  /**
+   * World pose of an object (or of a named bone/part of a model) at the
+   * viewport's current time, for placing cameras relative to it. `bounds` is
+   * the posed world bounding box of a model. Null when not found / not loaded.
+   */
+  getWorldPose(objectId: Id, bone?: string): ObjectWorldPose | null;
   /**
    * Fired while the user drags a gizmo (live) and once at release (final=true).
    * The UI writes the final value into the project (+ keyframe if auto-key is on).

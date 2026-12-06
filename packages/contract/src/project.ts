@@ -338,6 +338,13 @@ interface SceneObjectBase {
   parentBone?: string;
   /** With parentBone: drop the bone's roll so a camera keeps the horizon level. */
   keepLevel?: boolean;
+  /**
+   * With parentBone: follow only the bone's movement along the ground. Height
+   * comes from the parent object's origin and rotation from the parent object,
+   * so a tracking camera moves with a running character without bobbing or
+   * swaying with the gait.
+   */
+  groundTrack?: boolean;
   transform: Transform3D;
   visible: Animatable<boolean>;
   locked: boolean;
@@ -374,11 +381,17 @@ export interface CameraObject extends SceneObjectBase {
   orthoHeight: Animatable<number>;
   near: number;
   far: number;
+  /**
+   * Physically based: the blur follows focal length, f-stop and focus distance
+   * on a full-frame (36x24 mm) sensor, with scene units converted to metres by
+   * Scene3D.unitScale.
+   */
   depthOfField: {
     enabled: boolean;
+    /** Scene units. Ignored while focusTargetId is set (autofocus). */
     focusDistance: Animatable<number>;
     fStop: Animatable<number>;
-    /** Optional object to track focus on. */
+    /** Optional object to keep in focus (models: their upper body; others: their origin). */
     focusTargetId?: Id;
   };
   /** Optional look-at target (camera aims at this object every frame). */

@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { Flicks, GizmoMode, Id, Project, SceneViewport, ViewportShading } from "@apex/contract";
+import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
 import { applyHdri, needsPost, PostChain, type HdriCache } from "./post";
 
@@ -131,6 +131,11 @@ export class SceneViewportImpl implements SceneViewport {
   getEditorCameraTransform(): { position: [number, number, number]; rotation: [number, number, number]; focalLengthMm: number } {
     const p = this.editorCam.position, r = new THREE.Euler().setFromQuaternion(this.editorCam.quaternion, "XYZ");
     return { position: [p.x, p.y, p.z], rotation: [r.x / DEG, r.y / DEG, r.z / DEG], focalLengthMm: focalFromFov(this.editorCam.fov) };
+  }
+
+  getWorldPose(objectId: Id, bone?: string): ObjectWorldPose | null {
+    this.syncScene();
+    return this.graph.worldPose(objectId, bone);
   }
 
   onTransform(cb: TransformCb): () => void { this.transformCbs.add(cb); return () => { this.transformCbs.delete(cb); }; }

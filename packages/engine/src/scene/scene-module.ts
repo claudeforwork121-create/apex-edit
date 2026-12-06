@@ -92,7 +92,7 @@ class OffscreenRender {
     return this.renderer;
   }
 
-  render(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, setup?: (r: THREE.WebGLRenderer) => void, settings?: { scene: Scene3D; t: Flicks }): ImageBitmap {
+  render(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, setup?: (r: THREE.WebGLRenderer) => void, settings?: { scene: Scene3D; t: Flicks; final?: boolean }): ImageBitmap {
     const r = this.get();
     r.setPixelRatio(1);
     r.setSize(w, h, false);
@@ -101,7 +101,7 @@ class OffscreenRender {
     prepareCamera(cam, w, h);
     if (settings && needsPost(settings.scene, cam)) {
       this.post ??= new PostChain(r);
-      this.post.run(scene, cam, settings.scene, settings.t, w, h);
+      this.post.run(scene, cam, settings.scene, settings.t, w, h, settings.final);
     } else r.render(scene, cam);
     return this.canvas!.transferToImageBitmap();
   }
@@ -175,14 +175,14 @@ class ClipFrames implements SceneProvider {
         r.g.update(ts);
         applyHdri(r.g.scene, r.scene, this.hdri);
         const c = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
-        const sub = this.offscreen.render(r.g.scene, c, w, h, (rr) => applyRenderSettings(rr, r.scene, ts), { scene: r.scene, t: ts });
+        const sub = this.offscreen.render(r.g.scene, c, w, h, (rr) => applyRenderSettings(rr, r.scene, ts), { scene: r.scene, t: ts, final });
         g.globalAlpha = 1 / (i + 1);
         g.drawImage(sub, 0, 0);
         sub.close();
       }
       bmp = acc.transferToImageBitmap();
     } else {
-      bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
+      bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t, final });
     }
     prev?.bmp.close();
     const version = ++this.version;

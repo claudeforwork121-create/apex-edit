@@ -25,3 +25,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## 2026-12-06 — motion tracking
 - `MediaClip.motionTracks?: MotionTrack[]`, with new types `MotionTrack` (pattern and search box sizes, samples) and `MotionTrackSample` (clip-local time, position in the displayed source frame 0..1, match score). Stored so tracks can be re-applied and edited later.
 - `Engine.getSourceFrame(mediaId, sourceTime, { maxHeight? }): Promise<ImageBitmap>`: an exact decoded source frame (no timeline effects, rotation applied) for the tracker.
+
+## 2026-12-06 — 3D camera shots
+- `SceneViewport.getWorldPose(objectId, bone?)` and type `ObjectWorldPose` (position, quaternion, scale, posed world bounds): the UI places preset cameras relative to a model or one of its bones at the current time.
+- `SceneObjectBase.groundTrack?: boolean` (with `parentBone`): follow only the bone's movement along the ground, with height and rotation from the parent object, for tracking shots that don't bob with the gait.
+- Comments only: `CameraObject.depthOfField` is physically based (full-frame sensor, metres via `unitScale`); `focusDistance` is in scene units and is overridden while `focusTargetId` is set. No change in meaning.

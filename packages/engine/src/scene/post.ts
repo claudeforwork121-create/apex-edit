@@ -1,6 +1,6 @@
 /**
- * Scene3D render extras: ambient occlusion (GTAO), bloom, depth of field from
- * the camera's focus distance / f-stop, and HDRI environments.
+ * Scene3D render extras: ambient occlusion (GTAO), bloom, physically based
+ * depth of field (see dof.ts), and HDRI environments.
  */
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -8,11 +8,11 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
-import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
+import { PhysicalDofPass, type DofInfo } from "./dof";
 import { evaluate, type Flicks, type Scene3D } from "@apex/contract";
 import { mediaUrl } from "../bridge/client";
 
-export interface DofInfo { focus: number; fStop: number }
+export type { DofInfo };
 
 export function needsPost(s: Scene3D, cam: THREE.Camera): boolean {
   return s.render.ambientOcclusion || s.render.bloom.enabled || !!cam.userData.dof;
@@ -25,11 +25,12 @@ export class PostChain {
   private render: RenderPass | null = null;
   private ao: GTAOPass | null = null;
   private bloom: UnrealBloomPass | null = null;
-  private bokeh: BokehPass | null = null;
+  private bokeh: PhysicalDofPass | null = null;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {}
 
-  run(scene: THREE.Scene, cam: THREE.Camera, s: Scene3D, t: Flicks, w: number, h: number): void {
+  /** `final` renders (export, exact frames) use a denser bokeh sample pattern. */
+  run(scene: THREE.Scene, cam: THREE.Camera, s: Scene3D, t: Flicks, w: number, h: number, final = false): void {
     const dof = cam.userData.dof as DofInfo | null | undefined;
     const key = `${w}x${h}|${s.render.ambientOcclusion}|${s.render.bloom.enabled}|${!!dof}`;
     if (key !== this.key || !this.composer) this.build(scene, cam, s, w, h, !!dof, key);
@@ -41,13 +42,10 @@ export class PostChain {
       this.bloom.threshold = s.render.bloom.threshold;
     }
     if (this.bokeh && dof) {
-      const u = (this.bokeh as unknown as { uniforms: Record<string, { value: number }> }).uniforms;
-      u.focus!.value = dof.focus;
-      // Wider apertures (small f-numbers) blur more; tuned for metre-scale scenes.
-      u.aperture!.value = 0.0025 / Math.max(0.5, dof.fStop);
-      u.maxblur!.value = 0.012;
-      (this.bokeh as unknown as { scene: THREE.Scene; camera: THREE.Camera }).scene = scene;
-      (this.bokeh as unknown as { scene: THREE.Scene; camera: THREE.Camera }).camera = cam;
+      this.bokeh.scene = scene;
+      this.bokeh.camera = cam;
+      this.bokeh.dof = dof;
+      this.bokeh.samples = final ? 256 : 96;
     }
     void t;
     c.render();
@@ -62,7 +60,7 @@ export class PostChain {
     c.addPass(this.render);
     this.ao = null; this.bloom = null; this.bokeh = null;
     if (s.render.ambientOcclusion) { this.ao = new GTAOPass(scene, cam, w, h); c.addPass(this.ao); }
-    if (dof) { this.bokeh = new BokehPass(scene, cam, { focus: 5, aperture: 0.0005, maxblur: 0.01 }); c.addPass(this.bokeh); }
+    if (dof) { this.bokeh = new PhysicalDofPass(scene, cam, w, h); c.addPass(this.bokeh); }
     if (s.render.bloom.enabled) { this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), s.render.bloom.strength, 0.4, s.render.bloom.threshold); c.addPass(this.bloom); }
     c.addPass(new OutputPass());
     this.composer = c;
