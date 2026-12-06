@@ -40,4 +40,4 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
 - `npm run typecheck && npx vitest run`
 - `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2)
 - `cd apps/desktop && npm run build && xvfb-run -a npm run smoke`
-- Push `main`, then `git push origin main:ui main:engine`. The Installers workflow publishes a `build-<n>` pre-release.
+- Push `main`, then `git push origin main:ui main:engine`. The Installers workflow publishes a `build-<n>` pre-release. To find the newest one, use `gh api 'repos/claudeforwork121-create/apex-edit/releases?per_page=30' --jq 'sort_by(.created_at) | last | .html_url'`, because the API's default order isn't chronological.
