@@ -27,7 +27,7 @@ const page = await browser.newPage();
 const logs = [];
 page.on("console", (m) => logs.push(`[${m.type()}] ${m.text()}`));
 page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
-await page.goto(`${url}/check.html`);
+await page.goto(`${url}/check.html${process.env.HASH ? "#" + process.env.HASH : ""}`);
 let result = null;
 const t0 = Date.now();
 while (Date.now() - t0 < timeout) { result = await page.evaluate(() => window.__result ?? null); if (result) break; await new Promise((r) => setTimeout(r, 200)); }

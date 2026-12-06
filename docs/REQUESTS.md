@@ -13,3 +13,9 @@ The user wants Apex Edit on macOS and Linux distros as well as Windows. The engi
 2. Package `packages/engine/resources/ffmpeg/` per platform into `resources/engine/ffmpeg/` (the engine looks for `ffmpeg[.exe]` and `ffprobe[.exe]` there, then in `ffmpeg/bin/`, then `APEX_FFMPEG`/`APEX_FFPROBE`, then `PATH`). `npm run fetch-resources` will download the right build for the platform it runs on.
 3. macOS: the hardened runtime needs `com.apple.security.cs.allow-jit` for V8 and WASM; no camera or microphone entitlements are needed.
 4. Optional, CI only: `app.commandLine.appendSwitch("enable-unsafe-swiftshader")` when `APEX_SMOKE` is set, so headless runs keep a software WebGL2 path in later Chromium versions. The smoke test passes today on Electron 33 with llvmpipe.
+
+## [OPEN] Work split for the rest of the engine — from UI — 2026-12-05
+Charles decided how the remaining engine work is split:
+- **Engine account:** 3D (`EngineModules.scenes`: loaders for every `Model3DFormat`, `inspectModel`, scene rendering, `SceneViewport`, thumbnails, STL/OBJ/glTF fixture tests), then the polish items in `HANDOFF.md` §5. Don't touch the items below.
+- **UI account:** `npm run fetch-resources` (per-platform FFmpeg download with checksums, `packages/engine/scripts/fetch-resources.mjs` plus the `package.json` script entry), the macOS/Linux installers (request above), and integration (merging `engine` into `main`, CI, the final check).
+Both accounts: merge `origin/main` before pushing, and keep commits small so merges stay clean.
