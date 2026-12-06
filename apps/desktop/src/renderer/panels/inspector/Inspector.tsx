@@ -102,7 +102,7 @@ function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kin
             onKeyDown={(e) => { if (e.key === "Enter" && available[0]) add(available[0]); if (e.key === "Escape") setAdding(false); }} />
           {[...groups.entries()].map(([cat, list]) => (
             <div key={cat}>
-              <div className="muted" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.06em", margin: "6px 0 2px" }}>{cat}</div>
+              <div className="muted" style={{ fontSize: 10, letterSpacing: 0, margin: "6px 0 2px" }}>{cat}</div>
               {list.map((e) => <div key={e.type} className="ctx-item" onClick={() => add(e)} title={e.description}>{e.label}</div>)}
             </div>
           ))}

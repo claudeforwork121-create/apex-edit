@@ -47,7 +47,7 @@ function Outliner({ scene }: { scene: Scene3D }) {
           <span style={{ width: 12, cursor: "pointer", color: "var(--text-3)" }} onClick={(e) => { e.stopPropagation(); const n = new Set(collapsed); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); setCollapsed(n); }}>{kids ? (collapsed.has(o.id) ? "▸" : "▾") : ""}</span>
           <span className="ico"><Icon name={KIND_ICON[o.kind]} /></span>
           <span className="nm">{o.name}</span>
-          {scene.activeCameraId === o.id && <span className="tag">ACTIVE</span>}
+          {scene.activeCameraId === o.id && <span className="tag">Active</span>}
           <button className="icon-btn small" title="Visible" onClick={(e) => { e.stopPropagation(); useEditor.getState().apply("Toggle visible", (d) => { const x = d.scenes.find((s) => s.id === scene.id)?.objects.find((y) => y.id === o.id); if (x) { x.visible.value = !x.visible.value; delete x.visible.keyframes; } }); }}>
             <Icon name={evaluate(o.visible, 0) ? "eye" : "eyeOff"} />
           </button>

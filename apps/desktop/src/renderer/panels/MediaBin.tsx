@@ -34,7 +34,7 @@ const Thumb = memo(function Thumb({ asset }: { asset: MediaAsset }) {
   return (
     <div className="bin-thumb">
       {asset.kind === "video" || asset.kind === "image" ? <canvas ref={ref} /> : <Icon name={KIND_ICON[asset.kind]} size={30} />}
-      <span className="kind">{asset.kind === "model3d" ? (asset.model?.format.toUpperCase() ?? "3D") : asset.kind.toUpperCase()}</span>
+      <span className="kind">{asset.kind === "model3d" ? (asset.model?.format.toUpperCase() ?? "3D") : asset.kind[0]!.toUpperCase() + asset.kind.slice(1)}</span>
       {asset.duration > 0 && <span className="badge">{fmtDur(asset.duration)}</span>}
     </div>
   );

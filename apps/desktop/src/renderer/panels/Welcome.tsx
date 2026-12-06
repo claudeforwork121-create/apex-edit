@@ -62,7 +62,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {recoverable.length > 0 && (
           <div className="recent recover">
-            <div className="muted" style={{ padding: "4px 10px 8px", textTransform: "uppercase", fontSize: 10.5, letterSpacing: "0.08em", color: "var(--warn)" }}>Recover unsaved work</div>
+            <div className="muted" style={{ padding: "4px 10px 8px", fontSize: 10.5, letterSpacing: 0, color: "var(--warn)" }}>Recover unsaved work</div>
             {recoverable.map((r) => (
               <div key={r.path} className="recent-item" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div style={{ flex: 1, minWidth: 0 }} onClick={() => { void openProjectPath(r.path, { recovered: true }).then(onClose); }}>
@@ -75,7 +75,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
           </div>
         )}
         <div className="recent">
-          <div className="muted" style={{ padding: "4px 10px 8px", textTransform: "uppercase", fontSize: 10.5, letterSpacing: "0.08em" }}>Recent projects</div>
+          <div className="muted" style={{ padding: "4px 10px 8px", fontSize: 10.5, letterSpacing: 0 }}>Recent projects</div>
           {recent.length === 0 && <div className="muted" style={{ padding: 10 }}>Nothing yet. Projects you save show up here.</div>}
           {recent.map((r) => (
             <div key={r.path} className="recent-item" onClick={() => { void openProjectPath(r.path).then(onClose); }}>

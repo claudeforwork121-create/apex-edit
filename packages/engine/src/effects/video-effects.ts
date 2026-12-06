@@ -98,6 +98,48 @@ const blurPasses = (radiusTexels: number): PassRun[] => radiusTexels < 0.3 ? [] 
 /* ------------------------------------------------------------------ */
 
 export const EFFECT_SHADERS: Record<string, { wgsl: string; glsl: string }> = {
+  gradmap: {
+    // p0=(amount, invert, gain, gamma), p1/p2/p3 = shadow/mid/highlight colours (linear rgb)
+    wgsl: `fn fx(uv: vec2f) -> vec4f {
+  let c = unpremul(S(uv));
+  var l = clamp(toEnc(vec3f(luma(c.rgb))).x * P(0).z, 0.0, 1.0);
+  l = pow(l, max(P(0).w, 0.01));
+  if (P(0).y > 0.5) { l = 1.0 - l; }
+  let lo = mix(P(1).rgb, P(2).rgb, smoothstep(0.0, 0.5, l));
+  let o = mix(lo, P(3).rgb, smoothstep(0.5, 1.0, l));
+  return premul(vec4f(mix(c.rgb, o, P(0).x), c.a));
+}`,
+    glsl: `vec4 fx(vec2 uv) {
+  vec4 c = unpremul(S(uv));
+  float l = clamp(toEnc(vec3(luma(c.rgb))).x * P(0).z, 0.0, 1.0);
+  l = pow(l, max(P(0).w, 0.01));
+  if (P(0).y > 0.5) { l = 1.0 - l; }
+  vec3 lo = mix(P(1).rgb, P(2).rgb, smoothstep(0.0, 0.5, l));
+  vec3 o = mix(lo, P(3).rgb, smoothstep(0.5, 1.0, l));
+  return premul(vec4(mix(c.rgb, o, P(0).x), c.a));
+}`,
+  },
+  scanlines: {
+    // p0=(intensity, spacing texels, roll speed (spacings/s), flicker)
+    wgsl: `fn fx(uv: vec2f) -> vec4f {
+  let c = S(uv);
+  let sp = max(P(0).y, 1.0);
+  let y = uv.y * RES().y / sp + TIME() * P(0).z;
+  let line = 0.5 + 0.5 * cos(y * 6.2831853);
+  let fl = 1.0 - P(0).w * hash12(vec2f(floor(TIME() * 30.0), SEED()));
+  let k = (1.0 - P(0).x * line) * fl;
+  return vec4f(c.rgb * k, c.a);
+}`,
+    glsl: `vec4 fx(vec2 uv) {
+  vec4 c = S(uv);
+  float sp = max(P(0).y, 1.0);
+  float y = uv.y * RES().y / sp + TIME() * P(0).z;
+  float line = 0.5 + 0.5 * cos(y * 6.2831853);
+  float fl = 1.0 - P(0).w * hash12(vec2(floor(TIME() * 30.0), SEED()));
+  float k = (1.0 - P(0).x * line) * fl;
+  return vec4(c.rgb * k, c.a);
+}`,
+  },
   mask: {
     // p0=(shape 0 rect/1 ellipse/2 path, feather px, expansion px, invert), p1=(cx, cy, w, h) box uv,
     // p2=(rotation rad, roundness 0..1, opacity 0..1, nPoints), p3=(boxW, boxH) texels. Path vertices in lut.
@@ -831,6 +873,27 @@ export const VIDEO_EFFECTS: VideoEffectImpl[] = [
   {
     descriptor: { type: "stylize.posterize", label: "Posterize", category: "Stylize", appliesTo: ["video"], params: [num("levels", "Levels", 6, 2, 64, { step: 1 })] },
     passes: (p) => [{ shader: "posterize", p: pack(Math.round(n(p, "levels", 6))) }],
+  },
+  {
+    descriptor: { type: "color.gradient-map", label: "Gradient Map", category: "Color", appliesTo: ["video"], description: "Maps brightness to a three-colour ramp: night vision phosphor, thermal, duotones.", params: [
+      pct("amount", "Amount", 100),
+      color("shadows", "Shadows", [0, 0, 0, 1]),
+      color("midtones", "Midtones", [0.18, 0.18, 0.18, 1]),
+      color("highlights", "Highlights", [1, 1, 1, 1]),
+      num("gain", "Gain", 100, 10, 400, { unit: "%" }),
+      num("gamma", "Gamma", 1, 0.2, 3, { step: 0.01 }),
+      bool("invert", "Invert (black-hot)", false),
+    ] },
+    passes: (p) => [{ shader: "gradmap", p: pack(
+      [n(p, "amount", 100) / 100, p.invert ? 1 : 0, n(p, "gain", 100) / 100, n(p, "gamma", 1)],
+      c4(p, "shadows", [0, 0, 0, 1]), c4(p, "midtones", [0.18, 0.18, 0.18, 1]), c4(p, "highlights", [1, 1, 1, 1]),
+    ) }],
+  },
+  {
+    descriptor: { type: "stylize.scanlines", label: "Scan Lines", category: "Stylize", appliesTo: ["video"], description: "Monitor / thermal sight scan lines with optional roll and flicker.", params: [
+      pct("intensity", "Intensity", 25), num("spacing", "Spacing", 3, 1, 40, { step: 0.5, unit: "px" }), num("roll", "Roll speed", 0, -20, 20, { step: 0.1 }), pct("flicker", "Flicker", 0),
+    ] },
+    passes: (p, px) => [{ shader: "scanlines", p: pack([n(p, "intensity", 25) / 100, n(p, "spacing", 3) * px, n(p, "roll"), n(p, "flicker") / 100]) }],
   },
   {
     descriptor: { type: "utility.mask", label: "Mask", category: "Utility", appliesTo: ["video"], description: "Shows only part of the clip. Stack several masks to intersect them; invert one to cut a hole.", params: [

@@ -76,9 +76,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- panels ---------- */
 .panel { flex: 1; display: flex; flex-direction: column; background: var(--bg-1); min-height: 0; min-width: 0; }
 .panel-head { height: 30px; flex: 0 0 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--line-soft); background: var(--bg-1); }
-.panel-title { font-weight: 600; color: var(--text-1); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.panel-title { font-weight: 600; color: var(--text-1); font-size: 11px; letter-spacing: 0; }
 .panel-tabs { display: flex; gap: 2px; }
-.panel-tab { border: 0; background: transparent; color: var(--text-2); padding: 5px 8px; cursor: pointer; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 2px solid transparent; }
+.panel-tab { border: 0; background: transparent; color: var(--text-2); padding: 5px 8px; cursor: pointer; font-weight: 600; font-size: 11px; letter-spacing: 0; border-bottom: 2px solid transparent; }
 .panel-tab.active { color: var(--text-0); border-bottom-color: var(--accent); }
 .panel-body { flex: 1; min-height: 0; overflow: auto; }
 .panel-head .spacer { flex: 1; }
@@ -128,7 +128,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--bg-3); bord
 .bin-thumb { aspect-ratio: 16/9; background: #000; position: relative; display: grid; place-items: center; color: var(--text-3); }
 .bin-thumb canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bin-thumb .badge { position: absolute; right: 4px; bottom: 4px; background: rgba(0, 0, 0, 0.7); border-radius: 3px; padding: 0 4px; font-family: var(--mono); font-size: 10px; color: var(--text-0); }
-.bin-thumb .kind { position: absolute; left: 4px; top: 4px; background: rgba(0, 0, 0, 0.7); border-radius: 3px; padding: 0 4px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; }
+.bin-thumb .kind { position: absolute; left: 4px; top: 4px; background: rgba(0, 0, 0, 0.7); border-radius: 3px; padding: 0 4px; font-size: 9.5px; font-weight: 700; letter-spacing: 0; }
 .bin-name { padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .bin-meta { padding: 0 6px 5px; color: var(--text-2); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drop-hint { margin: 10px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 28px 12px; text-align: center; color: var(--text-2); }
@@ -270,7 +270,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--bg-3); bord
 .progress { height: 8px; border-radius: 4px; background: var(--bg-0); overflow: hidden; }
 .progress > div { height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width 0.15s linear; }
 .shortcut-table { display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; }
-.shortcut-group { grid-column: 1 / -1; margin-top: 10px; font-weight: 650; color: var(--text-1); text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.08em; }
+.shortcut-group { grid-column: 1 / -1; margin-top: 10px; font-weight: 650; color: var(--text-1); font-size: 10.5px; letter-spacing: 0; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- context menu ---------- */
@@ -305,7 +305,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--bg-3); bord
 .scopes { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 6px; flex: 1; min-height: 0; }
 .scope { background: #000; border: 1px solid var(--line-soft); border-radius: 6px; position: relative; min-height: 0; }
 .scope canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.scope .lbl { position: absolute; left: 6px; top: 4px; color: var(--text-2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.scope .lbl { position: absolute; left: 6px; top: 4px; color: var(--text-2); font-size: 10px; letter-spacing: 0; }
 
 /* default icon sizing (more specific rules above override) */
 svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
