@@ -116,6 +116,32 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     engine.setProject(project);
     { const comp = (engine as any).comp; const px = await comp.readPixels("offline", 8, 8, { transfer: 1, gamut: "rec709", toneMap: false }); results.readPx = [...px.slice(0, 8)]; }
     results.late = [await lumaAt(engine, 37 * FD), await lumaAt(engine, 89 * FD)];
+    {
+      const z3 = (v: any) => ({ value: v });
+      const tr = { position: z3([0, 0, 0]), rotation: z3([0, 0, 0]), scale: z3([1, 1, 1]) };
+      const scene: any = { id: "sc", name: "S", objects: [
+        { id: "cam", name: "Cam", kind: "camera", transform: { ...tr, position: z3([0, 0, 5]) }, visible: z3(true), locked: false, projection: "perspective", focalLengthMm: z3(35), orthoHeight: z3(10), near: 0.1, far: 100, depthOfField: { enabled: false, focusDistance: z3(5), fStop: z3(2.8) }, motionBlur: { enabled: false, shutterAngle: 180 } },
+        { id: "l1", name: "Key", kind: "light", lightType: "directional", transform: { ...tr, position: z3([3, 5, 4]) }, visible: z3(true), locked: false, color: z3([1, 1, 1, 1]), intensity: z3(2), castShadow: true },
+        { id: "l2", name: "Fill", kind: "light", lightType: "point", transform: { ...tr, position: z3([-3, 2, 4]) }, visible: z3(true), locked: false, color: z3([1, 1, 1, 1]), intensity: z3(1), castShadow: true },
+      ], activeCameraId: "cam", environment: { background: { type: "color", color: [0.2, 0.4, 0.8, 1] }, ambient: z3([1, 1, 1, 1]), groundPlane: { enabled: true, shadowOnly: true, height: 0 } },
+        render: { toneMapping: "aces", exposure: z3(0), shadows: "soft", ambientOcclusion: false, bloom: { enabled: false, strength: 0, threshold: 1 }, antialias: "msaa4" }, duration: 10 * F, unitScale: 1 };
+      const p3 = structuredClone(project); p3.scenes = [scene];
+      (p3.sequences[0]!.videoTracks[0]!.clips as any[]).push({ id: "s3", type: "scene3d", name: "3d", start: 4 * F, duration: F, enabled: true, effects: [], sceneId: "sc", sceneIn: 0, transform: tf });
+      engine.setProject(p3);
+      P("scene-render");
+      const t0 = performance.now();
+      const bmp0: ImageBitmap = await engine.renderFrame(4 * F + FD); results.big = bmp0.width; results.bigMs = Math.round(performance.now() - t0);
+      const bmp: ImageBitmap = await engine.renderFrame(4 * F + FD, { width: 64, height: 36 });
+      const c = new OffscreenCanvas(64, 36); const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0);
+      results.scenePx = [...g.getImageData(32, 18, 1, 1).data]; results.sceneMs = Math.round(performance.now() - t0);
+      results.sceneThumb = (await engine.renderSceneThumbnail("sc", 0, 32, 18)).width;
+      P("scene-export");
+      const t1 = performance.now();
+      const h3 = engine.startExport({ sequenceId: "s", outputPath: "/o3.mp4", range: { start: 4 * F, end: 4 * F + 3 * FD }, useProxies: false, temporalSamples: 1,
+        video: { encoderId: "libx264", container: "mp4", width: 3840, height: 2160, fps: { num: 30, den: 1 }, rateControl: { mode: "cq", quality: 18 }, tenBit: false, preset: "fast", keyframeIntervalSec: 1, colorSpace: "rec709" } }, (p) => P("ep " + p.phase + " " + p.framesDone + " " + Math.round(performance.now() - t1)));
+      await h3.done; results.scene4kMs = Math.round(performance.now() - t1);
+      engine.setProject(project);
+    }
     const h = engine.startExport({ sequenceId: "s", outputPath: "/out.mp4", range: { start: 36 * FD, end: 40 * FD }, useProxies: false, temporalSamples: 1,
       video: { encoderId: "libx264", container: "mp4", width: 640, height: 360, fps: { num: 30, den: 1 }, rateControl: { mode: "cq", quality: 18 }, tenBit: false, preset: "fast", keyframeIntervalSec: 1, colorSpace: "rec709" },
       audio: { codec: "aac", bitrateKbps: 192, sampleRate: 48000, channels: 2 } }, () => undefined);

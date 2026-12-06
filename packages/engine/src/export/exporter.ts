@@ -11,6 +11,13 @@ import { TRANSFER_HLG, TRANSFER_PQ, TRANSFER_SRGB, type OutputSpec, type RawForm
 import { encoderInfo, resolveEncoder } from "./encoder-catalog";
 import { rawInputFormatFor } from "./ffmpeg-args";
 
+/** Let input, IPC and rendering tasks run between export frames. */
+const yieldToEventLoop = (): Promise<void> => new Promise((r) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); r(); };
+  ch.port2.postMessage(0);
+});
+
 class Cancelled extends Error { constructor() { super("Export cancelled"); } }
 
 export function exportOutputSpec(colorSpace: NonNullable<ExportJob["video"]>["colorSpace"]): OutputSpec {
@@ -133,6 +140,7 @@ export function createExporter(ctx: ExporterContext): (job: ExportJob, onProgres
             return px;
           }, background);
           bridge.send("apex-engine:export-data", sessionId, data);
+          await yieldToEventLoop(); // keep the UI responsive while exporting
           if (i % 4 === 3) await bridge.invoke("apex-engine:export-drain", sessionId);
           const elapsed = (performance.now() - renderStart) / 1000;
           const rate = (i + 1) / Math.max(1e-3, elapsed);

@@ -1,0 +1,382 @@
+/**
+ * Scene3D (project data) → live Three.js scene, re-evaluated at any scene
+ * time: transforms, visibility, parenting, cameras (35 mm focal length, DOF
+ * focus data, look-at), lights, materials overrides, embedded animation with
+ * per-bone pose overrides, CAD explode, environment and render settings.
+ */
+import * as THREE from "three";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import {
+  evaluate, flicksToSeconds, type CameraObject, type Flicks, type Id, type LightObject, type MediaAsset, type ModelObject,
+  type Scene3D, type SceneObject, type Transform3D,
+} from "@apex/contract";
+import type { LoadedModel } from "./model-loader";
+
+const DEG = Math.PI / 180;
+
+export interface ModelSource {
+  /** Loaded model for a media id, or null while loading / failed. */
+  get(mediaId: Id): LoadedModel | null;
+  /** Start loading (no-op when loaded or loading). */
+  request(asset: MediaAsset): Promise<LoadedModel | null>;
+  asset(mediaId: Id): MediaAsset | undefined;
+}
+
+interface Live {
+  id: Id;
+  data: SceneObject;
+  node: THREE.Object3D; // container carrying the object's transform
+  model?: THREE.Object3D;
+  modelMediaId?: Id;
+  mixer?: THREE.AnimationMixer;
+  action?: THREE.AnimationAction;
+  actionClip?: string;
+  camera?: THREE.PerspectiveCamera | THREE.OrthographicCamera;
+  light?: THREE.Light;
+  materials?: Map<THREE.Material, THREE.Material>; // original → working copy
+  explodeBase?: Map<THREE.Object3D, THREE.Vector3>;
+  restPose?: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }>;
+}
+
+/** Vertical FOV (degrees) of a full-frame (36x24 mm) camera at this focal length. */
+export const fovFromFocal = (mm: number): number => (2 * Math.atan(24 / (2 * Math.max(1, mm)))) / DEG;
+export const focalFromFov = (deg: number): number => 24 / (2 * Math.tan((deg * DEG) / 2));
+
+export class SceneGraph {
+  readonly scene = new THREE.Scene();
+  private live = new Map<Id, Live>();
+  private ambient = new THREE.AmbientLight(0xffffff, 0);
+  private ground: THREE.Mesh;
+  private readonly groundShadow = new THREE.ShadowMaterial({ opacity: 0.35 });
+  private readonly groundSolid = new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.9 });
+  private data: Scene3D | null = null;
+  /** Fallback camera when the scene has none. */
+  readonly autoCamera = new THREE.PerspectiveCamera(40, 16 / 9, 0.01, 10000);
+  /** Models still loading for the current scene. */
+  pending = 0;
+
+  constructor(private readonly models: ModelSource, private readonly onModelLoaded: () => void) {
+    this.scene.add(this.ambient);
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.35 }));
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    this.ground.visible = false;
+    this.ground.userData.apexHelper = true;
+    this.scene.add(this.ground);
+  }
+
+  get source(): Scene3D | null { return this.data; }
+
+  objectNode(id: Id): THREE.Object3D | null { return this.live.get(id)?.node ?? null; }
+  objectIdOf(o: THREE.Object3D | null): Id | null {
+    for (let n = o; n; n = n.parent) if (typeof n.userData.apexId === "string") return n.userData.apexId;
+    return null;
+  }
+  cameraOf(id: Id | undefined): THREE.Camera | null {
+    return id ? this.live.get(id)?.camera ?? null : null;
+  }
+  lights(): THREE.Light[] { return [...this.live.values()].flatMap((l) => (l.light ? [l.light] : [])); }
+  cameras(): { id: Id; camera: THREE.Camera }[] { return [...this.live.values()].flatMap((l) => (l.camera ? [{ id: l.id, camera: l.camera }] : [])); }
+
+  /** Reconcile with new scene data (cheap when unchanged). */
+  sync(scene: Scene3D): void {
+    if (scene === this.data) return;
+    this.data = scene;
+    const seen = new Set<Id>();
+    for (const o of scene.objects) {
+      seen.add(o.id);
+      let l = this.live.get(o.id);
+      if (l && l.data.kind !== o.kind) { this.remove(l); l = undefined; }
+      if (!l) l = this.create(o);
+      l.data = o;
+    }
+    for (const l of [...this.live.values()]) if (!seen.has(l.id)) this.remove(l);
+    // Parenting.
+    for (const l of this.live.values()) {
+      const parent = l.data.parentId ? this.live.get(l.data.parentId)?.node : undefined;
+      const want = parent ?? this.scene;
+      if (l.node.parent !== want) want.add(l.node);
+    }
+  }
+
+  private create(o: SceneObject): Live {
+    const node = new THREE.Group();
+    node.name = o.name;
+    node.userData.apexId = o.id;
+    const l: Live = { id: o.id, data: o, node };
+    if (o.kind === "camera") {
+      l.camera = o.projection === "orthographic" ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000) : new THREE.PerspectiveCamera(40, 16 / 9, 0.01, 1000);
+      node.add(l.camera);
+    } else if (o.kind === "light") {
+      l.light = makeLight(o);
+      node.add(l.light);
+      if ((l.light as THREE.DirectionalLight).target) node.add((l.light as THREE.DirectionalLight).target);
+    }
+    this.live.set(o.id, l);
+    this.scene.add(node);
+    return l;
+  }
+
+  private remove(l: Live): void {
+    l.node.removeFromParent();
+    l.mixer?.stopAllAction();
+    for (const m of l.materials?.values() ?? []) m.dispose();
+    this.live.delete(l.id);
+  }
+
+  /** Evaluate everything at scene time t. */
+  update(t: Flicks): void {
+    const s = this.data;
+    if (!s) return;
+    this.pending = 0;
+    for (const l of this.live.values()) {
+      const o = l.data;
+      applyTransform(l.node, o.transform, t);
+      l.node.visible = !!evaluate(o.visible, t);
+      if (o.kind === "model") this.updateModel(l, o, t);
+      else if (o.kind === "camera") this.updateCamera(l, o, t);
+      else if (o.kind === "light") updateLight(l.light!, o, t);
+    }
+    // Look-at needs world matrices of targets.
+    this.scene.updateMatrixWorld(true);
+    for (const l of this.live.values()) {
+      if (l.data.kind !== "camera" || !l.data.lookAtId) continue;
+      const target = this.live.get(l.data.lookAtId)?.node;
+      if (!target || !l.camera) continue;
+      const p = new THREE.Vector3();
+      target.getWorldPosition(p);
+      l.camera.lookAt(p);
+    }
+    // Environment.
+    const env = s.environment;
+    const bg = env.background;
+    this.scene.background = bg.type === "color" ? new THREE.Color().setRGB(bg.color[0], bg.color[1], bg.color[2], THREE.LinearSRGBColorSpace) : null;
+    const amb = evaluate(env.ambient, t);
+    this.ambient.color.setRGB(amb[0], amb[1], amb[2], THREE.LinearSRGBColorSpace);
+    this.ambient.intensity = amb[3] ?? 1;
+    if (!env.fog) this.scene.fog = null;
+    else if (!(this.scene.fog instanceof THREE.Fog)) this.scene.fog = new THREE.Fog(0, 1, 2);
+    if (env.fog && this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setRGB(env.fog.color[0], env.fog.color[1], env.fog.color[2], THREE.LinearSRGBColorSpace);
+      this.scene.fog.near = env.fog.near; this.scene.fog.far = env.fog.far;
+    }
+    const gp = env.groundPlane;
+    this.ground.visible = gp.enabled;
+    this.ground.position.y = gp.height;
+    const ext = this.extent() * 20 || 100;
+    this.ground.scale.set(ext, ext, 1);
+    this.ground.material = gp.shadowOnly ? this.groundShadow : this.groundSolid;
+    this.ground.receiveShadow = s.render.shadows !== "off";
+  }
+
+  private updateModel(l: Live, o: ModelObject, t: Flicks): void {
+    const asset = this.models.asset(o.mediaId);
+    if (l.modelMediaId !== o.mediaId) {
+      l.model?.removeFromParent();
+      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose;
+      l.modelMediaId = o.mediaId;
+    }
+    if (!l.model) {
+      const m = this.models.get(o.mediaId);
+      if (!m) {
+        if (asset) { this.pending++; void this.models.request(asset).then((r) => { if (r) this.onModelLoaded(); }); }
+        return;
+      }
+      const inst = cloneSkinned(m.root);
+      inst.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
+      });
+      l.model = inst;
+      l.node.add(inst);
+      if (m.animations.length) l.mixer = new THREE.AnimationMixer(inst);
+      l.restPose = new Map();
+      inst.traverse((c) => l.restPose!.set(c, { p: c.position.clone(), q: c.quaternion.clone(), s: c.scale.clone() }));
+    }
+    const model = l.model;
+    // Reset to rest pose so pose overrides and explode don't accumulate.
+    for (const [c, r] of l.restPose ?? []) { c.position.copy(r.p); c.quaternion.copy(r.q); c.scale.copy(r.s); }
+    model.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = o.castShadow; mesh.receiveShadow = o.receiveShadow; } });
+    // Embedded animation.
+    const loaded = this.models.get(o.mediaId);
+    if (l.mixer && o.animation && loaded) {
+      const clip = loaded.animations.find((a) => a.name === o.animation!.clipName) ?? loaded.animations[0];
+      if (clip && l.actionClip !== clip.name) {
+        l.mixer.stopAllAction();
+        l.action = l.mixer.clipAction(clip);
+        l.action.play();
+        l.actionClip = clip.name;
+      }
+      if (l.action && clip) {
+        const speed = evaluate(o.animation.speed, t);
+        let at = flicksToSeconds(t - o.animation.offset) * speed;
+        if (o.animation.loop && clip.duration > 0) at = ((at % clip.duration) + clip.duration) % clip.duration;
+        else at = Math.max(0, Math.min(clip.duration, at));
+        l.action.setEffectiveWeight(Math.max(0, Math.min(1, evaluate(o.animation.weight, t))));
+        l.mixer.setTime(at);
+      }
+    } else if (l.mixer && !o.animation) {
+      l.mixer.stopAllAction();
+      delete l.action; delete l.actionClip;
+    }
+    // Pose overrides (bones or parts by name), applied on top of the animation.
+    for (const [name, tr] of Object.entries(o.poses)) {
+      const target = model.getObjectByName(name);
+      if (!target) continue;
+      const p = evaluate(tr.position, t), r = evaluate(tr.rotation, t), sc = evaluate(tr.scale, t);
+      target.position.add(new THREE.Vector3(p[0], p[1], p[2]));
+      target.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * DEG, r[1] * DEG, r[2] * DEG, "XYZ")));
+      target.scale.multiply(new THREE.Vector3(sc[0], sc[1], sc[2]));
+    }
+    // CAD explode: push parts away from the assembly centre.
+    const explode = o.explode ? evaluate(o.explode, t) : 0;
+    if (explode > 0) {
+      if (!l.explodeBase) {
+        l.explodeBase = new Map();
+        const centre = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+        model.traverse((c) => {
+          if (!(c as THREE.Mesh).isMesh) return;
+          const cc = new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3());
+          l.explodeBase!.set(c, cc.sub(centre));
+        });
+      }
+      for (const [c, dir] of l.explodeBase) c.position.addScaledVector(dir, explode);
+    }
+    // Material overrides.
+    if (o.materials.length) {
+      l.materials ??= new Map();
+      model.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const next = mats.map((m) => {
+          const orig = (m.userData.apexOriginal as THREE.Material | undefined) ?? m;
+          const ov = o.materials.find((x) => x.target === "*" || x.target === orig.name);
+          if (!ov) return orig;
+          let w = l.materials!.get(orig);
+          if (!w) { w = orig.clone(); w.userData.apexOriginal = orig; l.materials!.set(orig, w); }
+          const sm = w as THREE.MeshStandardMaterial;
+          if (ov.baseColor && sm.color) { const c4 = evaluate(ov.baseColor, t); sm.color.setRGB(c4[0], c4[1], c4[2], THREE.LinearSRGBColorSpace); }
+          if (ov.metalness && "metalness" in sm) sm.metalness = evaluate(ov.metalness, t);
+          if (ov.roughness && "roughness" in sm) sm.roughness = evaluate(ov.roughness, t);
+          if (ov.emissive && sm.emissive) { const e = evaluate(ov.emissive, t); sm.emissive.setRGB(e[0], e[1], e[2], THREE.LinearSRGBColorSpace); }
+          if (ov.emissiveIntensity && "emissiveIntensity" in sm) sm.emissiveIntensity = evaluate(ov.emissiveIntensity, t);
+          if (ov.opacity) { const op = evaluate(ov.opacity, t); sm.opacity = op; sm.transparent = op < 1; }
+          if (ov.wireframe !== undefined && "wireframe" in sm) sm.wireframe = ov.wireframe;
+          return w;
+        });
+        mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
+      });
+    }
+  }
+
+  private updateCamera(l: Live, o: CameraObject, t: Flicks): void {
+    const cam = l.camera!;
+    if ((o.projection === "orthographic") !== (cam as THREE.OrthographicCamera).isOrthographicCamera) {
+      cam.removeFromParent();
+      l.camera = o.projection === "orthographic" ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000) : new THREE.PerspectiveCamera(40, 16 / 9, 0.01, 1000);
+      l.node.add(l.camera);
+    }
+    const c = l.camera!;
+    c.near = Math.max(1e-4, o.near);
+    c.far = Math.max(c.near * 2, o.far);
+    if ((c as THREE.PerspectiveCamera).isPerspectiveCamera) (c as THREE.PerspectiveCamera).fov = fovFromFocal(evaluate(o.focalLengthMm, t));
+    else c.userData.orthoHeight = evaluate(o.orthoHeight, t);
+    c.userData.dof = o.depthOfField.enabled ? { focus: evaluate(o.depthOfField.focusDistance, t), fStop: evaluate(o.depthOfField.fStop, t) } : null;
+  }
+
+  /** Rough scene size (for ground plane, auto camera, grid). */
+  extent(): number {
+    const box = new THREE.Box3();
+    for (const l of this.live.values()) if (l.model) box.expandByObject(l.model);
+    return box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
+  }
+
+  /** Frame all models with the auto camera. */
+  frameAuto(aspect: number): THREE.PerspectiveCamera {
+    const cam = this.autoCamera;
+    cam.aspect = aspect;
+    const box = new THREE.Box3();
+    for (const l of this.live.values()) if (l.model && l.node.visible) box.expandByObject(l.model);
+    fitCamera(cam, box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)) : box);
+    return cam;
+  }
+
+  dispose(): void {
+    for (const l of [...this.live.values()]) this.remove(l);
+  }
+}
+
+export function applyTransform(node: THREE.Object3D, tr: Transform3D, t: Flicks): void {
+  const p = evaluate(tr.position, t), r = evaluate(tr.rotation, t), s = evaluate(tr.scale, t);
+  node.position.set(p[0], p[1], p[2]);
+  node.rotation.set(r[0] * DEG, r[1] * DEG, r[2] * DEG, "XYZ");
+  node.scale.set(s[0], s[1], s[2]);
+}
+
+function makeLight(o: LightObject): THREE.Light {
+  switch (o.lightType) {
+    case "directional": { const d = new THREE.DirectionalLight(); d.position.set(0, 0, 0); d.target.position.set(0, 0, -1); return d; }
+    case "point": return new THREE.PointLight();
+    case "spot": { const s = new THREE.SpotLight(); s.target.position.set(0, 0, -1); return s; }
+    case "area": return new THREE.RectAreaLight(0xffffff, 1, o.areaSize?.[0] ?? 1, o.areaSize?.[1] ?? 1);
+    default: return new THREE.HemisphereLight(0xffffff, 0x444444);
+  }
+}
+
+function updateLight(light: THREE.Light, o: LightObject, t: Flicks): void {
+  const c = evaluate(o.color, t);
+  light.color.setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace);
+  light.intensity = evaluate(o.intensity, t);
+  light.castShadow = o.castShadow && !(light as THREE.RectAreaLight).isRectAreaLight && !(light as THREE.HemisphereLight).isHemisphereLight;
+  if ((light as THREE.PointLight).isPointLight || (light as THREE.SpotLight).isSpotLight) {
+    const pl = light as THREE.PointLight;
+    pl.distance = o.range ? evaluate(o.range, t) : 0;
+  }
+  if ((light as THREE.SpotLight).isSpotLight) {
+    const sl = light as THREE.SpotLight;
+    sl.angle = (o.spotAngle ? evaluate(o.spotAngle, t) : 30) * DEG;
+    sl.penumbra = o.spotPenumbra ? evaluate(o.spotPenumbra, t) : 0.2;
+  }
+  if (light.castShadow && (light as THREE.DirectionalLight).shadow) {
+    const sh = (light as THREE.DirectionalLight).shadow;
+    sh.mapSize.set(2048, 2048);
+    sh.bias = -0.0005;
+  }
+}
+
+/** Point a perspective camera so `box` fills the view. */
+export function fitCamera(cam: THREE.PerspectiveCamera, box: THREE.Box3, dir = new THREE.Vector3(1, 0.7, 1.4)): void {
+  const size = box.getSize(new THREE.Vector3()).length() || 1;
+  const centre = box.getCenter(new THREE.Vector3());
+  const dist = (size / 2) / Math.tan((cam.fov * DEG) / 2) * 1.15;
+  cam.position.copy(centre).addScaledVector(dir.normalize(), dist);
+  cam.near = Math.max(1e-4, dist / 1000);
+  cam.far = dist * 100 + size * 10;
+  cam.lookAt(centre);
+  cam.updateProjectionMatrix();
+}
+
+/** Apply a Scene3D's render settings to a renderer. */
+export function applyRenderSettings(r: THREE.WebGLRenderer, s: Scene3D, t: Flicks): void {
+  const map = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping, none: THREE.NoToneMapping } as const;
+  r.toneMapping = map[s.render.toneMapping] ?? THREE.ACESFilmicToneMapping;
+  r.toneMappingExposure = Math.pow(2, evaluate(s.render.exposure, t));
+  r.shadowMap.enabled = s.render.shadows !== "off";
+  r.shadowMap.type = s.render.shadows === "soft" ? THREE.VSMShadowMap : THREE.PCFShadowMap;
+}
+
+/** Make an aspect-correct camera from a scene camera for a w×h render. */
+export function prepareCamera(cam: THREE.Camera, w: number, h: number): void {
+  const aspect = w / Math.max(1, h);
+  if ((cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    const p = cam as THREE.PerspectiveCamera;
+    p.aspect = aspect;
+    p.updateProjectionMatrix();
+  } else if ((cam as THREE.OrthographicCamera).isOrthographicCamera) {
+    const o = cam as THREE.OrthographicCamera;
+    const hh = (Number(o.userData.orthoHeight) || 10) / 2;
+    o.top = hh; o.bottom = -hh; o.left = -hh * aspect; o.right = hh * aspect;
+    o.updateProjectionMatrix();
+  }
+}

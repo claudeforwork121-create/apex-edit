@@ -18,7 +18,7 @@ const urlPlugin = { name: "url", setup(b) {
     return { contents: `export default ${JSON.stringify("/" + name)};`, loader: "js" };
   });
 } };
-await build({ entryPoints: [entry], bundle: true, format: "esm", outfile: `${www}/check.js`, target: "chrome130", logLevel: "error", loader: { ".wasm": "file" }, define: { "import.meta.env": "{}" }, plugins: [urlPlugin] });
+await build({ entryPoints: [entry], bundle: true, format: "esm", outfile: `${www}/check.js`, target: "chrome130", logLevel: "error", loader: { ".wasm": "file" }, define: { "import.meta.env": "{}" }, plugins: [urlPlugin], external: ["fs", "path", "crypto"] });
 fs.writeFileSync(`${www}/check.html`, '<!doctype html><body><canvas id="c" width="640" height="360"></canvas><script type="module" src="check.js"></script></body>');
 const { server, url } = await serve(www);
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: true,
