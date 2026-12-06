@@ -50,7 +50,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .app { display: grid; grid-template-rows: 40px 1fr 24px; height: 100%; }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; }
-.brand-mark { width: 18px; height: 18px; border-radius: 4px; background: linear-gradient(135deg, var(--accent), #8a56c9); }
+.brand-mark { width: 22px; height: 22px; display: block; }
 .ws-tabs { display: flex; gap: 2px; margin-left: 12px; background: var(--bg-2); border-radius: 7px; padding: 2px; }
 .ws-tab { padding: 4px 12px; border-radius: 5px; border: 0; background: transparent; color: var(--text-1); cursor: pointer; }
 .ws-tab.active { background: var(--bg-4); color: var(--text-0); }

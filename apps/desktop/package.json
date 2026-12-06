@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "dist:win": "node scripts/prepare-dist.mjs && npm run build && electron-builder --win --x64 --publish never",
     "smoke": "node scripts/smoke.mjs",
-    "icon": "python3 scripts/make-icon.py"
+    "icon": "bash scripts/make-icon.sh"
   },
   "devDependencies": {
     "@apex/contract": "*",
