@@ -11,9 +11,9 @@ import { snapDown } from "./program-player";
 
 /** Audio for the source monitor (implemented by the audio engine). */
 export interface SourceAudio {
-  start(asset: MediaAsset, t: Flicks, rate: number): void;
-  stop(): void;
-  heardTime(): Flicks | null;
+  startSource(asset: MediaAsset, t: Flicks, rate: number): void;
+  stopSource(): void;
+  sourceHeardTime(): Flicks | null;
 }
 
 type Drawable = CanvasImageSource & { readonly width?: number };
@@ -75,7 +75,7 @@ export class SourceMonitor implements SourcePlayer {
     this.t = snapDown(this.currentTime(), this.fd);
     this.rate = 0;
     this.clock.set(this.t, 0);
-    this.audio?.stop();
+    this.audio?.stopSource();
     this.dirty = true;
     this.schedule();
   }
@@ -89,7 +89,7 @@ export class SourceMonitor implements SourcePlayer {
     this.t = t;
     this.rate = rate;
     this.clock.set(t, rate);
-    this.audio?.start(this.asset, t, rate);
+    this.audio?.startSource(this.asset, t, rate);
     this.schedule();
   }
 
@@ -97,7 +97,7 @@ export class SourceMonitor implements SourcePlayer {
     const target = Math.max(0, Math.min(Math.round(t), Math.max(0, this.duration - (this.asset.kind === "video" ? this.fd : 0))));
     this.t = target;
     this.clock.set(target, this.rate);
-    if (this.rate !== 0) this.audio?.start(this.asset, target, this.rate);
+    if (this.rate !== 0) this.audio?.startSource(this.asset, target, this.rate);
     this.dirty = true;
     this.exact = false;
     const p = new Promise<void>((resolve) => this.waiters.push({ t: target, resolve }));
@@ -126,7 +126,7 @@ export class SourceMonitor implements SourcePlayer {
     if (this.disposed) return;
     this.disposed = true;
     if (this.raf) cancelAnimationFrame(this.raf);
-    this.audio?.stop();
+    this.audio?.stopSource();
     this.video?.source.close();
     this.poster?.close();
     this.listeners.clear();
@@ -137,7 +137,7 @@ export class SourceMonitor implements SourcePlayer {
   /* ---------------------------------------------------------------- */
 
   private currentTime(): Flicks {
-    const heard = this.rate !== 0 ? this.audio?.heardTime() : null;
+    const heard = this.rate !== 0 ? this.audio?.sourceHeardTime() : null;
     if (heard !== null && heard !== undefined) { this.clock.set(heard, this.rate); return heard; }
     return this.clock.time();
   }
@@ -179,7 +179,7 @@ export class SourceMonitor implements SourcePlayer {
   private pauseAt(t: Flicks): void {
     this.rate = 0;
     this.clock.set(t, 0);
-    this.audio?.stop();
+    this.audio?.stopSource();
   }
 
   /** Returns false while waiting for the exact frame. */

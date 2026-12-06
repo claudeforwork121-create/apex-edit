@@ -26,7 +26,7 @@ export const AUDIO_EFFECTS: EffectDescriptor[] = [
     num("mix", "Mix", 25, 0, 100, { unit: "%" }), num("room", "Room size", 60, 0, 100, { unit: "%" }),
     num("damping", "Damping", 50, 0, 100, { unit: "%" }), num("preDelay", "Pre-delay", 20, 0, 200, { unit: "ms" }), num("width", "Width", 100, 0, 100, { unit: "%" }),
   ] },
-  { type: "audio.denoise", label: "De-noise", category: "Audio", appliesTo: ["audio"], description: "Spectral noise reduction (learns the noise floor).", params: [
+  { type: "audio.denoise", label: "De-noise", category: "Audio", appliesTo: ["audio"], description: "Downward expander that learns the noise floor and pulls hiss and room tone down between words.", params: [
     num("reduction", "Reduction", 12, 0, 40, { unit: "dB" }), num("sensitivity", "Sensitivity", 50, 0, 100, { unit: "%" }),
   ] },
   { type: "audio.gain", label: "Gain", category: "Audio", appliesTo: ["audio"], params: [db("gain", "Gain", 0, -60, 24)] },

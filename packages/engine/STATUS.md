@@ -16,8 +16,8 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 - **renderFrame** (exact, full-res originals, LUTs and stabilization awaited), **scopes** (waveform, parade, vectorscope, histogram), **source monitor**, **hardware decode capability probing**, text rendering.
 - **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
-## Not yet (in build order)
-1. Audio: AudioWorklet mixer, audio effect DSP, meters, A/V sync on the audio clock. Playback is silent until then.
+## In progress / not yet (in build order) — see HANDOFF.md
+1. Audio: the mixer (sample-exact, unit-tested), DSP for all 8 audio effects, AudioWorklet output, meters and A/V sync are written and wired in, but not yet verified in a browser. See HANDOFF.md for the open seek bug.
 2. Export: `startExport` currently rejects with "Export is unavailable in this session".
 3. 3D: `createSceneViewport` rejects with a message, scene clips render nothing, and 3D import needs this milestone.
 4. `npm run fetch-resources` (per-platform FFmpeg download with checksums).

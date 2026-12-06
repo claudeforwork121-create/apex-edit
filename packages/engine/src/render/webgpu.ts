@@ -79,6 +79,10 @@ export class WebGPUCompositor implements Compositor {
     this.sampler = device.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     this.ring = device.createBuffer({ size: UNIFORM_RING, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.zeroTex = device.createTexture({ size: { width: 1, height: 1 }, format: ACC_FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    let reported = 0;
+    device.addEventListener("uncapturederror", (ev) => {
+      if (reported++ < 3) console.warn(`[engine] WebGPU validation error: ${(ev as GPUUncapturedErrorEvent).error.message}`);
+    });
     device.lost.then((info) => { if (!this.disposed) this.onDeviceLost?.(info.message || info.reason || "device lost"); }).catch(() => undefined);
   }
 

@@ -7,9 +7,12 @@
  *   await engine.init({ programCanvas });
  */
 import type { CreateEngine, Engine } from "@apex/contract";
+import { AudioEngine } from "./audio/audio-engine";
 import { RealEngine, type EngineModules } from "./engine/real-engine";
 
-const modules: EngineModules = {};
+const modules: EngineModules = {
+  audio: (ctx) => AudioEngine.create({ ...(ctx.audioContext ? { audioContext: ctx.audioContext } : {}), media: ctx.media, emit: ctx.emit }),
+};
 
 const createEngine: CreateEngine = (): Engine => new RealEngine(modules);
 
