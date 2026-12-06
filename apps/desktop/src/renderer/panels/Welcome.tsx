@@ -16,7 +16,21 @@ const STARTERS = [
 export function Welcome({ onClose }: { onClose: () => void }) {
   const [recent, setRecent] = useState<{ path: string; name: string; openedAt: string }[]>([]);
   const [starter, setStarter] = useState(0);
+  const [recoverable, setRecoverable] = useState<{ path: string; projectId: string; name: string; at: string }[]>([]);
   useEffect(() => { void window.apex.getRecentProjects().then(setRecent).catch(() => setRecent([])); }, []);
+  useEffect(() => {
+    void (async () => {
+      const list = await window.apex.listAutosaves().catch(() => []);
+      const out: typeof recoverable = [];
+      for (const a of list.slice(0, 8)) {
+        try {
+          const p = JSON.parse(await window.apex.readTextFile(a.path)) as { name?: string };
+          out.push({ path: a.path, projectId: a.projectId, name: p.name ?? "Untitled Project", at: new Date(a.mtimeMs).toLocaleString() });
+        } catch { /* unreadable autosave: skip */ }
+      }
+      setRecoverable(out);
+    })();
+  }, []);
 
   const start = () => {
     const s = STARTERS[starter]!;
@@ -45,6 +59,21 @@ export function Welcome({ onClose }: { onClose: () => void }) {
             <button className="btn ghost" onClick={onClose}>Skip</button>
           </div>
         </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {recoverable.length > 0 && (
+          <div className="recent recover">
+            <div className="muted" style={{ padding: "4px 10px 8px", textTransform: "uppercase", fontSize: 10.5, letterSpacing: "0.08em", color: "var(--warn)" }}>Recover unsaved work</div>
+            {recoverable.map((r) => (
+              <div key={r.path} className="recent-item" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }} onClick={() => { void openProjectPath(r.path, { recovered: true }).then(onClose); }}>
+                  <div>{r.name}</div>
+                  <div className="p">Autosaved {r.at} — click to restore, then Save</div>
+                </div>
+                <button className="btn ghost" title="Discard this autosave" onClick={() => { void window.apex.removeAutosave(r.projectId).then(() => setRecoverable((l) => l.filter((x) => x.path !== r.path))); }}>Discard</button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="recent">
           <div className="muted" style={{ padding: "4px 10px 8px", textTransform: "uppercase", fontSize: 10.5, letterSpacing: "0.08em" }}>Recent projects</div>
           {recent.length === 0 && <div className="muted" style={{ padding: 10 }}>Nothing yet. Projects you save show up here.</div>}
@@ -54,6 +83,7 @@ export function Welcome({ onClose }: { onClose: () => void }) {
               <div className="p">{r.path}</div>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

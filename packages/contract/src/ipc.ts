@@ -34,6 +34,10 @@ export interface ApexBridge {
   getRecentProjects(): Promise<{ path: string; name: string; openedAt: string }[]>;
   addRecentProject(path: string, name: string): Promise<void>;
   getAutosaveDir(): Promise<string>;
+  /** Autosaves left behind (crash or force-quit), newest first. */
+  listAutosaves(): Promise<{ path: string; projectId: string; mtimeMs: number; sizeBytes: number }[]>;
+  /** Delete one autosave (only files inside the autosave folder). */
+  removeAutosave(projectId: string): Promise<void>;
   /** The user's Videos folder (default export location). */
   getDefaultExportDir(): Promise<string>;
 

@@ -273,7 +273,7 @@ function ClipInspector({ clipId }: { clipId: string }) {
   );
 }
 
-export function Inspector() {
+export function Inspector({ header }: { header?: React.ReactNode } = {}) {
   const selected = useEditor((s) => s.selectedClips);
   const workspace = useEditor((s) => s.workspace);
   const selectedObjects = useEditor((s) => s.selectedObjects);
@@ -286,7 +286,7 @@ export function Inspector() {
 
   return (
     <div className="panel">
-      <div className="panel-head"><span className="panel-title">Inspector</span><span className="spacer" />
+      <div className="panel-head">{header ?? <span className="panel-title">Inspector</span>}<span className="spacer" />
         {workspace !== "scene" && selected.length > 1 && <span className="muted">{selected.length} selected</span>}
       </div>
       <div className="panel-body">

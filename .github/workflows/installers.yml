@@ -65,13 +65,31 @@ jobs:
             apps/desktop/release/*.deb
           if-no-files-found: error
 
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+  # Every push to main publishes a numbered pre-release with all installers,
+  # so each build stays downloadable. Tags (v*) publish a normal release.
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            apps/desktop/release/*.exe
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/*.AppImage
-            apps/desktop/release/*.deb
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Apex Edit build {0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          make_latest: true
+          body: |
+            Automatic build of `${{ github.sha }}` from `${{ github.ref_name }}`.
+
+            - **Windows:** `Apex-Edit-Setup-*.exe` (installs with a desktop icon)
+            - **macOS:** `*-mac-arm64.dmg` (Apple Silicon) or `*-mac-x64.dmg` (Intel). First launch: right-click the app, then Open.
+            - **Linux:** `.AppImage` (any distro) or `.deb` (Ubuntu/Debian)
+          files: dist/**/*

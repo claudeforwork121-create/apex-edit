@@ -9,7 +9,7 @@ import { Icon } from "./ui/icons";
 import { LeftPanel } from "./panels/LeftPanel";
 import { MediaBin } from "./panels/MediaBin";
 import { Monitor } from "./panels/Monitor";
-import { Inspector } from "./panels/inspector/Inspector";
+import { RightPanel } from "./panels/RightPanel";
 import { Timeline } from "./panels/timeline/Timeline";
 import { AudioMeters } from "./panels/AudioMeters";
 import { Scopes } from "./panels/Scopes";
@@ -83,7 +83,7 @@ function EditLayout({ left }: { left: "media" | "scopes" }) {
         {left === "media" ? <LeftPanel /> : <Scopes />}
         <Split dir="row" initial={330} min={240} persistKey="inspector" second>
           <Monitor />
-          <Inspector />
+          <RightPanel />
         </Split>
       </Split>
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
@@ -110,6 +110,7 @@ export function App() {
       if (!st.dirty) return true;
       const choice = await window.apex.askSaveChanges(st.project.name);
       if (choice === "save") return saveProjectCmd(false);
+      if (choice === "discard") await window.apex.removeAutosave(st.project.id).catch(() => undefined);
       return choice === "discard";
     });
   }, []);
@@ -157,7 +158,7 @@ export function App() {
               <MediaBin />
               <SceneEditor />
             </Split>
-            <Inspector />
+            <RightPanel />
           </Split>
         )}
       </div>

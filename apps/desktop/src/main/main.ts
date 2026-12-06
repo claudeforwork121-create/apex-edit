@@ -315,6 +315,23 @@ function registerIpc(settings: Settings) {
     return dir;
   });
   ipcMain.handle("apex:videos-dir", () => app.getPath("videos"));
+  const autosaveDir = () => path.join(app.getPath("userData"), "Autosave");
+  ipcMain.handle("apex:autosave-list", async () => {
+    const dir = autosaveDir();
+    let names: string[] = [];
+    try { names = await fsp.readdir(dir); } catch { return []; }
+    const out: { path: string; projectId: string; mtimeMs: number; sizeBytes: number }[] = [];
+    for (const n of names) {
+      if (!n.endsWith(".apex")) continue;
+      try { const st = await fsp.stat(path.join(dir, n)); out.push({ path: path.join(dir, n), projectId: n.replace(/\.apex$/, ""), mtimeMs: st.mtimeMs, sizeBytes: st.size }); } catch { /* gone */ }
+    }
+    return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  });
+  ipcMain.handle("apex:autosave-remove", async (_e, id: string) => {
+    const safe = String(id).replace(/[^A-Za-z0-9_-]/g, "");
+    if (!safe) return;
+    await fsp.rm(path.join(autosaveDir(), `${safe}.apex`), { force: true });
+  });
   ipcMain.handle("apex:sound-library-dir", async () => {
     const root = path.join(app.getPath("documents"), "Apex Edit", "Sound Library");
     for (const sub of ["Sound Effects", "Music"]) await fsp.mkdir(path.join(root, sub), { recursive: true });

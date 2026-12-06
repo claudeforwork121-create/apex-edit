@@ -8,3 +8,4 @@ Added `ApexBridge.writeBinaryFile(path, data)` (additive) for exporting still fr
 Added `ApexBridge.askSaveChanges(name)` (additive) for a native Save / Don't Save / Cancel prompt.
 Added `ApexBridge.getDefaultExportDir()` (additive).
 Added `ApexBridge.getSoundLibraryDir()`, `scanAudioFiles(roots)` and `openFolder(path)` (additive) for the sound library panel.
+Added `ApexBridge.listAutosaves()` and `removeAutosave(projectId)` (additive) for crash recovery.

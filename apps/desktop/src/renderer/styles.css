@@ -332,3 +332,39 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .sound-row .star { color: var(--text-3); font-size: 13px; }
 .sound-row .star.active { color: var(--key); background: transparent; }
 .sound-progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; }
+
+/* ---------- history ---------- */
+.history-row { padding: 6px 12px; border-bottom: 1px solid var(--line-soft); cursor: pointer; color: var(--text-1); }
+.history-row:hover { background: var(--bg-2); }
+.history-row.current { background: var(--accent-soft); color: var(--text-0); font-weight: 600; }
+.history-row.redo { color: var(--text-3); font-style: italic; }
+.bin-crumbs { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 10px; border-bottom: 1px solid var(--line-soft); font-size: 11px; }
+.bin-crumbs .crumb { cursor: pointer; color: var(--text-1); }
+.bin-crumbs .crumb:hover { color: var(--text-0); text-decoration: underline; }
+.bin-item.folder .bin-thumb { color: var(--warn); background: var(--bg-2); }
+
+/* ---------- mixer ---------- */
+.mixer { display: flex; flex-direction: column; }
+.mix-strips { display: flex; gap: 6px; padding: 8px; overflow-x: auto; flex: 1; min-height: 0; align-items: stretch; }
+.mix-strip { flex: 0 0 86px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px; }
+.mix-strip.master { flex-basis: 96px; border-color: var(--line); }
+.mix-strip.muted-track { opacity: 0.55; }
+.mix-name { font-weight: 600; font-size: 11px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-pan { display: flex; flex-direction: column; align-items: center; width: 100%; font-size: 10px; }
+.mix-pan input { width: 70px; }
+.mix-fader { flex: 1; display: flex; gap: 4px; min-height: 120px; }
+.mix-fader input.vertical { writing-mode: vertical-lr; direction: rtl; width: 22px; height: 100%; }
+.mix-scale { display: flex; flex-direction: column; justify-content: space-between; font-size: 9px; color: var(--text-3); font-family: var(--mono); }
+.mix-buttons { display: flex; gap: 4px; }
+.mix-buttons .icon-btn { font-weight: 700; font-size: 11px; border: 1px solid var(--line); }
+.mix-db { font-family: var(--mono); font-size: 10.5px; }
+.mix-add { flex: 0 0 34px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer; display: grid; place-items: center; }
+.mix-add:hover { color: var(--text-0); border-color: var(--text-2); }
+.mix-master-meter { flex: 1; display: flex; gap: 4px; width: 30px; min-height: 120px; }
+.mix-master-meter .meter { flex: 1; background: #000; border-radius: 2px; position: relative; overflow: hidden; }
+
+/* clip volume rubber band */
+.clip-vol { position: absolute; left: 0; right: 0; top: 16px; bottom: 0; z-index: 4; overflow: visible; }
+.clip-vol .band { fill: none; stroke: #f5c542; stroke-width: 1.5; }
+.clip-vol .hit { fill: none; stroke: transparent; stroke-width: 10; cursor: ns-resize; pointer-events: stroke; }
+.clip-vol .kf { fill: #f5c542; stroke: #000; stroke-width: 1; cursor: grab; pointer-events: all; }

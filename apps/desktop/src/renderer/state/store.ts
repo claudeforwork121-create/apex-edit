@@ -56,8 +56,10 @@ export interface EditorState {
   beginGesture: () => void;
   commitGesture: (label: string) => void;
   cancelGesture: () => void;
-  undo: () => void;
-  redo: () => void;
+  undo: (silent?: boolean) => void;
+  redo: (silent?: boolean) => void;
+  /** Jump through history: negative = undo n steps, positive = redo n steps. */
+  travel: (steps: number) => void;
 
   loadProject: (p: Project, path: string | null) => void;
   markSaved: (path: string) => void;
@@ -134,19 +136,22 @@ export const useEditor = create<EditorState>()((set, get) => ({
     gestureBase = null;
   },
 
-  undo: () => {
+  undo: (silent) => {
     const { past, future, project } = get();
     const prev = past[past.length - 1];
     if (!prev) return;
     set({ project: prev.project, past: past.slice(0, -1), future: [{ project, label: prev.label }, ...future], dirty: true, lastMergeKey: null });
-    get().toast("info", `Undo: ${prev.label}`);
+    if (!silent) get().toast("info", `Undo: ${prev.label}`);
   },
-  redo: () => {
+  redo: (silent) => {
     const { past, future, project } = get();
     const next = future[0];
     if (!next) return;
     set({ project: next.project, future: future.slice(1), past: [...past, { project, label: next.label }], dirty: true, lastMergeKey: null });
-    get().toast("info", `Redo: ${next.label}`);
+    if (!silent) get().toast("info", `Redo: ${next.label}`);
+  },
+  travel: (steps) => {
+    for (let i = 0; i < Math.abs(steps); i++) { if (steps < 0) get().undo(true); else get().redo(true); }
   },
 
   loadProject: (p, path) => set({

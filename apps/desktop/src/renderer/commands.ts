@@ -34,6 +34,7 @@ async function confirmDiscard(): Promise<boolean> {
   if (!ed().dirty) return true;
   const choice = await window.apex.askSaveChanges(ed().project.name);
   if (choice === "save") return saveProjectCmd(false);
+  if (choice === "discard") void window.apex.removeAutosave(ed().project.id).catch(() => undefined);
   return choice === "discard";
 }
 
@@ -42,7 +43,7 @@ export async function newProjectCmd() {
   ed().loadProject(newProject(), null);
 }
 
-export async function openProjectPath(path: string) {
+export async function openProjectPath(path: string, opts: { recovered?: boolean } = {}) {
   try {
     const text = await window.apex.readTextFile(path);
     const p = JSON.parse(text) as Project;
@@ -59,8 +60,9 @@ export async function openProjectPath(path: string) {
       }
       media.push({ ...m, offline: true });
     }
-    ed().loadProject({ ...p, media }, path);
-    await window.apex.addRecentProject(path, p.name);
+    ed().loadProject({ ...p, media }, opts.recovered ? null : path);
+    if (opts.recovered) useEditor.setState({ dirty: true });
+    else await window.apex.addRecentProject(path, p.name);
     const offline = media.filter((m) => m.offline).length;
     if (offline) ed().toast("warning", `${offline} media file${offline > 1 ? "s are" : " is"} offline`, "Right-click them in the Media panel to relink.");
     else ed().toast("success", `Opened ${p.name}`);
@@ -96,6 +98,7 @@ export async function saveProjectCmd(saveAs = false): Promise<boolean> {
   try {
     await window.apex.writeTextFile(path, await serialize(path));
     ed().markSaved(path);
+    void window.apex.removeAutosave(ed().project.id).catch(() => undefined);
     await window.apex.addRecentProject(path, ed().project.name);
     ed().toast("success", "Saved");
     return true;
