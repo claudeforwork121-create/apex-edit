@@ -84,13 +84,18 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - `tools/headless/e2e-formats.ts` loads and renders USDZ (textured), USDA, two MagicaVoxel VOX files (one 359k triangles) and two STEP files (a cube and the CAx-IF AS1 assembly, 18 bodies with colours) through OpenCascade. All pass.
   - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
 
+- Map library, part 2 (Dec 6, UI account):
+  - Sun shadows fitted to the camera view every frame (`scene/shadow-fit.ts`): view slice clipped to the scene, casters behind the view included, texel-snapped, 2048 or 4096 maps. Before this, directional shadows covered a fixed 10 m box.
+  - Map thumbnails: `Engine.renderModelPoster(id, w, h, { framing: "map" })`, a closer three-quarter aerial with sun and shadows (the Maps tab uses it; "Render new thumbnail" refreshes old ones).
+  - Large models (over 1M triangles) load as spatial chunks with two meshoptimizer LOD levels (`scene/large-model.ts`); lower levels are `userData.lodLevel > 0` and are skipped by triangle counts, snapping and the path tracer. `e2e-bigmap.ts`: a 1.6M-triangle map draws 0.54M triangles at eye level, frame time halved, snapping exact.
+  - Starter maps v2: tiling detail textures generated from noise (`starter-maps/textures.ts`: sand, grass, asphalt, concrete, plaster, brick, bark, wood, rock, tile; albedo detail, normal and roughness maps, world-projected UVs), and closed doors as posable "Door n" parts (building fronts, interior offices). Map objects accept poses on named parts, so a door can be keyed open (`e2e-maps.ts` swings one 90° and back).
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 - CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
-- CLAIMED 4 (map library part 2: thumbnails, large-map LODs, map shadows, starter textures; not the physics colliders) by live session (UI account) 2026-12-06T22:40Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -100,7 +105,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 3. Nested sequences + multicam.
-3b. Speaker detection (Charles, Dec 6): find who is talking in a clip (voice clustering), colour each speaker's captions automatically, and route each speaker's lines to the right 3D character's lip-sync.
+4. Map library, part 3: physics. Map geometry as static trimesh colliders in the Rapier bake (today ragdolls and props fall through map floors; the smoke test strips physics from its figure for this reason). Skip `userData.lodLevel > 0` meshes (see REQUESTS.md). Engine account (owns physics).
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
