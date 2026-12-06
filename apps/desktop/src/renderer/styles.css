@@ -368,3 +368,15 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .clip-vol .band { fill: none; stroke: #f5c542; stroke-width: 1.5; }
 .clip-vol .hit { fill: none; stroke: transparent; stroke-width: 10; cursor: ns-resize; pointer-events: stroke; }
 .clip-vol .kf { fill: #f5c542; stroke: #000; stroke-width: 1; cursor: grab; pointer-events: all; }
+
+/* ---------- title templates ---------- */
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; padding: 8px; }
+.tpl-card { text-align: left; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 0 0 8px; cursor: pointer; color: var(--text-0); overflow: hidden; }
+.tpl-card:hover { border-color: var(--accent); }
+.tpl-preview { aspect-ratio: 16/9; background: #000; display: grid; place-items: center; font-weight: 800; font-size: 22px; position: relative; border-bottom: 1px solid var(--line-soft); }
+.tpl-lower-third span { position: absolute; left: 14%; bottom: 18%; font-size: 12px; border-left: 3px solid var(--accent); padding-left: 6px; }
+.tpl-caption-box span { position: absolute; bottom: 10%; font-size: 11px; background: rgba(255,255,255,0.15); padding: 2px 10px; }
+.tpl-corner-bug span { position: absolute; right: 8%; top: 8%; font-size: 10px; opacity: 0.7; }
+.tpl-intro-punch span { font-size: 30px; letter-spacing: 0.05em; }
+.tpl-name { padding: 6px 8px 0; font-weight: 600; font-size: 11.5px; }
+.tpl-desc { padding: 2px 8px 0; color: var(--text-2); font-size: 10.5px; line-height: 1.3; }

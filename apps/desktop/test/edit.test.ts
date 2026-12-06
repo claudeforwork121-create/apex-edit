@@ -148,3 +148,25 @@ describe("colour pickers use sRGB while project colours are linear", () => {
     expect(colorToHex([1, 1, 1, 1])).toBe("#ffffff");
   });
 });
+
+import { TITLE_TEMPLATES } from "../src/renderer/model/templates";
+import { defaultSequenceSettings } from "../src/renderer/model/factory";
+describe("title templates", () => {
+  it("every template builds clips whose keyframes sit inside the clip", () => {
+    const s = defaultSequenceSettings();
+    for (const tpl of TITLE_TEMPLATES) {
+      const clips = tpl.build(s.fps.num * 1000, s);
+      expect(clips.length).toBeGreaterThan(0);
+      for (const c of clips) {
+        expect(c.duration).toBeGreaterThan(0);
+        const visit = (v: unknown) => {
+          if (!v || typeof v !== "object") return;
+          const a = v as { keyframes?: { t: number }[] };
+          if (Array.isArray(a.keyframes)) for (const k of a.keyframes) { expect(k.t).toBeGreaterThanOrEqual(0); expect(k.t).toBeLessThanOrEqual(c.duration); }
+          else for (const x of Object.values(v as Record<string, unknown>)) visit(x);
+        };
+        visit(c);
+      }
+    }
+  });
+});
