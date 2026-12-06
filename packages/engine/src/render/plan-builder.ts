@@ -22,7 +22,7 @@ export interface StabilizeSample { dx: number; dy: number; angle: number; scale:
 export interface SourceResolver {
   asset(mediaId: string): MediaAsset | undefined;
   /** Video frame shown by a media clip; `role` distinguishes the outgoing clip of a transition. */
-  video(clip: MediaClip, asset: MediaAsset, role: "main" | "out", trackId: string, sourceTime: Flicks): Resolved;
+  video(clip: MediaClip, asset: MediaAsset, role: "main" | "out", trackId: string, sourceTime: Flicks, timelineT?: Flicks): Resolved;
   image(asset: MediaAsset): Resolved;
   text(clip: TextClip, local: Flicks, rasterScale: number): Resolved;
   scene(clip: Scene3DClip, local: Flicks, width: number, height: number): Resolved;
@@ -139,7 +139,7 @@ function buildLayer(ctx: Ctx, ref: ClipRef, role: "main" | "out", trackId: strin
       } else if (asset.kind === "video") {
         const fd = asset.video ? frameDuration(asset.video.fps) : 0;
         sourceTime = Math.max(0, Math.min(sourceTimeAt(clip, ctx.t), Math.max(0, asset.duration - fd)));
-        source = ctx.resolve.video(clip, asset, role, trackId, sourceTime);
+        source = ctx.resolve.video(clip, asset, role, trackId, sourceTime, ctx.t);
       } else {
         return null;
       }

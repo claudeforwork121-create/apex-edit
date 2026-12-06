@@ -4,7 +4,7 @@
  * at which context frame; combined with getOutputTimestamp() that gives the
  * exact time the listener hears, which the video clock follows (A/V sync).
  */
-import { FLICKS_PER_SECOND, type EngineEvents, type Flicks, type MediaAsset, type Sequence, type Track } from "@apex/contract";
+import { FLICKS_PER_SECOND, type EngineEvents, type Flicks, type MediaAsset, type Sequence, type Track, clipSourceTime, type MediaClip } from "@apex/contract";
 import type { MediaManager } from "../media/media-manager";
 import type { SourceAudio } from "../engine/source-monitor";
 import type { AudioDriver } from "./driver";
@@ -223,9 +223,8 @@ export class AudioEngine implements AudioDriver, SourceAudio {
     const span = PREFETCH_SEC * FLICKS_PER_SECOND * Math.max(1, Math.abs(this.rate));
     const lo = this.rate >= 0 ? t0 : t0 - span, hi = this.rate >= 0 ? t0 + span : t0;
     forClipsIn(seq, lo, hi, (c) => {
-      const s0 = c.sourceIn / fps + (Math.max(lo, c.start) - c.start) / fps * c.speed;
-      const s1 = c.sourceIn / fps + (Math.min(hi, c.start + c.duration) - c.start) / fps * c.speed;
-      this.pcm.prefetch(c.mediaId, Math.min(s0, s1) - this.ctx.sampleRate * 0.1, Math.max(s0, s1) + this.ctx.sampleRate * 0.1);
+      const [a, b] = sourceSampleRange(c, Math.max(lo, c.start), Math.min(hi, c.start + c.duration), fps);
+      this.pcm.prefetch(c.mediaId, a - this.ctx.sampleRate * 0.1, b + this.ctx.sampleRate * 0.1);
     });
   }
 
@@ -243,9 +242,8 @@ export class AudioEngine implements AudioDriver, SourceAudio {
     let ok = true;
     forClipsIn(seq, lo, hi, (c) => {
       if (!this.mixer.hasAudio(c.mediaId)) return;
-      const s0 = c.sourceIn / fps + (Math.max(lo, c.start) - c.start) / fps * c.speed;
-      const s1 = c.sourceIn / fps + (Math.min(hi, c.start + c.duration) - c.start) / fps * c.speed;
-      const a = Math.min(s0, s1), b = Math.max(s0, s1) + 2;
+      const [a, b0] = sourceSampleRange(c, Math.max(lo, c.start), Math.min(hi, c.start + c.duration), fps);
+      const b = b0 + 2;
       this.pcm.prefetch(c.mediaId, a, b);
       if (!this.pcm.ready(c.mediaId, a, b)) ok = false;
     });
@@ -314,4 +312,16 @@ function sourceSequence(asset: MediaAsset, sampleRate: number): Sequence {
     }],
     markers: [],
   };
+}
+
+
+/** Source sample range covered by timeline [t0, t1] of a clip (speed ramps may be non-linear). */
+function sourceSampleRange(c: MediaClip, t0: Flicks, t1: Flicks, fps: number): [number, number] {
+  if (!c.speedRamp) {
+    const s0 = c.sourceIn / fps + (t0 - c.start) / fps * c.speed, s1 = c.sourceIn / fps + (t1 - c.start) / fps * c.speed;
+    return [Math.min(s0, s1), Math.max(s0, s1)];
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i <= 16; i++) { const s = clipSourceTime(c, t0 + ((t1 - t0) * i) / 16) / fps; lo = Math.min(lo, s); hi = Math.max(hi, s); }
+  return [lo, hi];
 }

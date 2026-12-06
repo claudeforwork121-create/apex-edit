@@ -9,3 +9,6 @@ Added `ApexBridge.askSaveChanges(name)` (additive) for a native Save / Don't Sav
 Added `ApexBridge.getDefaultExportDir()` (additive).
 Added `ApexBridge.getSoundLibraryDir()`, `scanAudioFiles(roots)` and `openFolder(path)` (additive) for the sound library panel.
 Added `ApexBridge.listAutosaves()` and `removeAutosave(projectId)` (additive) for crash recovery.
+
+## 2026-12-05 — speed ramps
+Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contract helpers `rampSourceOffset`, `clipSourceTime`, `clipRateAt`. Engine maps source time through `clipSourceTime` everywhere.

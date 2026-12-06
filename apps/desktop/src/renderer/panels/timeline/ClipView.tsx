@@ -237,7 +237,8 @@ export const ClipView = memo(function ClipView(p: ClipViewProps) {
       {width > 30 && <div className="clip-label">
         <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.label}</span>
         {fxCount > 0 && <span className="fx">fx {fxCount}</span>}
-        {clip.type === "media" && clip.speed !== 1 && <span className="speed">{Math.round(clip.speed * 100)}%</span>}
+        {clip.type === "media" && clip.speedRamp && <span className="speed">ramp</span>}
+        {clip.type === "media" && !clip.speedRamp && clip.speed !== 1 && <span className="speed">{Math.round(clip.speed * 100)}%</span>}
       </div>}
       {kind === "audio" && clip.type === "media" && clip.audio && height > 26 && width > 12 && <VolumeBand clip={clip} width={width} height={height} pxPerSecond={pxPerSecond} />}
       {keys.length > 0 && <div className="clip-keys">{keys.map((t) => <i key={t} style={{ left: flicksToSeconds(t) * pxPerSecond }} />)}</div>}

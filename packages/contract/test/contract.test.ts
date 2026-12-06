@@ -49,3 +49,18 @@ describe("evaluate", () => {
     expect(evaluate(a, 5)).toEqual([5, 10, 15]);
   });
 });
+
+import { clipSourceTime, rampSourceOffset } from "../src";
+describe("speed ramps", () => {
+  const F = 705_600_000;
+  it("constant ramp equals plain speed", () => {
+    expect(rampSourceOffset({ value: 2 }, F)).toBe(2 * F);
+  });
+  it("linear 1x -> 3x over 1 s integrates to 2 s of source", () => {
+    const ramp = { value: 1, keyframes: [{ id: "a", t: 0, v: 1, interp: "linear" as const }, { id: "b", t: F, v: 3, interp: "linear" as const }] };
+    expect(rampSourceOffset(ramp, F) / F).toBeCloseTo(2, 4);
+    // after the last key the speed stays 3x
+    expect(rampSourceOffset(ramp, 2 * F) / F).toBeCloseTo(5, 4);
+    expect(clipSourceTime({ start: F, sourceIn: 10, speed: 1, speedRamp: ramp }, 2 * F)).toBe(10 + rampSourceOffset(ramp, F));
+  });
+});

@@ -8,7 +8,7 @@
  *  - "collect": record what an exact render needs (offline renders await it)
  *  - "exact":   only exact frames (after collect's promises resolved)
  */
-import { frameDuration, type Flicks, type Id, type MediaAsset, type MediaClip, type Scene3DClip, type TextClip } from "@apex/contract";
+import { clipRateAt, frameDuration, type Flicks, type Id, type MediaAsset, type MediaClip, type Scene3DClip, type TextClip } from "@apex/contract";
 import { stabilizationShake, type Shake } from "../core/stabilize";
 import type { EvaluatedParams } from "../effects/video-effects";
 import type { MediaManager } from "../media/media-manager";
@@ -109,7 +109,7 @@ export class TimelineResolver implements SourceResolver {
 
   asset(mediaId: string): MediaAsset | undefined { return this.media.asset(mediaId); }
 
-  video(clip: MediaClip, _asset: MediaAsset, _role: "main" | "out", _trackId: string, sourceTime: Flicks): Resolved {
+  video(clip: MediaClip, _asset: MediaAsset, _role: "main" | "out", _trackId: string, sourceTime: Flicks, timelineT?: Flicks): Resolved {
     this.used.add(this.pool.keyOf(clip));
     switch (this.mode) {
       case "collect": {
@@ -123,7 +123,7 @@ export class TimelineResolver implements SourceResolver {
         return f ? videoLayer(f) : null;
       }
       default: {
-        const r = this.pool.lookup(clip, sourceTime, this.rate * clip.speed, this.mode === "play" ? this.playLagUs : Number.POSITIVE_INFINITY);
+        const r = this.pool.lookup(clip, sourceTime, this.rate * (timelineT === undefined ? clip.speed : clipRateAt(clip, timelineT)), this.mode === "play" ? this.playLagUs : Number.POSITIVE_INFINITY);
         if (r.pending) return "pending";
         if (!r.frame) return null;
         if (r.approximate) this.approx++;

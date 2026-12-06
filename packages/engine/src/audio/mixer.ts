@@ -4,7 +4,7 @@
  * automation, crossfade transitions and per-clip effect DSP. Pure apart from
  * the injected PCM provider, so placement is unit-tested.
  */
-import { evaluate, FLICKS_PER_SECOND, type Clip, type Id, type MediaClip, type Sequence, type Track } from "@apex/contract";
+import { evaluate, FLICKS_PER_SECOND, type Clip, type Id, type MediaClip, type Sequence, type Track, clipSourceTime } from "@apex/contract";
 import { clipEnd, transitionWindow } from "../core/timeline";
 import { crossfadeGains } from "../effects/transitions";
 import { createProcessor, dbToGain, type Processor } from "./dsp";
@@ -113,7 +113,7 @@ export class Mixer {
       const tlS = pos + rate * k; // timeline samples
       const t = tlS * fps; // flicks
       if (t < range.start || t >= range.end) { L[k] = 0; R[k] = 0; continue; }
-      const src = sourceStart + (tlS - c.start / fps) * c.speed;
+      const src = c.speedRamp ? clipSourceTime(c, t) / fps : sourceStart + (tlS - c.start / fps) * c.speed;
       if (src < 0 || (total !== null && src >= total - 1)) { L[k] = 0; R[k] = 0; continue; }
       const f0 = Math.floor(src);
       const fr = src - f0;

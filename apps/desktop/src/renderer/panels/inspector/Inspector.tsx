@@ -1,9 +1,9 @@
 import { useMemo, useState, useEffect } from "react";
 import type { Clip, Project, ClipTransform, EffectInstance, Animatable, BlendMode, Flicks, EffectDescriptor } from "@apex/contract";
-import { flicksToSeconds, secondsToFlicks, formatTimecode, constant } from "@apex/contract";
+import { flicksToSeconds, secondsToFlicks, formatTimecode, constant, clipSourceTime } from "@apex/contract";
 import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
-import { findClip, setClipSpeed } from "../../model/edit";
+import { findClip, setClipSpeed, expandLinked } from "../../model/edit";
 import { newId } from "../../model/factory";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
@@ -117,6 +117,49 @@ function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kin
   );
 }
 
+const RAMP_PRESETS: { id: string; label: string; keys: [number, number][] }[] = [
+  { id: "slowmo-mid", label: "Slow-mo in the middle", keys: [[0, 1], [0.3, 1], [0.4, 0.25], [0.6, 0.25], [0.7, 1], [1, 1]] },
+  { id: "speed-up", label: "Speed up", keys: [[0, 1], [0.5, 1], [1, 4]] },
+  { id: "slow-stop", label: "Slow to a stop", keys: [[0, 1], [0.6, 1], [1, 0.15]] },
+  { id: "burst", label: "Burst (slow-fast-slow)", keys: [[0, 0.3], [0.35, 0.3], [0.5, 3], [0.65, 0.3], [1, 0.3]] },
+  { id: "hit", label: "Impact freeze", keys: [[0, 1.5], [0.45, 1.5], [0.5, 0.05], [0.6, 0.05], [0.7, 1.5], [1, 1.5]] },
+];
+
+function SpeedRampSection({ clip, ctx }: { clip: Clip & { type: "media" }; ctx: PropContext }) {
+  const asset = useEditor((s) => s.project.media.find((m) => m.id === clip.mediaId));
+  // Presets and removal also apply to linked clips (e.g. the clip's own audio).
+  const apply = (label: string, fn: (c: Clip & { type: "media" }) => void) => useEditor.getState().apply(label, (d) => {
+    const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
+    for (const id of expandLinked(q, [clip.id])) { const c = clipIn(d, id); if (c?.type === "media") fn(c); }
+  });
+  const setPreset = (id: string) => {
+    const p = RAMP_PRESETS.find((x) => x.id === id); if (!p) return;
+    apply(`Speed ramp: ${p.label}`, (c) => {
+      const base = Math.abs(c.speed) || 1;
+      c.speedRamp = { value: base, keyframes: p.keys.map(([f, v]) => ({ id: Math.random().toString(36).slice(2, 14), t: Math.round(f * c.duration), v: v * base, interp: "bezier" as const })) };
+    });
+  };
+  const end = clip.speedRamp ? clipSourceTime(clip, clip.start + clip.duration) : 0;
+  const over = asset && asset.duration > 0 && clip.speedRamp && end > asset.duration;
+  return (
+    <Section title="Speed ramp" defaultOpen={!!clip.speedRamp}
+      right={clip.speedRamp ? <button className="icon-btn small" title="Remove ramp" onClick={() => apply("Remove speed ramp", (c) => { delete c.speedRamp; })}><Icon name="trash" /></button> : undefined}>
+      <Row label="Preset">
+        <select className="input" style={{ flex: 1 }} value="" onChange={(e) => setPreset(e.target.value)}>
+          <option value="">{clip.speedRamp ? "Replace with preset…" : "Add a ramp…"}</option>
+          {RAMP_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      </Row>
+      {clip.speedRamp ? (
+        <>
+          <NumberProp label="Speed" a={clip.speedRamp} locate={(p) => { const c = clipIn(p, clip.id); return c?.type === "media" ? c.speedRamp : undefined; }} ctx={ctx} step={1} min={1} max={2000} decimals={0} scale={100} unit="%" slider={[5, 400]} />
+          <div className="muted" style={{ marginTop: 4 }}>Move the playhead and change Speed to add ramp points. Edits here apply to this clip only; pick a preset to update linked audio too.{over ? " This ramp runs past the end of the footage; the last frame holds from there." : ""}</div>
+        </>
+      ) : <div className="muted">Speed changes over time (slow-mo, speed-ups). The clip keeps its length on the timeline. Linked audio gets the same ramp.</div>}
+    </Section>
+  );
+}
+
 function SpeedRow({ clip }: { clip: Clip & { type: "media" } }) {
   const asset = useEditor((s) => s.project.media.find((m) => m.id === clip.mediaId));
   const apply = (speed: number) => useEditor.getState().apply("Change speed", (d) => {
@@ -199,7 +242,7 @@ function ClipInspector({ clipId }: { clipId: string }) {
         <Row label="Start"><span className="timecode">{formatTimecode(clip.start, seq.settings.fps)}</span></Row>
         <Row label="Duration"><span className="timecode">{formatTimecode(clip.duration, seq.settings.fps)}</span></Row>
         {clip.type === "media" && <Row label="Source in"><span className="timecode">{formatTimecode(clip.sourceIn, seq.settings.fps)}</span></Row>}
-        {clip.type === "media" && <SpeedRow clip={clip} />}
+        {clip.type === "media" && !clip.speedRamp && <SpeedRow clip={clip} />}
         {outside && <div className="muted" style={{ marginTop: 4 }}>Move the playhead over this clip to set keyframes.</div>}
       </Section>
 
@@ -257,6 +300,7 @@ function ClipInspector({ clipId }: { clipId: string }) {
         </Section>
       )}
 
+      {clip.type === "media" && kind === "video" && <SpeedRampSection clip={clip} ctx={ctx} />}
       {"transform" in clip && clip.transform && kind === "video" && <TransformSection clipId={clip.id} tf={clip.transform} ctx={ctx} />}
 
       {clip.type === "media" && clip.audio && (

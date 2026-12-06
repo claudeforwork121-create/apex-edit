@@ -3,7 +3,7 @@
  * (call them inside `produce`) so the store gets structural sharing for free.
  */
 import type { Clip, Sequence, Track, Flicks, MediaAsset, Animatable, ParamValue, Keyframe, Interpolation } from "@apex/contract";
-import { evaluate } from "@apex/contract";
+import { evaluate, rampSourceOffset } from "@apex/contract";
 import { current, isDraft } from "immer";
 import { newId } from "./factory";
 
@@ -63,7 +63,7 @@ export function expandLinked(seq: Sequence, ids: Iterable<string>): Set<string> 
 
 /** Shift the source offset of a clip when its left edge moves by `delta` timeline flicks. */
 function shiftSourceIn(c: Clip, delta: Flicks) {
-  if (c.type === "media") c.sourceIn += Math.round(delta * c.speed);
+  if (c.type === "media") c.sourceIn += c.speedRamp ? rampSourceOffset(c.speedRamp, delta) : Math.round(delta * c.speed);
   else if (c.type === "scene3d") c.sceneIn += delta;
 }
 
@@ -237,6 +237,7 @@ export function shiftKeyframes(c: Clip, delta: Flicks) {
   if (c.type === "text") { visit(c.font); visit(c.fill); if (c.stroke) visit(c.stroke); }
   if (c.type === "solid") visit(c.fill);
   if (c.type === "media" && c.audio) visit(c.audio);
+  if (c.type === "media" && c.speedRamp) visit(c.speedRamp);
 }
 
 /** Split every unlocked clip under the playhead (or only `ids` if given). Returns the right-hand clip ids. */
@@ -279,6 +280,7 @@ export function setClipSpeed(seq: Sequence, clipId: string, speed: number, media
   const r = findClip(seq, clipId);
   if (!r || r.clip.type !== "media" || speed === 0) return;
   const c = r.clip;
+  delete c.speedRamp; // a constant speed replaces any ramp
   const sourceSpan = c.duration * Math.abs(c.speed);
   let newDur = Math.round(sourceSpan / Math.abs(speed));
   if (media && media.duration > 0) newDur = Math.min(newDur, Math.floor((media.duration - c.sourceIn) / Math.abs(speed)));

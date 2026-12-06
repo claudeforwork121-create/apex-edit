@@ -1,3 +1,4 @@
+import { clipSourceTime } from "@apex/contract";
 /**
  * Timeline queries: which clips are visible/audible at a time, transitions,
  * timeline → source time mapping. Pure functions over the immutable project.
@@ -44,7 +45,7 @@ export function firstClipEndingAfter(clips: readonly Clip[], t: Flicks): number 
  * past the clip edges (transition handles); callers clamp to the media.
  */
 export function sourceTimeAt(clip: MediaClip, t: Flicks): Flicks {
-  return clip.sourceIn + Math.round((t - clip.start) * clip.speed);
+  return clipSourceTime(clip, t); // handles speed ramps
 }
 
 /** Window of a clip's incoming transition, relative to the cut at clip.start. */

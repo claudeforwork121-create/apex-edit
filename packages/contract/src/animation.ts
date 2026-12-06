@@ -98,3 +98,53 @@ export const isAnimated = (a: Animatable | undefined): boolean =>
   !!a && !!a.keyframes && a.keyframes.length > 0;
 
 export const constant = <T extends ParamValue>(value: T): Animatable<T> => ({ value });
+
+/* ------------------------------------------------------------------ */
+/* Speed ramps (time remapping)                                        */
+/* ------------------------------------------------------------------ */
+
+/** Integration step for ramp tables: 1/960 s (exact in flicks). */
+const RAMP_STEP: Flicks = 735_000;
+const rampTables = new WeakMap<Animatable<number>, { t0: Flicks; cum: Float64Array }>();
+
+/** Source-time offset (flicks) after `local` flicks of a ramped clip: the integral of speed from 0 to local. */
+export function rampSourceOffset(ramp: Animatable<number>, local: Flicks): Flicks {
+  const keys = ramp.keyframes;
+  if (!keys || keys.length === 0) return Math.round(local * ramp.value);
+  const k0 = keys[0]!, kN = keys[keys.length - 1]!;
+  const v0 = k0.v as number, vN = kN.v as number;
+  if (local <= k0.t) return Math.round(local * v0);
+  let tab = rampTables.get(ramp);
+  if (!tab) {
+    const n = Math.max(1, Math.ceil((kN.t - k0.t) / RAMP_STEP));
+    const cum = new Float64Array(n + 1);
+    let prev = evaluate(ramp, k0.t) as number;
+    for (let i = 1; i <= n; i++) {
+      const t = Math.min(kN.t, k0.t + i * RAMP_STEP);
+      const v = evaluate(ramp, t) as number;
+      cum[i] = cum[i - 1]! + ((prev + v) / 2) * (t - Math.min(kN.t, k0.t + (i - 1) * RAMP_STEP));
+      prev = v;
+    }
+    tab = { t0: k0.t, cum };
+    rampTables.set(ramp, tab);
+  }
+  const before = k0.t * v0;
+  const span = kN.t - k0.t;
+  if (local >= kN.t) return Math.round(before + tab.cum[tab.cum.length - 1]! + (local - kN.t) * vN);
+  const x = (local - k0.t) / RAMP_STEP;
+  const i = Math.floor(x), f = x - i;
+  const a = tab.cum[i]!, b = tab.cum[Math.min(i + 1, tab.cum.length - 1)]!;
+  void span;
+  return Math.round(before + a + (b - a) * f);
+}
+
+/** Source time shown at timeline time t for a media clip (handles speed and speed ramps). */
+export function clipSourceTime(clip: { start: Flicks; sourceIn: Flicks; speed: number; speedRamp?: Animatable<number> }, t: Flicks): Flicks {
+  const local = t - clip.start;
+  return clip.sourceIn + (clip.speedRamp ? rampSourceOffset(clip.speedRamp, local) : Math.round(local * clip.speed));
+}
+
+/** Instantaneous playback rate of a clip at timeline time t. */
+export function clipRateAt(clip: { start: Flicks; speed: number; speedRamp?: Animatable<number> }, t: Flicks): number {
+  return clip.speedRamp ? (evaluate(clip.speedRamp, t - clip.start) as number) : clip.speed;
+}

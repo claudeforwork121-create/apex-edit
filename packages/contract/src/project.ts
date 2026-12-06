@@ -178,6 +178,13 @@ export interface MediaClip extends ClipBase {
   sourceIn: Flicks;
   /** Playback speed; negative = reverse. Duration on timeline already reflects speed. */
   speed: number;
+  /**
+   * Speed ramp (time remapping): speed multiplier over clip-local time, keyframed.
+   * When present it replaces `speed` for mapping timeline time to source time
+   * (source offset = integral of the curve); the clip's timeline duration is unchanged.
+   * Use `clipSourceTime()` from the contract to evaluate it.
+   */
+  speedRamp?: Animatable<number>;
   /** Frame blending / optical flow when speed != 1. */
   timeInterpolation: "nearest" | "blend" | "optical-flow";
   /** Which stream this clip uses from the asset. */
