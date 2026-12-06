@@ -21,6 +21,7 @@ export class WebGL2Compositor implements Compositor {
   readonly kind = "webgl2" as const;
   readonly gpuName: string;
   onDeviceLost: ((reason: string) => void) | null = null;
+  onNeedsRedraw: (() => void) | null = null;
   private programs = new Map<string, Program>();
   private targets: Target[] = [];
   private bitmaps = new Map<string, { tex: WebGLTexture; version: number; w: number; h: number; used: number }>();

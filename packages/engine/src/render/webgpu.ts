@@ -208,11 +208,31 @@ export class WebGPUCompositor implements Compositor {
     let gamut = [1, 0, 0, 0, 1, 0, 0, 0, 1];
     const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: this.sampler }];
     let pipe: GPURenderPipeline;
-    if (src.kind === "video") {
+    if (src.kind === "video" && this.videoMode !== "copy" && this.videoMode !== "canvas") {
       pipe = this.pipeline("layer-ext", WGSL_LAYER_EXT, ACC_FORMAT);
+      const probe = this.videoMode === "unverified";
+      if (probe) { this.videoMode = "probing"; this.device.pushErrorScope("validation"); }
       const ext = this.device.importExternalTexture({ source: src.frame });
       const ext2 = src.frameB ? this.device.importExternalTexture({ source: src.frameB }) : ext;
+      if (probe) {
+        void this.device.popErrorScope().then((err) => {
+          if (err) {
+            console.warn(`[engine] zero-copy video import failed (${err.message.split("\n")[0]}); uploading frames through a canvas`);
+            this.videoMode = "canvas";
+            this.onNeedsRedraw?.();
+          } else this.videoMode = "external";
+        }).catch(() => undefined);
+      }
       entries.push({ binding: 1, resource: ext }, { binding: 2, resource: ext2 });
+      if (src.frameB) { flags |= LAYER_FLAG_FRAME_B; mix = src.mix ?? 0; }
+      transfer = src.transfer; srcW = src.width; srcH = src.height;
+      gamut = gamutMatrix(src.gamut, working);
+    } else if (src.kind === "video") {
+      // Fallback: copy the frame(s) into regular textures.
+      pipe = this.pipeline("layer-tex", WGSL_LAYER_TEX, ACC_FORMAT);
+      const a = this.copyVideo(src.frame, 0).createView();
+      const b = src.frameB ? this.copyVideo(src.frameB, 1).createView() : a;
+      entries.push({ binding: 1, resource: a }, { binding: 2, resource: b });
       if (src.frameB) { flags |= LAYER_FLAG_FRAME_B; mix = src.mix ?? 0; }
       transfer = src.transfer; srcW = src.width; srcH = src.height;
       gamut = gamutMatrix(src.gamut, working);
@@ -239,6 +259,39 @@ export class WebGPUCompositor implements Compositor {
     entries.push({ binding: 3, resource: (dst ?? this.zeroTex).createView() });
     entries.push({ binding: 4, resource: this.uniform(this.layerUniform(m, crop, srcW, srcH, opacity, blend, transfer, rotation, flags, mix, color, gamut)) });
     this.pass(enc, out.createView(), pipe, entries);
+  }
+
+  private videoMode: "unverified" | "probing" | "external" | "copy" | "canvas" =
+    ((globalThis as { __apexVideoUpload?: string }).__apexVideoUpload as "copy" | "canvas" | undefined) ?? "unverified";
+  private frameCanvas: OffscreenCanvas | null = null;
+  private frameCtx: OffscreenCanvasRenderingContext2D | null = null;
+  private videoCopies: (GPUTexture | null)[] = [];
+  private videoCopyIndex = 0;
+  /** The backend changed strategy and the last frame should be re-rendered. */
+  onNeedsRedraw: (() => void) | null = null;
+
+  private copyVideo(frame: VideoFrame, _slot: number): GPUTexture {
+    const w = Math.max(1, frame.displayWidth), h = Math.max(1, frame.displayHeight);
+    // A small ring so several video layers in one frame don't overwrite each other.
+    const i = this.videoCopyIndex = (this.videoCopyIndex + 1) % 8;
+    let tex = this.videoCopies[i] ?? null;
+    if (!tex || tex.width !== w || tex.height !== h) {
+      tex?.destroy();
+      tex = this.device.createTexture({ size: { width: w, height: h }, format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+      this.videoCopies[i] = tex;
+    }
+    if (this.videoMode === "canvas") {
+      // Last resort: rasterise through a 2D canvas (CPU-side copy, always works).
+      if (!this.frameCanvas || this.frameCanvas.width !== w || this.frameCanvas.height !== h) {
+        this.frameCanvas = new OffscreenCanvas(w, h);
+        this.frameCtx = this.frameCanvas.getContext("2d");
+      }
+      this.frameCtx?.drawImage(frame, 0, 0, w, h);
+      this.device.queue.copyExternalImageToTexture({ source: this.frameCanvas }, { texture: tex }, { width: w, height: h });
+      return tex;
+    }
+    this.device.queue.copyExternalImageToTexture({ source: frame }, { texture: tex }, { width: w, height: h });
+    return tex;
   }
 
   private runEffects(enc: GPUCommandEncoder, input: GPUTexture, w: number, h: number, effects: EffectRun[], plan: FramePlan): GPUTexture {
@@ -434,9 +487,11 @@ export class WebGPUCompositor implements Compositor {
   }
 
   async toBitmap(slot: "program" | "offline", w: number, h: number, out: OutputSpec, alpha = false): Promise<ImageBitmap> {
-    const c = this.offscreen(w, h);
-    this.renderOutputTo(slot, c.ctx.getCurrentTexture(), c.format, out, alpha);
-    return c.canvas.transferToImageBitmap();
+    // Read back through a buffer: transferToImageBitmap on a WebGPU OffscreenCanvas
+    // returned blank frames on some drivers (seen with SwiftShader).
+    const px = await this.readPixels(slot, w, h, out);
+    if (!alpha) for (let i = 3; i < px.length; i += 4) px[i] = 255;
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(px.buffer as ArrayBuffer, px.byteOffset, px.byteLength), w, h));
   }
 
   toVideoFrame(w: number, h: number, out: OutputSpec, timestampUs: number, durationUs: number, alpha = false): VideoFrame {
@@ -498,6 +553,7 @@ export class WebGPUCompositor implements Compositor {
     this.disposed = true;
     this.pool.destroy();
     for (const v of this.bitmaps.values()) v.tex.destroy();
+    for (const t of this.videoCopies) t?.destroy();
     for (const v of this.luts.values()) v.tex.destroy();
     this.ring.destroy();
     this.zeroTex.destroy();

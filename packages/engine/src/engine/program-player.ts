@@ -301,7 +301,7 @@ export class ProgramPlayer {
         this.deps.audio()?.start(r.t, this.clock.rate);
       }
       if (r.ended) {
-        this.t = this.clock.rate >= 0 ? Math.max(range.start, snapDown(range.end - 1, fd)) : range.start;
+        this.t = this.clock.rate >= 0 ? Math.max(range.start, Math.ceil(range.end / fd) * fd - fd) : range.start;
         this.clock.set(this.t, 0);
         this.deps.audio()?.stop();
         this.setState("paused");

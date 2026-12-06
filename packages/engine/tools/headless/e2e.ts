@@ -47,7 +47,9 @@ async function lumaAt(engine: any, t: number): Promise<number> {
   return g.getImageData(32, 18, 1, 1).data[0]!;
 }
 
-(async () => { if (location.hash !== "#gpu") Object.defineProperty(navigator, "gpu", { value: undefined });
+(async () => {
+  // Add ?gl to the page URL to force the WebGL2 backend.
+  if (location.search.includes("gl")) Object.defineProperty(navigator, "gpu", { value: undefined });
   try {
     const engine = createEngine();
     const events: Record<string, number> = {};
@@ -68,7 +70,8 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     engine.setProject(project);
     engine.setActiveSequence("s");
     // Frame-exact offline renders, out of order.
-    const want = (n: number) => n * 2 + 8;
+    // Decoders expand limited-range luma (16..235) to full range.
+    const want = (n: number) => Math.max(0, Math.min(255, Math.round(((n * 2 + 8) - 16) * 255 / 219)));
     const got: number[] = [];
     for (const n of [0, 37, 12, 89, 90, 119, 3]) { P('rf'+n); got.push(await lumaAt(engine, n * FD)); }
     const exp = [0, 37, 12, 89, 90, 119, 3].map(want);
@@ -101,6 +104,12 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     await new Promise((r) => setTimeout(r, 700));
     const tr = engine.getTime(); engine.pause();
     check("reverse playback", tr < 100 * FD - 8 * FD, tr / FD);
+    const sp = structuredClone(project); (sp.sequences[0]!.videoTracks[0]!.clips as any[]).push({ id: "so", type: "solid", name: "s", start: 4 * F, duration: F, enabled: true, effects: [], fill: z([1, 0, 0, 1]), transform: tf });
+    engine.setProject(sp);
+    { const bmp: ImageBitmap = await engine.renderFrame(4 * F + FD, { width: 64, height: 36 }); const c = new OffscreenCanvas(64, 36); const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0); results.solidPx = [...g.getImageData(32, 18, 1, 1).data]; }
+    engine.setProject(project);
+    { const comp = (engine as any).comp; const px = await comp.readPixels("offline", 8, 8, { transfer: 1, gamut: "rec709", toneMap: false }); results.readPx = [...px.slice(0, 8)]; }
+    results.late = [await lumaAt(engine, 37 * FD), await lumaAt(engine, 89 * FD)];
     results.events = events;
     engine.dispose();
   } catch (e) {

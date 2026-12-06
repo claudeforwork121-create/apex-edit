@@ -311,8 +311,10 @@ export class VideoSource<C, F extends FrameLike> {
           if (gen === this.generation) {
             this.drained = true;
             this.resolveWaitersAtEnd();
+            break;
           }
-          break;
+          // A seek restarted the decoder during the flush: keep pumping the new generation.
+          continue;
         }
         if (this.needKey) {
           if (!s.key) continue;
