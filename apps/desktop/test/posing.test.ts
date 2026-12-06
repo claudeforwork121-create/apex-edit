@@ -16,6 +16,9 @@ describe("mirroring", () => {
     expect(mirrorName("mixamorig:RightHandIndex1", MIXAMO)).toBe("mixamorig:LeftHandIndex1");
     expect(mirrorName("upperarm.L", ["upperarm.L", "upperarm.R"])).toBe("upperarm.R");
     expect(mirrorName("Head", HALO)).toBeNull();
+    const SKF = ["mixamorig_LeftHand_013", "mixamorig_RightHand_037", "mixamorig_LeftHandIndex1_022", "mixamorig_RightHandIndex1_046", "mixamorig_Head_06"];
+    expect(mirrorName("mixamorig_LeftHand_013", SKF)).toBe("mixamorig_RightHand_037");
+    expect(mirrorName("mixamorig_RightHandIndex1_046", SKF)).toBe("mixamorig_LeftHandIndex1_022");
     expect(mirrorRotation([10, 20, 30])).toEqual([10, -20, -30]);
   });
 });
@@ -72,5 +75,6 @@ describe("body language", () => {
     expect(evaluate(head, secondsToFlicks(0.25))[0]).toBeGreaterThan(10);
     expect(evaluate(head, secondsToFlicks(1.2))).toEqual([0, 0, 0]);
     expect(applyBodyPreset(o, HALO, "shrug", 0)).toBe(3);
+    expect(applyBodyPreset(model(), ["mixamorig_Head_06", "mixamorig_Neck_05"], "nod", 0)).toBe(2);
   });
 });

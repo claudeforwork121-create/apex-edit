@@ -37,6 +37,9 @@ export function setBoneRotation(o: ModelObject, bone: string, t: Flicks, rot: Ve
 const SIDE_PAIRS: [RegExp, string][] = [
   [/left/g, "right"], [/right/g, "left"], [/Left/g, "Right"], [/Right/g, "Left"], [/LEFT/g, "RIGHT"], [/RIGHT/g, "LEFT"],
 ];
+/** Bone name without rig prefixes and exporter suffixes ("mixamorig_LeftHand_013" → "LeftHand"). */
+export const canonicalBone = (name: string): string => name.replace(/^(mixamorig\d*[:_]|armature[|:]|bip0?1[ _])/i, "").replace(/(_\d+)+$/, "");
+
 /** Name of the bone on the other side (Left↔Right, _L↔_R, .L↔.R, L_↔R_), or null. */
 export function mirrorName(name: string, all: string[]): string | null {
   const cands: string[] = [];
@@ -49,6 +52,12 @@ export function mirrorName(name: string, all: string[]): string | null {
   const tail = /^(.*[a-z0-9])([LR])$/.exec(name);
   if (tail) cands.push(tail[1] + (tail[2] === "L" ? "R" : "L"));
   for (const c of cands) if (c !== name && all.includes(c)) return c;
+  // Exporters add per-bone numbers (Sketchfab: "..._013" vs "..._037"): compare canonical names.
+  const canon = canonicalBone(name);
+  if (canon !== name) {
+    const other = mirrorName(canon, all.map(canonicalBone));
+    if (other) return all.find((b) => canonicalBone(b) === other && b !== name) ?? null;
+  }
   return null;
 }
 
@@ -122,9 +131,9 @@ export type LipSyncTarget = { kind: "morph"; name: string; secondary?: string | 
 export function lipSyncTarget(morphs: string[], bones: string[]): LipSyncTarget | null {
   const open = findMorph(morphs, "jawOpen", "mouthOpen", "viseme_aa", "aa", "A", "Mouth_Open", "MTH_A", "Fcl_MTH_A", "vrc.v_aa", "Jaw_Open");
   if (open) return { kind: "morph", name: open, secondary: findMorph(morphs, "viseme_O", "mouthFunnel", "oh", "O", "ou", "Fcl_MTH_O", "vrc.v_oh") };
-  const jaw = bones.find((b) => /jaw/i.test(b));
+  const jaw = bones.find((b) => /jaw/i.test(canonicalBone(b)));
   if (jaw) return { kind: "jaw", bone: jaw };
-  const head = bones.find((b) => /^(mixamorig\d*:)?head$/i.test(b)) ?? bones.find((b) => /head(?!.*(end|top))/i.test(b));
+  const head = bones.find((b) => /^head$/i.test(canonicalBone(b))) ?? bones.find((b) => /head(?!.*(end|top))/i.test(canonicalBone(b)));
   return head ? { kind: "head", bone: head } : null;
 }
 
@@ -204,7 +213,7 @@ export const BODY_PRESETS: BodyPreset[] = [
   { id: "lookAround", label: "Look around", seconds: 3 },
 ];
 
-const pick = (bones: string[], ...res: RegExp[]) => { for (const re of res) { const b = bones.find((x) => re.test(x.replace(/^mixamorig\d*:/i, ""))); if (b) return b; } return null; };
+const pick = (bones: string[], ...res: RegExp[]) => { for (const re of res) { const b = bones.find((x) => re.test(canonicalBone(x))); if (b) return b; } return null; };
 
 /** Adds keyframes for a body-language gesture starting at t. Returns bones touched. */
 export function applyBodyPreset(o: ModelObject, bones: string[], id: string, t: Flicks): number {
