@@ -197,7 +197,7 @@ export function DescriptorProp({ desc, a, locate, ctx }: { desc: ParamDescriptor
           <input className="input" style={{ flex: 1 }} defaultValue={String(a.value)} key={String(a.value)}
             onBlur={(e) => useEditor.getState().apply(`Change ${desc.label}`, (d) => { const x = locate(d); if (x) x.value = e.target.value; })}
             onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
-          {desc.key.toLowerCase().includes("path") && (
+          {desc.key.toLowerCase().includes("path") && !String(desc.default).includes(";") && (
             <button className="btn" onClick={async () => {
               const [p] = await window.apex.openFileDialog({ title: desc.label });
               if (p) useEditor.getState().apply(`Change ${desc.label}`, (d) => { const x = locate(d); if (x) x.value = p; });

@@ -1000,10 +1000,10 @@ export const MASK_MAX_POINTS = 256;
 
 /** Flattens a mask path into polygon vertices [x0,y0,x1,y1,...]; smooth = closed Catmull-Rom through the points. */
 export function maskPolygon(path: string, smooth: boolean): number[] {
-  const pts = parseMaskPath(path).slice(0, 64);
+  const pts = parseMaskPath(path).slice(0, smooth ? 128 : MASK_MAX_POINTS);
   if (pts.length < 3) return [];
   if (!smooth) return pts.flat();
-  const n = pts.length, per = Math.max(2, Math.min(16, Math.floor(MASK_MAX_POINTS / n)));
+  const n = pts.length, per = Math.max(1, Math.min(16, Math.floor(MASK_MAX_POINTS / n)));
   const out: number[] = [];
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n]!, p1 = pts[i]!, p2 = pts[(i + 1) % n]!, p3 = pts[(i + 2) % n]!;

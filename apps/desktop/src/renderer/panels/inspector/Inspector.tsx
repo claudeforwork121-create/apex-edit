@@ -4,6 +4,7 @@ import { flicksToSeconds, secondsToFlicks, formatTimecode, constant, clipSourceT
 import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { findClip, setClipSpeed, expandLinked } from "../../model/edit";
+import { maskPreset } from "../MaskOverlay";
 import { newId } from "../../model/factory";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
@@ -47,6 +48,16 @@ function TransformSection({ clipId, tf, ctx }: { clipId: string; tf: ClipTransfo
   );
 }
 
+/** Hide mask parameters that don't apply to the chosen shape. */
+function paramVisible(fx: EffectInstance, key: string): boolean {
+  if (fx.type !== "utility.mask") return true;
+  const shape = String(fx.params.shape?.value ?? "ellipse");
+  if (shape === "path") return !["center", "size", "rotation", "roundness"].includes(key);
+  if (key === "path" || key === "smooth") return false;
+  if (key === "roundness") return shape === "rectangle";
+  return true;
+}
+
 function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kind: "video" | "audio" }) {
   const registry = useMemo(() => engine.listEffects(), []);
   const byType = useMemo(() => new Map(registry.map((e) => [e.type, e])), [registry]);
@@ -66,7 +77,25 @@ function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kin
 
   return (
     <Section title={`Effects${clip.effects.length ? ` (${clip.effects.length})` : ""}`}
-      right={<button className="icon-btn small" title="Add effect" onClick={() => setAdding(!adding)}><Icon name="plus" /></button>}>
+      right={<span style={{ display: "flex", gap: 4 }}>
+        {kind === "video" && byType.has("utility.mask") && (
+          <select className="input small" value="" title="Add a mask" onChange={(e) => {
+            const v = e.target.value as "ellipse" | "rectangle" | "path" | "nvg-dual" | "nvg-quad"; if (!v) return;
+            const seq = useEditor.getState().project.sequences.find((s) => s.id === useEditor.getState().project.activeSequenceId)!;
+            const fx: EffectInstance = { id: newId(), type: "utility.mask", enabled: true, params: maskPreset(v, seq.settings.width / seq.settings.height) };
+            const label = { ellipse: "Ellipse mask", rectangle: "Rectangle mask", path: "Pen mask", "nvg-dual": "Night-vision binocular mask", "nvg-quad": "Quad-tube night-vision mask" }[v];
+            useEditor.getState().apply(`Add ${label}`, (d) => { clipIn(d, clip.id)?.effects.push(fx); });
+          }}>
+            <option value="">+ Mask</option>
+            <option value="ellipse">Ellipse</option>
+            <option value="rectangle">Rectangle</option>
+            <option value="path">Pen path</option>
+            <option value="nvg-dual">Night vision (binocular)</option>
+            <option value="nvg-quad">Night vision (quad tube)</option>
+          </select>
+        )}
+        <button className="icon-btn small" title="Add effect" onClick={() => setAdding(!adding)}><Icon name="plus" /></button>
+      </span>}>
       {adding && (
         <div style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 6, marginBottom: 6, maxHeight: 260, overflow: "auto" }}>
           <input className="input" autoFocus placeholder="Search effects" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: "100%", marginBottom: 6 }}
@@ -100,7 +129,8 @@ function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kin
               <button className="icon-btn small" title="Remove" onClick={() => mutate("Remove effect", (l) => { l.splice(i, 1); })}><Icon name="trash" /></button>
             </div>
             {!desc && <div className="muted">This effect isn't available in the current engine.</div>}
-            {desc?.params.map((pd) => {
+            {fx.type === "utility.mask" && <div className="muted" style={{ fontSize: 11, margin: "2px 0 4px" }}>Drag the handles on the monitor. Pen paths: Shift-click an edge to add a point, Alt-click a point to remove it.</div>}
+            {desc?.params.filter((pd) => paramVisible(fx, pd.key)).map((pd) => {
               const a = fx.params[pd.key] ?? { value: pd.default };
               const loc: Locator = (p) => {
                 const c = clipIn(p, clip.id); const e = c?.effects.find((x) => x.id === fx.id);
