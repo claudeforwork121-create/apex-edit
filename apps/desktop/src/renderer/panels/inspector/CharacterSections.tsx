@@ -158,7 +158,7 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           {audioClips.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </Row>
-      {!morphs.length && target?.kind === "head" && <div className="muted" style={{ fontSize: 11 }}>No face rig on this model (e.g. a helmet), so lip-sync moves the head in time with the voice. Body-language presets below help sell emotion.</div>}
+      {!morphs.length && target?.kind === "head" && <div className="muted" style={{ fontSize: 11 }}>No face shapes on this model, so lip-sync moves the head in time with the voice; body-language presets below help sell emotion. If the model should have a face rig, import its original file: converted downloads (Sketchfab's glTF/GLB, for example) often drop blend shapes, while the original FBX keeps them.</div>}
       {morphs.length > 0 && (
         <>
           <input className="input" placeholder="Find shape" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%", margin: "6px 0" }} onKeyDown={(e) => e.stopPropagation()} />
