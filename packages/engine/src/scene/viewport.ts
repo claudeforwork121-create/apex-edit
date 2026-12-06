@@ -19,8 +19,8 @@ export class SceneViewportImpl implements SceneViewport {
   private readonly grid: THREE.GridHelper;
   private readonly helpers = new THREE.Group();
   private readonly headlight = new THREE.DirectionalLight(0xffffff, 1.2);
-  private readonly fill = new THREE.HemisphereLight(0xffffff, 0x303040, 0.8);
-  private readonly solidMat = new THREE.MeshStandardMaterial({ color: 0xbfc3ca, roughness: 0.75, metalness: 0 });
+  private readonly fill = new THREE.HemisphereLight(0xffffff, 0x353535, 0.8);
+  private readonly solidMat = new THREE.MeshStandardMaterial({ color: 0xc4c4c4, roughness: 0.75, metalness: 0 });
   private readonly wireMat = new THREE.MeshBasicMaterial({ color: 0x9fd0ff, wireframe: true });
   private readonly selectBox = new THREE.BoxHelper(new THREE.Object3D(), 0xffaa33);
   private view: Id | "editor" = "editor";
@@ -56,7 +56,7 @@ export class SceneViewportImpl implements SceneViewport {
     });
     this.gizmo.addEventListener("objectChange", () => { this.emitTransform(false); this.requestRender(); });
     this.gizmo.addEventListener("change", () => this.requestRender());
-    this.grid = new THREE.GridHelper(20, 20, 0x666a73, 0x3a3d44);
+    this.grid = new THREE.GridHelper(20, 20, 0x6a6a6a, 0x3a3a3a);
     this.grid.userData.apexHelper = true;
     const s = this.graph.scene;
     s.add(this.grid, this.helpers, this.gizmo.getHelper(), this.selectBox);
@@ -281,7 +281,7 @@ export class SceneViewportImpl implements SceneViewport {
     else { this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1; this.renderer.shadowMap.enabled = false; }
     if (scene) applyHdri(s, scene, this.hdri);
     const bg = s.background;
-    if (!rendered) s.background = new THREE.Color(0x1d2027);
+    if (!rendered) s.background = new THREE.Color(0x161616);
     if (rendered && scene && needsPost(scene, cam)) {
       this.post ??= new PostChain(this.renderer);
       this.post.run(s, cam, scene, this.time, w, h);

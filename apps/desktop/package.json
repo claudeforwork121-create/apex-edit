@@ -126,7 +126,7 @@
         }
       ],
       "category": "public.app-category.video",
-      "icon": "build/icon.png",
+      "icon": "build/icon.icns",
       "identity": "-",
       "hardenedRuntime": false,
       "entitlements": "build/entitlements.mac.plist",
@@ -138,7 +138,7 @@
     },
     "dmg": {
       "title": "Apex Edit ${version}",
-      "icon": "build/icon.png"
+      "icon": "build/icon.icns"
     },
     "deb": {
       "depends": [
