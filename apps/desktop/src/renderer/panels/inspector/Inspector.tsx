@@ -5,6 +5,7 @@ import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { findClip, setClipSpeed, expandLinked } from "../../model/edit";
 import { maskPreset } from "../MaskOverlay";
+import { LOOKS } from "../../model/looks";
 import { newId } from "../../model/factory";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
@@ -92,6 +93,18 @@ function EffectsSection({ clip, ctx, kind }: { clip: Clip; ctx: PropContext; kin
             <option value="path">Pen path</option>
             <option value="nvg-dual">Night vision (binocular)</option>
             <option value="nvg-quad">Night vision (quad tube)</option>
+          </select>
+        )}
+        {kind === "video" && (
+          <select className="input small" value="" title="Add a look (a stack of effects you can edit)" onChange={(e) => {
+            const look = LOOKS.find((l) => l.id === e.target.value); if (!look) return;
+            const st = useEditor.getState();
+            const seq = st.project.sequences.find((q) => q.id === st.project.activeSequenceId)!;
+            const add = look.build(seq.settings.width / seq.settings.height).filter((f) => byType.has(f.type));
+            st.apply(`Look: ${look.label}`, (d) => { clipIn(d, clip.id)?.effects.push(...add); });
+          }}>
+            <option value="">+ Look</option>
+            {LOOKS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
         )}
         <button className="icon-btn small" title="Add effect" onClick={() => setAdding(!adding)}><Icon name="plus" /></button>
