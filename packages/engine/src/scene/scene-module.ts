@@ -14,6 +14,7 @@ import type { Resolved } from "../render/plan-builder";
 import { modelInfo, parseModel, type LoadedModel } from "./model-loader";
 import { applyRenderSettings, fitCamera, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
 import { SceneViewportImpl } from "./viewport";
+import { applyHdri, HdriCache, needsPost, PostChain } from "./post";
 
 type Emit = <K extends keyof EngineEvents>(event: K, ...args: Parameters<EngineEvents[K]>) => void;
 
@@ -68,6 +69,7 @@ export class ModelCache implements ModelSource {
 class OffscreenRender {
   private renderer: THREE.WebGLRenderer | null = null;
   private canvas: OffscreenCanvas | null = null;
+  private post: PostChain | null = null;
 
   get(): THREE.WebGLRenderer {
     if (!this.renderer) {
@@ -78,18 +80,21 @@ class OffscreenRender {
     return this.renderer;
   }
 
-  render(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, setup?: (r: THREE.WebGLRenderer) => void): ImageBitmap {
+  render(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, setup?: (r: THREE.WebGLRenderer) => void, settings?: { scene: Scene3D; t: Flicks }): ImageBitmap {
     const r = this.get();
     r.setPixelRatio(1);
     r.setSize(w, h, false);
     r.setClearColor(0x000000, 0);
     setup?.(r);
     prepareCamera(cam, w, h);
-    r.render(scene, cam);
+    if (settings && needsPost(settings.scene, cam)) {
+      this.post ??= new PostChain(r);
+      this.post.run(scene, cam, settings.scene, settings.t, w, h);
+    } else r.render(scene, cam);
     return this.canvas!.transferToImageBitmap();
   }
 
-  dispose(): void { this.renderer?.dispose(); this.renderer = null; }
+  dispose(): void { this.post?.dispose(); this.renderer?.dispose(); this.renderer = null; }
 }
 
 class ClipFrames implements SceneProvider {
@@ -98,7 +103,14 @@ class ClipFrames implements SceneProvider {
   private version = 0;
   onLoaded: (() => void) | null = null;
 
-  constructor(private readonly models: ModelCache, private readonly offscreen: OffscreenRender, private readonly project: () => Project | null) {}
+  constructor(private readonly models: ModelCache, private readonly offscreen: OffscreenRender, private readonly project: () => Project | null, readonly hdri: HdriCache) {}
+
+  private hdriPaths(scene: Scene3D): string[] {
+    const out: string[] = [];
+    if (scene.environment.background.type === "hdri") out.push(scene.environment.background.path);
+    if (scene.environment.lightingHdri) out.push(scene.environment.lightingHdri.path);
+    return out;
+  }
 
   graph(sceneId: Id): { g: SceneGraph; scene: Scene3D } | null {
     const scene = this.project()?.scenes.find((s) => s.id === sceneId);
@@ -113,13 +125,15 @@ class ClipFrames implements SceneProvider {
 
   isReady(clip: Scene3DClip): boolean {
     const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
-    return !scene || this.modelIds(scene).every((id) => this.models.isSettled(id) || !this.models.asset(id));
+    return !scene || (this.modelIds(scene).every((id) => this.models.isSettled(id) || !this.models.asset(id))
+      && this.hdriPaths(scene).every((p) => this.hdri.get(p) !== undefined));
   }
 
   async ready(clip: Scene3DClip): Promise<void> {
     const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
     if (!scene) return;
-    await Promise.all(this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }));
+    for (const p of this.hdriPaths(scene)) this.hdri.get(p);
+    await Promise.all([...this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }), this.hdri.whenIdle()]);
   }
 
   frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean): Resolved {
@@ -131,9 +145,10 @@ class ClipFrames implements SceneProvider {
     const prev = this.last.get(clip.id);
     if (prev && prev.key === key) return this.layer(clip, prev.bmp, prev.version);
     r.g.update(t);
-    if (r.g.pending > 0 && (final || !prev)) return "pending";
+    const envReady = applyHdri(r.g.scene, r.scene, this.hdri);
+    if ((r.g.pending > 0 || !envReady) && (final || !prev)) return "pending";
     const cam = r.g.cameraOf(clip.cameraId ?? r.scene.activeCameraId) ?? r.g.frameAuto(w / h);
-    const bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t));
+    const bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
     prev?.bmp.close();
     const version = ++this.version;
     this.last.set(clip.id, { key: r.g.pending > 0 ? "" : key, bmp, version });
@@ -165,19 +180,21 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
   if (!probe) throw new Error("WebGL2 is required for 3D");
   const models = new ModelCache(ctx.media, ctx.project, ctx.emit);
   const offscreen = new OffscreenRender();
-  const frames = new ClipFrames(models, offscreen, ctx.project);
+  const hdri = new HdriCache();
+  hdri.onError = (path, msg) => ctx.emit("warning", { code: "hdri-load-failed", message: `Can't load the HDRI ${path}: ${msg}` });
+  const frames = new ClipFrames(models, offscreen, ctx.project, hdri);
   const viewports = new Set<SceneViewportImpl>();
   let project: Project | null = null;
 
   return {
     provider: frames,
-    setOnChange(cb: () => void) { frames.onLoaded = cb; },
+    setOnChange(cb: () => void) { frames.onLoaded = cb; hdri.onLoaded = () => { cb(); for (const v of viewports) v.projectChanged(project ?? ctx.project()!); }; },
     setProject(p: Project) {
       project = p;
       for (const v of viewports) v.projectChanged(p);
     },
     async createViewport(canvas: HTMLCanvasElement, sceneId: Id) {
-      const v = new SceneViewportImpl(canvas, sceneId, models, () => project ?? ctx.project());
+      const v = new SceneViewportImpl(canvas, sceneId, models, () => project ?? ctx.project(), hdri);
       viewports.add(v);
       v.onDispose = () => viewports.delete(v);
       return v;
@@ -186,9 +203,11 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
       const r = frames.graph(sceneId);
       if (!r) throw new Error("Scene not found");
       await Promise.all(frames.modelIds(r.scene).map((id) => { const a = models.asset(id); return a ? models.request(a) : null; }));
+      await frames.ready({ sceneId } as Scene3DClip);
       r.g.update(t);
+      applyHdri(r.g.scene, r.scene, hdri);
       const cam = r.g.cameraOf(r.scene.activeCameraId) ?? r.g.frameAuto(width / height);
-      return offscreen.render(r.g.scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (rr) => applyRenderSettings(rr, r.scene, t));
+      return offscreen.render(r.g.scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
     },
     async modelPoster(asset: MediaAsset, width: number, height: number) {
       const m = await models.request(asset);

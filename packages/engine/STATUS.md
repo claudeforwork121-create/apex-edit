@@ -20,8 +20,8 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 - **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
 ## In progress / not yet (in build order) — see HANDOFF.md
-1. 3D polish: ambient occlusion, bloom, DOF, motion blur and HDRI environments are stored in the project but not rendered yet.
-2. `npm run fetch-resources` (per-platform FFmpeg download with checksums).
+1. 3D polish: camera motion blur isn't rendered yet. AO, bloom, DOF, HDRI and soft shadows are done.
+2. `npm run fetch-resources` (the UI account owns this per the work split) (per-platform FFmpeg download with checksums).
 
 ## Known limitations
 - HDR sources preview tone-mapped to SDR (Chromium converts video frames to sRGB on import).

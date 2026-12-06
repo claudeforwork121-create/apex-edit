@@ -63,7 +63,8 @@ cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; pr
    - Scene graph with animation, poses, explode, materials, cameras and lights.
    - scene3d clips are rendered for the compositor.
    - Thumbnails, model posters, and a viewport with orbit, gizmos, picking, snap, shading modes, grid and camera views.
-   - Still to do: ambient occlusion, bloom, DOF and motion blur from `Scene3D.render`/camera settings (stored but not rendered yet); HDRI environments (`environment.background.type === "hdri"`, `lightingHdri`); a real-model check of FBX/USDZ/VOX in the app.
-2. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
-3. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
+   - Done since: ambient occlusion (GTAO), bloom, depth of field (camera focus/f-stop), HDRI backgrounds and lighting (.hdr/.exr/LDR), and soft shadows (PCF radius).
+   - Still to do: camera motion blur (needs the sequence fps in `SceneProvider.frame`), and a real-model check of FBX/USDZ/VOX in the app.
+2. **`npm run fetch-resources`** (assigned to the UI account in `docs/REQUESTS.md`; the engine account must not touch it): a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
+3. Polish: (stabilization sign verified and fixed: vid.stab reports camera motion, the inverse of content motion) HDR preview on HDR displays, and an `openSource` audio test.
 4. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).

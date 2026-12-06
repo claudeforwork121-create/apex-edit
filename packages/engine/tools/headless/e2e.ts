@@ -120,11 +120,11 @@ async function lumaAt(engine: any, t: number): Promise<number> {
       const z3 = (v: any) => ({ value: v });
       const tr = { position: z3([0, 0, 0]), rotation: z3([0, 0, 0]), scale: z3([1, 1, 1]) };
       const scene: any = { id: "sc", name: "S", objects: [
-        { id: "cam", name: "Cam", kind: "camera", transform: { ...tr, position: z3([0, 0, 5]) }, visible: z3(true), locked: false, projection: "perspective", focalLengthMm: z3(35), orthoHeight: z3(10), near: 0.1, far: 100, depthOfField: { enabled: false, focusDistance: z3(5), fStop: z3(2.8) }, motionBlur: { enabled: false, shutterAngle: 180 } },
+        { id: "cam", name: "Cam", kind: "camera", transform: { ...tr, position: z3([0, 0, 5]) }, visible: z3(true), locked: false, projection: "perspective", focalLengthMm: z3(35), orthoHeight: z3(10), near: 0.1, far: 100, depthOfField: { enabled: true, focusDistance: z3(5), fStop: z3(2.8) }, motionBlur: { enabled: false, shutterAngle: 180 } },
         { id: "l1", name: "Key", kind: "light", lightType: "directional", transform: { ...tr, position: z3([3, 5, 4]) }, visible: z3(true), locked: false, color: z3([1, 1, 1, 1]), intensity: z3(2), castShadow: true },
         { id: "l2", name: "Fill", kind: "light", lightType: "point", transform: { ...tr, position: z3([-3, 2, 4]) }, visible: z3(true), locked: false, color: z3([1, 1, 1, 1]), intensity: z3(1), castShadow: true },
       ], activeCameraId: "cam", environment: { background: { type: "color", color: [0.2, 0.4, 0.8, 1] }, ambient: z3([1, 1, 1, 1]), groundPlane: { enabled: true, shadowOnly: true, height: 0 } },
-        render: { toneMapping: "aces", exposure: z3(0), shadows: "soft", ambientOcclusion: false, bloom: { enabled: false, strength: 0, threshold: 1 }, antialias: "msaa4" }, duration: 10 * F, unitScale: 1 };
+        render: { toneMapping: "aces", exposure: z3(0), shadows: "soft", ambientOcclusion: true, bloom: { enabled: true, strength: 0.6, threshold: 0.8 }, antialias: "msaa4" }, duration: 10 * F, unitScale: 1 };
       const p3 = structuredClone(project); p3.scenes = [scene];
       (p3.sequences[0]!.videoTracks[0]!.clips as any[]).push({ id: "s3", type: "scene3d", name: "3d", start: 4 * F, duration: F, enabled: true, effects: [], sceneId: "sc", sceneIn: 0, transform: tf });
       engine.setProject(p3);

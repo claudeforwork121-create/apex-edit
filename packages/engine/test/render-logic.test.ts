@@ -14,6 +14,14 @@ describe("stabilization", () => {
     const mean = shake.slice(60, 140).reduce((a, s) => a + s.dx, 0) / 80;
     expect(Math.abs(mean)).toBeLessThan(1);
   });
+
+  it("returns shake in content-motion terms (vid.stab dx is the inverse)", () => {
+    // Camera jumps once: vid.stab says dx = -10 at frame 50, i.e. content moved +10 px.
+    const motions = Array.from({ length: 101 }, (_, i) => ({ dx: i === 50 ? -10 : 0, dy: 0, angle: 0, zoom: 0 }));
+    const shake = stabilizationShake(motions, 20);
+    expect(shake[51]!.dx).toBeGreaterThan(3); // content is right of its smoothed path
+    expect(shake[49]!.dx).toBeLessThan(-3);
+  });
 });
 
 describe("scopes", () => {

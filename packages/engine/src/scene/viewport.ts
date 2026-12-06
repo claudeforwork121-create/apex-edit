@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { Flicks, GizmoMode, Id, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
+import { applyHdri, needsPost, PostChain, type HdriCache } from "./post";
 
 const DEG = Math.PI / 180;
 type TransformCb = Parameters<SceneViewport["onTransform"]>[0];
@@ -35,7 +36,9 @@ export class SceneViewportImpl implements SceneViewport {
   private framedOnce = false;
   onDispose: (() => void) | null = null;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly sceneId: Id, models: ModelSource, private readonly project: () => Project | null) {
+  private post: PostChain | null = null;
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly sceneId: Id, models: ModelSource, private readonly project: () => Project | null, private readonly hdri: HdriCache) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.graph = new SceneGraph(models, () => { this.syncScene(); if (!this.framedOnce) this.frameAll(); this.requestRender(); });
@@ -149,6 +152,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.gizmo.dispose();
     this.orbit.dispose();
     this.graph.dispose();
+    this.post?.dispose();
     this.renderer.dispose();
     this.transformCbs.clear(); this.selectCbs.clear();
     this.onDispose?.();
@@ -275,9 +279,13 @@ export class SceneViewportImpl implements SceneViewport {
     s.overrideMaterial = this.shading === "solid" ? this.solidMat : this.shading === "wireframe" ? this.wireMat : null;
     if (scene && rendered) applyRenderSettings(this.renderer, scene, this.time);
     else { this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1; this.renderer.shadowMap.enabled = false; }
+    if (scene) applyHdri(s, scene, this.hdri);
     const bg = s.background;
     if (!rendered) s.background = new THREE.Color(0x1d2027);
-    this.renderer.render(s, cam);
+    if (rendered && scene && needsPost(scene, cam)) {
+      this.post ??= new PostChain(this.renderer);
+      this.post.run(s, cam, scene, this.time, w, h);
+    } else this.renderer.render(s, cam);
     s.background = bg;
   }
 }

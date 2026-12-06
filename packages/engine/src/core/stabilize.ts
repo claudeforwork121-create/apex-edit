@@ -14,7 +14,9 @@ export function stabilizationShake(motions: readonly GlobalMotion[], smoothingFr
   let x = 0, y = 0, a = 0;
   for (let i = 0; i < n; i++) {
     const m = motions[i]!;
-    if (i > 0) { x += m.dx; y += m.dy; a += m.angle; }
+    // vid.stab reports camera motion: the inverse of how the picture content moved
+    // (verified: content panning +4 px/frame gives dx ≈ -4). Integrate content motion.
+    if (i > 0) { x -= m.dx; y -= m.dy; a -= m.angle; }
     px[i] = x; py[i] = y; pa[i] = a;
   }
   const r = Math.max(1, Math.round(smoothingFrames));

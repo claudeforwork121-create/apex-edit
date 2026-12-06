@@ -135,7 +135,11 @@ export class SceneGraph {
       l.node.visible = !!evaluate(o.visible, t);
       if (o.kind === "model") this.updateModel(l, o, t);
       else if (o.kind === "camera") this.updateCamera(l, o, t);
-      else if (o.kind === "light") updateLight(l.light!, o, t);
+      else if (o.kind === "light") {
+        updateLight(l.light!, o, t);
+        const sh = (l.light as THREE.DirectionalLight).shadow;
+        if (sh) { sh.radius = s.render.shadows === "soft" ? 6 : 1; sh.blurSamples = s.render.shadows === "soft" ? 16 : 8; }
+      }
     }
     // Look-at needs world matrices of targets.
     this.scene.updateMatrixWorld(true);
@@ -363,7 +367,7 @@ export function applyRenderSettings(r: THREE.WebGLRenderer, s: Scene3D, t: Flick
   r.toneMapping = map[s.render.toneMapping] ?? THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = Math.pow(2, evaluate(s.render.exposure, t));
   r.shadowMap.enabled = s.render.shadows !== "off";
-  r.shadowMap.type = s.render.shadows === "soft" ? THREE.VSMShadowMap : THREE.PCFShadowMap;
+  r.shadowMap.type = THREE.PCFShadowMap; // soft vs basic is the per-light shadow radius (see SceneGraph.update)
 }
 
 /** Make an aspect-correct camera from a scene camera for a w×h render. */
