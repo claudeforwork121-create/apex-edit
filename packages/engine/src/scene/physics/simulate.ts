@@ -136,6 +136,7 @@ interface Seg {
   // per-step state
   p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3;
   prevP?: THREE.Vector3; prevQ?: THREE.Quaternion;
+  collider: number;
 }
 
 type Phase = "stagger" | "fall" | "ground";
@@ -170,6 +171,10 @@ interface Character {
   lowSince: number;
   events: { time: Flicks; behaviour: PhysicsBehaviour; strength?: number }[];
   nextEvent: number;
+  impactScale: number;
+  drift: THREE.Vector3; // speed above the solver's limit, carried outside Rapier
+  launchReaction: PhysicsBehaviour | null;
+  airborneSince: number; // seconds; -1 = on the ground
 }
 
 interface Prop {
@@ -180,6 +185,9 @@ interface Prop {
   node: THREE.Object3D;
   dynamic: boolean;
   prevP?: THREE.Vector3; prevQ?: THREE.Quaternion;
+  impactScale: number;
+  vel: THREE.Vector3; // velocity before this step (for impacts)
+  drift: THREE.Vector3;
 }
 
 const LEFT_CHAIN: SegmentId[] = ["thighL", "shinL", "footL"];
@@ -232,13 +240,16 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const world = new R.World({ x: gravityMs[0] / unit, y: gravityMs[1] / unit, z: gravityMs[2] / unit });
   world.timestep = DT;
   world.numSolverIterations = 8;
+  const queue = new R.EventQueue(true);
 
   try {
     // Ground.
     const groundY = scene.environment.groundPlane.height;
-    const half = 500 / unit;
-    const ground = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, groundY - 0.5 / unit, 0));
-    world.createCollider(R.ColliderDesc.cuboid(half, 0.5 / unit, half).setFriction(0.9).setCollisionGroups(0x0001ffff), ground);
+    // Ground: a deep slab 10 km across, so launched bodies still land on something (a
+    // thin slab that wide breaks contact generation; depth keeps the proportions sane).
+    const half = 5_000 / unit, depth = 50 / unit;
+    const ground = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, groundY - depth, 0));
+    world.createCollider(R.ColliderDesc.cuboid(half, depth, half).setFriction(0.9).setCollisionGroups(0x0001ffff), ground);
 
     // Pose at t0 - one bake sample (for initial velocities) and at t0.
     const prevT = Math.max(0, t0 - FLICKS_PER_SECOND / BAKE_HZ);
@@ -282,6 +293,11 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const bodyTracks = new Map<Id, BodyTrack>();
     for (const p of props) bodyTracks.set(p.id, { start: p.start, data: new Float32Array(count * 7) });
 
+    const segByCollider = new Map<number, { c: Character; s: Seg }>();
+    for (const c of characters) for (const sg of c.segs) segByCollider.set(sg.collider, { c, s: sg });
+    const propByCollider = new Map<number, Prop>();
+    for (const p of props) for (let k = 0; k < p.body.numColliders(); k++) propByCollider.set(p.body.collider(k).handle, p);
+    const lastImpact = new Map<string, number>();
     const needsAnim = () => characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic);
     let ev = 0;
     for (let i = 0; i <= steps; i++) {
@@ -336,7 +352,31 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
           d[o] = tr.x; d[o + 1] = tr.y; d[o + 2] = tr.z; d[o + 3] = r.x; d[o + 4] = r.y; d[o + 5] = r.z; d[o + 6] = r.w;
         }
       }
-      world.step();
+      for (const p of props) {
+        if (p.dynamic || p.type === "static") p.vel.copy(tv(p.body.linvel()));
+        else if (p.prevP) { const { p: pos } = worldPose(p.node); p.vel.copy(pos.sub(p.prevP).divideScalar(DT)); }
+      }
+      for (const c of characters) if (c.dynamic) carryDrift(c, unit);
+      for (const p of props) if (p.dynamic) carryPropDrift(p, unit);
+      world.step(queue);
+      queue.drainCollisionEvents((h1, h2, started) => {
+        if (!started) return;
+        const pa = propByCollider.get(h1) ?? propByCollider.get(h2);
+        if (!pa) return;
+        const other = propByCollider.get(h1) === pa ? h2 : h1;
+        const hitSeg = segByCollider.get(other);
+        const pb = propByCollider.get(other);
+        const key = `${pa.id}|${hitSeg ? hitSeg.c.id : pb?.id ?? other}`;
+        if (tSec - (lastImpact.get(key) ?? -1e9) < 0.3) return;
+        if (hitSeg) { if (propHitsCharacter(R, pa, hitSeg.c, hitSeg.s, unit, tSec)) lastImpact.set(key, tSec); }
+        else if (pb && propHitsProp(pa, pb, unit)) lastImpact.set(key, tSec);
+      });
+      for (const c of characters) {
+        if (!c.dynamic) continue;
+        trackAirborne(c, tSec, groundY);
+        const trk = ragTracks.get(c.id)!;
+        if (trk.start > t) trk.start = t; // went dynamic early (struck by an object)
+      }
       if (i % 120 === 0) {
         if (opts.isCancelled()) return null;
         opts.onProgress(i / steps);
@@ -345,6 +385,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     }
     return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, warnings };
   } finally {
+    queue.free();
     world.free();
   }
 }
@@ -365,6 +406,9 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
   const bit = 1 << (1 + (index % 15));
   const groups = ((bit & 0xffff) << 16) | (rd.selfCollision ? 0xffff : 0xffff & ~bit);
   const friction = rd.friction > 0 ? rd.friction : 0.8;
+  const impactScale = Math.max(0, rd.impactScale ?? 1);
+  const gravityScale = rd.gravityScale ?? 1;
+  const cartoon = impactScale > 1;
 
   const segs: Seg[] = [];
   const byId = new Map<SegmentId, Seg>();
@@ -395,11 +439,12 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
     const parent = spec.parent ? byId.get(spec.parent)! : null;
     const pp = prev.get(bone);
     const desc = R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z).setRotation(q)
-      .setLinearDamping(0.05).setAngularDamping(0.9).setCcdEnabled(spec.id === "head" || spec.id.startsWith("foreArm"));
+      .setLinearDamping(0.05).setAngularDamping(0.9).setGravityScale(gravityScale)
+      .setCcdEnabled(cartoon || spec.id === "head" || spec.id.startsWith("foreArm"));
     const body = world.createRigidBody(desc);
     const colRot = new THREE.Quaternion().setFromUnitVectors(UP, axisLocal);
     const centre = axisLocal.clone().multiplyScalar(length / 2);
-    world.createCollider(R.ColliderDesc.capsule(halfH, radius).setTranslation(centre.x, centre.y, centre.z).setRotation(colRot)
+    const collider = world.createCollider(R.ColliderDesc.capsule(halfH, radius).setTranslation(centre.x, centre.y, centre.z).setRotation(colRot)
       .setMass(mass).setFriction(friction).setRestitution(0.05).setCollisionGroups(groups), body);
     // Real torsos are much wider than a capsule along the spine: add their inertia
     // so hip and spine muscles have something to push against.
@@ -415,7 +460,7 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
       restRel: parent ? parent.q.clone().invert().multiply(q) : q.clone(),
       refDirParent: parent ? axisW.clone().normalize().applyQuaternion(parent.q.clone().invert()) : axisLocal.clone(),
       hingeParent: null,
-      p: p.clone(), q: q.clone(), v: v3(), w: v3(),
+      p: p.clone(), q: q.clone(), v: v3(), w: v3(), collider: collider.handle,
       ...(pp ? { prevP: pp.p, prevQ: pp.q } : {}),
     };
     if (pp && dtPrev > 0) {
@@ -455,6 +500,7 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
     phase: "stagger", phaseSince: 0, balance: 1, damage: 0, legWeak: [1, 1], swing: null, lastSwing: null,
     hitSeg: null, hitLocal: null, lowSince: -1,
     events: evs, nextEvent: 0,
+    impactScale, drift: v3(), launchReaction: rd.launchReaction ?? (cartoon ? "flail" : null), airborneSince: -1,
   };
 }
 
@@ -506,11 +552,15 @@ function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph:
   if (!desc) return null;
   const start = rb.type === "dynamic" ? Math.min(rb.start, hit) : Infinity;
   const bodyDesc = rb.type === "static" ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.kinematicPositionBased();
-  bodyDesc.setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.02).setAngularDamping(0.1);
+  bodyDesc.setTranslation(p.x, p.y, p.z).setRotation(q).setLinearDamping(0.02).setAngularDamping(0.1).setGravityScale(rb.gravityScale ?? 1)
+    .setCcdEnabled((rb.impactScale ?? 1) > 1 || rb.type === "dynamic");
   const body = world.createRigidBody(bodyDesc);
-  world.createCollider(desc.setMass(Math.max(0.01, rb.massKg)).setFriction(rb.friction).setRestitution(rb.restitution).setCollisionGroups(0x0001ffff), body);
+  // Collision events (and kinematic-vs-kinematic contacts) so hits on characters can be detected and amplified.
+  world.createCollider(desc.setMass(Math.max(0.01, rb.massKg)).setFriction(rb.friction).setRestitution(rb.restitution).setCollisionGroups(0x0001ffff)
+    .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS).setActiveCollisionTypes(R.ActiveCollisionTypes.ALL), body);
   const pp = prev.get(node);
-  const prop: Prop = { id: m.id, body, type: rb.type, start, node, dynamic: false, ...(pp ? { prevP: pp.p, prevQ: pp.q } : {}) };
+  const vel0 = pp && dtPrev > 0 ? p.clone().sub(pp.p).divideScalar(dtPrev) : v3();
+  const prop: Prop = { id: m.id, body, type: rb.type, start, node, dynamic: false, impactScale: Math.max(0, rb.impactScale ?? 1), vel: vel0, drift: v3(), ...(pp ? { prevP: pp.p, prevQ: pp.q } : {}) };
   if (rb.type === "dynamic" && start <= t0) {
     prop.dynamic = true;
     body.setBodyType(R.RigidBodyType.Dynamic, true);
@@ -596,11 +646,12 @@ function applyEvent(e: ScenePhysicsEvent, chars: Character[], props: Prop[], uni
     const J = dir.multiplyScalar(e.magnitude / unit);
     if (c && c.dynamic) {
       const seg = segForBone(c, e.bone) ?? c.byId.get("chest")!;
-      const point = e.position ? tv({ x: e.position[0], y: e.position[1], z: e.position[2] }) : seg.p.clone().add(seg.axisLocal.clone().applyQuaternion(seg.q).multiplyScalar(seg.length * 0.5));
-      seg.body.applyImpulseAtPoint(plain(J), plain(point), true);
+      const point = e.position ? tv({ x: e.position[0], y: e.position[1], z: e.position[2] }) : segCentre(seg);
+      const launched = launch(c, J, point, seg, c.impactScale, e.upward ?? 0, e.spin ?? 0, tSec);
       c.hitSeg = seg;
       c.hitLocal = point.clone().sub(seg.p).applyQuaternion(seg.q.clone().invert());
-      if (e.lethal) { setBehaviour(c, "relax", tSec); return; }
+      if (e.lethal) { if (!launched || c.behaviour !== "flail") setBehaviour(c, "relax", tSec); return; }
+      if (launched) return;
       c.damage += e.magnitude / (c.massKg * 2.5);
       c.balance = Math.max(0, c.balance - Math.min(0.45, (e.magnitude / c.massKg) * 0.25));
       if (LEFT_CHAIN.includes(seg.spec.id)) c.legWeak[0] *= 0.35;
@@ -622,22 +673,27 @@ function applyEvent(e: ScenePhysicsEvent, chars: Character[], props: Prop[], uni
   // Explosion.
   const centre = tv({ x: e.position?.[0] ?? 0, y: e.position?.[1] ?? 0, z: e.position?.[2] ?? 0 });
   const radius = Math.max(1e-3, e.radius ?? 5 / unit);
-  const blast = (body: RAPIER.RigidBody, mass: number): number => {
+  const blast = (body: RAPIER.RigidBody, mass: number, scale = 1): number => {
     const bp = tv(body.translation());
     const d = bp.distanceTo(centre);
     if (d >= radius) return 0;
     const fall = (1 - d / radius) ** 2;
     const dir = bp.clone().sub(centre);
     if (dir.lengthSq() < 1e-10) dir.set(0, 1, 0);
-    dir.normalize().add(v3(0, 0.35, 0)).normalize();
-    body.applyImpulse(plain(dir.multiplyScalar((e.magnitude / unit) * fall * (mass / 80))), true);
+    dir.normalize().add(v3(0, 0.35 + 2 * (e.upward ?? 0), 0)).normalize();
+    body.applyImpulse(plain(dir.multiplyScalar((e.magnitude / unit) * fall * (mass / 80) * scale)), true);
     return fall;
   };
   for (const c of chars) {
     if (!c.dynamic) continue;
     let maxFall = 0;
-    for (const s of c.segs) maxFall = Math.max(maxFall, blast(s.body, s.mass));
+    const v0 = com(c).v;
+    for (const s of c.segs) maxFall = Math.max(maxFall, blast(s.body, s.mass, c.impactScale));
     if (maxFall > 0) {
+      const away = com(c).p.sub(centre).setY(0);
+      if (e.spin) tumble(c, away.lengthSq() > 1e-8 ? v3().crossVectors(UP, away.normalize()) : v3(1, 0, 0), e.spin * maxFall);
+      for (const s of c.segs) s.v.copy(tv(s.body.linvel()));
+      if (checkLaunch(c, com(c).v.sub(v0).length(), tSec)) continue;
       c.damage += maxFall * 2;
       c.balance = Math.max(0, c.balance - maxFall);
       if (maxFall > 0.35) { if (c.behaviour === "animated" || c.behaviour === "balance") setBehaviour(c, "stumble", tSec); setPhase(c, "fall", tSec); }
@@ -645,6 +701,183 @@ function applyEvent(e: ScenePhysicsEvent, chars: Character[], props: Prop[], uni
     }
   }
   for (const p of props) if (p.dynamic) blast(p.body, p.body.mass());
+}
+
+
+/**
+ * Rapier clamps every body to 400 m/s. Cartoon launches go far beyond that, so the part of
+ * the speed above SIM_MAX_SPEED rides outside the solver: each step it is handed back as far
+ * as the limit allows, and the remainder moves the whole body along (positions stay true, so
+ * collisions and the ground still work).
+ */
+const SIM_MAX_SPEED = 300; // m/s, safely under Rapier's limit
+
+function carryDrift(c: Character, unit: number): void {
+  const vmax = SIM_MAX_SPEED / unit;
+  let M = 0;
+  const vsim = v3();
+  for (const sg of c.segs) { vsim.addScaledVector(tv(sg.body.linvel()), sg.mass); M += sg.mass; }
+  vsim.divideScalar(M);
+  const total = vsim.clone().add(c.drift);
+  if (total.length() <= vmax && c.drift.lengthSq() === 0) return;
+  const target = total.length() > vmax ? total.clone().multiplyScalar(vmax / total.length()) : total.clone();
+  const delta = target.clone().sub(vsim);
+  c.drift.copy(total.sub(target));
+  const move = c.drift.clone().multiplyScalar(DT);
+  for (const sg of c.segs) {
+    sg.body.setLinvel(plain(tv(sg.body.linvel()).add(delta)), true);
+    if (move.lengthSq() > 0) sg.body.setTranslation(plain(tv(sg.body.translation()).add(move)), true);
+  }
+}
+
+function carryPropDrift(p: Prop, unit: number): void {
+  const vmax = SIM_MAX_SPEED / unit;
+  const total = tv(p.body.linvel()).add(p.drift);
+  if (total.length() <= vmax && p.drift.lengthSq() === 0) return;
+  const target = total.length() > vmax ? total.clone().multiplyScalar(vmax / total.length()) : total.clone();
+  p.drift.copy(total.sub(target));
+  p.body.setLinvel(plain(target), true);
+  if (p.drift.lengthSq() > 0) p.body.setTranslation(plain(tv(p.body.translation()).addScaledVector(p.drift, DT)), true);
+}
+
+/* ------------------------------ launches & impacts ------------------------------ */
+
+function segCentre(s: Seg): THREE.Vector3 {
+  return s.p.clone().add(s.axisLocal.clone().applyQuaternion(s.q).multiplyScalar(s.length * 0.5));
+}
+
+/** Add a whole-body tumble (turns per second about a world axis through the centre of mass). */
+function tumble(c: Character, axis: THREE.Vector3, turnsPerSec: number): void {
+  if (!turnsPerSec || axis.lengthSq() < 1e-10) return;
+  const w = axis.clone().normalize().multiplyScalar(turnsPerSec * 2 * Math.PI);
+  const centre = com(c).p;
+  for (const sg of c.segs) {
+    const dv = v3().crossVectors(w, segCentre(sg).sub(centre));
+    sg.body.applyImpulse(plain(dv.multiplyScalar(sg.mass)), true);
+    sg.body.setAngvel(plain(tv(sg.body.angvel()).add(w)), true);
+  }
+}
+
+/** A big enough change of speed is a launch: switch to the launch reaction (flail by default for cartoon bodies). */
+function checkLaunch(c: Character, dv: number, tSec: number): boolean {
+  if (!c.launchReaction || dv < 2.8 * c.height) return false;
+  if (c.behaviour !== c.launchReaction) setBehaviour(c, c.launchReaction, tSec);
+  setPhase(c, "fall", tSec);
+  c.airborneSince = tSec;
+  return true;
+}
+
+/**
+ * Deliver impulse J at a point on a body part. scale 1 is realistic; above 1 the extra
+ * push is spread over the whole body by mass (it flies as one piece instead of tearing a
+ * limb off), with an optional upward bias and tumble. Returns true if this was a launch.
+ */
+function launch(c: Character, J: THREE.Vector3, point: THREE.Vector3, seg: Seg, scale: number, upward: number, spin: number, tSec: number): boolean {
+  const mag = J.length();
+  if (mag < 1e-9) return false;
+  const u = Math.max(0, Math.min(1, upward));
+  const dir = J.clone().divideScalar(mag).multiplyScalar(1 - u).add(v3(0, u, 0));
+  if (dir.lengthSq() < 1e-10) dir.set(0, 1, 0);
+  dir.normalize();
+  const direct = dir.clone().multiplyScalar(mag * Math.min(1, scale));
+  seg.body.applyImpulseAtPoint(plain(direct), plain(point), true);
+  const M = c.segs.reduce((a, s) => a + s.mass, 0);
+  if (scale > 1) {
+    const dv = dir.clone().multiplyScalar((mag * (scale - 1)) / M);
+    for (const sg of c.segs) sg.body.applyImpulse(plain(dv.clone().multiplyScalar(sg.mass)), true);
+  }
+  if (spin) {
+    const flat = dir.clone().setY(0);
+    tumble(c, flat.lengthSq() > 1e-8 ? v3().crossVectors(UP, flat.normalize()) : v3(1, 0, 0), spin);
+  }
+  return checkLaunch(c, (mag * Math.max(1, scale)) / M, tSec);
+}
+
+const RESTITUTION_GUESS = 0.25;
+
+/** A prop struck a body part: realistic momentum if the character was still animated, plus any cartoon amplification. */
+function propHitsCharacter(R: typeof RAPIER, p: Prop, c: Character, seg: Seg, unit: number, tSec: number): boolean {
+  const rel = p.vel.clone().sub(seg.v);
+  const closing = rel.length();
+  if (closing < 1.5 / unit) return false;
+  const M = c.segs.reduce((a, s) => a + s.mass, 0);
+  const mp = p.type === "dynamic" ? p.body.mass() : Infinity;
+  const mRed = Number.isFinite(mp) ? (mp * M) / (mp + M) : M;
+  const Jreal = rel.clone().multiplyScalar(mRed * (1 + RESTITUTION_GUESS));
+  const k = p.impactScale * c.impactScale;
+  const point = segCentre(seg);
+  let launched = false;
+  if (!c.dynamic) {
+    // Still following its animation: the solver treated it as immovable, so hand over to physics and deliver the hit.
+    goDynamic(R, c);
+    launched = launch(c, Jreal, point, seg, k, k > 1 ? 0.25 : 0, k > 1 ? Math.min(2.5, 0.2 * Math.sqrt(k)) : 0, tSec);
+  } else if (k > 1) {
+    // The solver already transferred the real momentum; add the extra.
+    launched = launch(c, Jreal.clone().multiplyScalar(k - 1), point, seg, 1, 0.25, Math.min(2.5, 0.2 * Math.sqrt(k)), tSec);
+  }
+  c.hitSeg = seg;
+  c.hitLocal = point.clone().sub(seg.p).applyQuaternion(seg.q.clone().invert());
+  if (!launched) {
+    c.damage += Jreal.length() * unit / (c.massKg * 2.5);
+    c.balance = Math.max(0, c.balance - Math.min(0.45, (Jreal.length() * unit / c.massKg) * 0.25));
+    if (c.behaviour === "animated") {
+      const react = c.obj.ragdoll?.hitReaction ?? "stumble";
+      if (react !== "animated") { setBehaviour(c, react, tSec); setPhase(c, "stagger", tSec); }
+    }
+  }
+  return true;
+}
+
+/** A prop struck another prop: only the cartoon extra is added (the solver handles the real collision). */
+function propHitsProp(a: Prop, b: Prop, unit: number): boolean {
+  if (a.impactScale <= 1 || !b.dynamic) return false;
+  const rel = a.vel.clone().sub(b.vel);
+  if (rel.length() < 1.5 / unit) return false;
+  const mb = b.body.mass();
+  const ma = a.type === "dynamic" ? a.body.mass() : Infinity;
+  const mRed = Number.isFinite(ma) ? (ma * mb) / (ma + mb) : mb;
+  b.body.applyImpulse(plain(rel.multiplyScalar(mRed * (1 + RESTITUTION_GUESS) * (a.impactScale - 1))), true);
+  return true;
+}
+
+/** Landing after a launch ends the flail and drops into a fading writhe. */
+function trackAirborne(c: Character, tSec: number, groundY: number): void {
+  if (c.behaviour !== "flail") return;
+  let low = Infinity, speed = 0;
+  for (const sg of c.segs) { low = Math.min(low, sg.p.y); speed = Math.max(speed, sg.v.length()); }
+  const grounded = low < groundY + 0.12 * c.height;
+  if (!grounded) { c.airborneSince = tSec; return; }
+  if (speed < 1.2 * c.height && tSec - c.airborneSince > 0.35 && tSec - c.behaviourSince > 0.4) {
+    setBehaviour(c, "stumble", tSec);
+    setPhase(c, "ground", tSec);
+  }
+}
+
+/** Cartoon airborne flailing: arms windmill, legs bicycle, trunk loosely held. */
+function flail(c: Character, tSec: number, S: number): void {
+  const seg = (id: SegmentId) => c.byId.get(id)!;
+  const pelvis = seg("pelvis");
+  const up = pelvis.axisLocal.clone().applyQuaternion(pelvis.q).normalize();
+  const fwd = c.facingLocal.clone().applyQuaternion(pelvis.q);
+  fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+  const right = v3().crossVectors(fwd, up).normalize();
+  const s = 0.75 * S;
+  for (const [ua, fa, k] of [["upperArmL", "foreArmL", 0], ["upperArmR", "foreArmR", 1]] as const) {
+    const sgn = k ? 1 : -1;
+    const a = 2 * Math.PI * (2.1 + 0.3 * noise(c.seed + k, tSec * 0.5)) * tSec + k * Math.PI;
+    const arm = right.clone().multiplyScalar(0.55 * sgn).add(up.clone().multiplyScalar(Math.cos(a))).add(fwd.clone().multiplyScalar(Math.sin(a)));
+    pdDir(seg(ua), arm, 8, s);
+    const b = a + 0.7;
+    pdDir(seg(fa), right.clone().multiplyScalar(0.4 * sgn).add(up.clone().multiplyScalar(Math.cos(b))).add(fwd.clone().multiplyScalar(Math.sin(b))), 8, 0.8 * s);
+  }
+  for (const [th, sh, k] of [["thighL", "shinL", 0], ["thighR", "shinR", 1]] as const) {
+    const b = 2 * Math.PI * 1.7 * tSec + k * Math.PI + noise(c.seed + 4 + k, tSec) * 0.6;
+    const thigh = up.clone().multiplyScalar(-(0.75 + 0.25 * Math.cos(b))).add(fwd.clone().multiplyScalar(0.25 + 0.55 * Math.sin(b))).add(right.clone().multiplyScalar((k ? 1 : -1) * 0.15));
+    pdDir(seg(th), thigh, 7, s);
+    const knee = 0.35 + 0.35 * (0.5 + 0.5 * Math.sin(b + 1.2));
+    pdDir(seg(sh), thigh.clone().normalize().multiplyScalar(1 - knee).add(up.clone().multiplyScalar(-knee)).sub(fwd.clone().multiplyScalar(0.3 * knee)), 7, s);
+  }
+  for (const id of ["abdomen", "chest", "head"] as SegmentId[]) pdRel(seg(id), seg(id).restRel, 5, 0.3 * S);
 }
 
 function segForBone(c: Character, bone?: string): Seg | null {
@@ -814,6 +1047,9 @@ function control(c: Character, tSec: number, groundY: number, g: number, unit: n
       break;
     case "brace":
       brace(c, facing, side, S);
+      break;
+    case "flail":
+      flail(c, tSec, S);
       break;
     default:
       stumble(c, tSec, groundY, g, facing, side, S);

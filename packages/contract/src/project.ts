@@ -396,7 +396,7 @@ export interface ModelObject extends SceneObjectBase {
  * weakening; "stagger" is "stumble" that recovers only if it never falls;
  * "writhe" moves as if injured on the ground.
  */
-export type PhysicsBehaviour = "animated" | "stumble" | "relax" | "brace" | "protectHead" | "balance" | "stagger" | "writhe";
+export type PhysicsBehaviour = "animated" | "stumble" | "relax" | "brace" | "protectHead" | "balance" | "stagger" | "writhe" | "flail";
 
 export interface PhysicsBehaviourEvent {
   id: Id;
@@ -426,6 +426,16 @@ export interface RagdollPhysics {
   events: PhysicsBehaviourEvent[];
   /** Behaviour a non-lethal hit switches to (default "stumble"; "animated" keeps following the animation). */
   hitReaction?: PhysicsBehaviour;
+  /**
+   * Multiplies every impact this character takes (hits, blasts, objects). 1 = realistic;
+   * above 1 the extra push launches the whole body as a unit, so 10 sends them flying and
+   * 100+ into orbit. Default 1.
+   */
+  impactScale?: number;
+  /** Gravity multiplier for this character (0.3 = floaty, 0 = drifts off). Default 1. */
+  gravityScale?: number;
+  /** Behaviour after a launch (body leaving the ground fast). Default "flail" when impactScale > 1, otherwise none. */
+  launchReaction?: PhysicsBehaviour;
 }
 
 export interface RigidBodyPhysics {
@@ -438,6 +448,13 @@ export interface RigidBodyPhysics {
   restitution: number;
   /** dynamic: scene time simulation starts; before it the keyframes play. Initial velocity comes from the keyframes. */
   start: Flicks;
+  /**
+   * Multiplies the push this object gives anything it hits (on top of the target's own
+   * impactScale). 1 = realistic; 20 = a home-run bat. Default 1.
+   */
+  impactScale?: number;
+  /** Gravity multiplier for this object. Default 1. */
+  gravityScale?: number;
 }
 
 /** A hit or a blast at a moment in the scene. */
@@ -461,6 +478,10 @@ export interface ScenePhysicsEvent {
   magnitude: number;
   /** impulse: the hit is fatal: the character goes limp at once instead of reacting. */
   lethal?: boolean;
+  /** Extra upward kick 0..1 (tilts the push toward straight up). Default 0. */
+  upward?: number;
+  /** Tumble given to the whole body, in turns per second. Default 0. */
+  spin?: number;
 }
 
 export interface CameraObject extends SceneObjectBase {

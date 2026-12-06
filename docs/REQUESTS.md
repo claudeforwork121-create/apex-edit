@@ -27,3 +27,4 @@ The engine now bakes ragdolls and rigid props (see CONTRACT-CHANGELOG "3D physic
 - Behaviour events on the ragdoll (`ragdoll.events`), e.g. switch to "writhe" at a time.
 - Show "physics" job progress like other jobs; scrubbing/export already read the bake.
 - Defaults that look right: magnitude 80–120 N·s for a body hit, 40–60 for a head shot with lethal on.
+- Cartoon physics (added after the request above): an **Impact ×** slider on the ragdoll (`impactScale`, 1–1000, log scale; labels "Real", "Flung", "Orbit" at 1, 15, 300+) and on rigid bodies, a **Gravity ×** field on both, and **Upward** / **Spin** fields on hit and explosion markers. "flail" belongs in the behaviour picker.

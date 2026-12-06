@@ -152,4 +152,79 @@ describe("ragdoll simulation", () => {
     const b = (await run(scene, graph))!;
     expect(seg(b, "pelvis", b.count - 1).y).toBeLessThan(0.3);
   }, 30_000);
+
+});
+
+/** Segment pairs that are jointed; used to check a launched body stays in one piece. */
+const JOINED: [string, string][] = [["pelvis", "abdomen"], ["chest", "head"], ["thighL", "shinL"], ["upperArmR", "foreArmR"]];
+function intact(b: PhysicsBake): boolean {
+  const tr = b.ragdolls.get("soldier")!;
+  for (let k = 0; k < b.count; k += 6) for (const [a, c] of JOINED) {
+    if (!tr.segments.includes(a as never) || !tr.segments.includes(c as never)) continue;
+    if (seg(b, a, k).distanceTo(seg(b, c, k)) > 0.9) return false;
+  }
+  return true;
+}
+function peak(b: PhysicsBake, name = "pelvis"): number {
+  let m = -Infinity;
+  for (let k = 0; k < b.count; k++) m = Math.max(m, seg(b, name, k).y);
+  return m;
+}
+
+function withCrate(ragdoll: Partial<RagdollPhysics>, opt: { impactScale?: number; speed: number }, seconds: number) {
+  const base = setup(ragdoll, [], seconds);
+  const crateRoot = new THREE.Group();
+  crateRoot.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial()));
+  const crateNode = new THREE.Group();
+  crateNode.position.set(0, 1.1, 2.5);
+  crateNode.add(crateRoot);
+  crateNode.updateMatrixWorld(true);
+  const z = <T,>(v: T) => ({ value: v });
+  const crate = {
+    id: "crate", name: "Crate", kind: "model", mediaId: "c", visible: z(true), locked: false, materials: [], castShadow: true, receiveShadow: true, poses: {},
+    transform: { position: z([0, 1.1, 2.5]), rotation: z([0, 0, 0]), scale: z([1, 1, 1]) },
+    rigidBody: { type: "dynamic", shape: "box", massKg: 6, friction: 0.5, restitution: 0.2, start: 0, ...(opt.impactScale ? { impactScale: opt.impactScale } : {}) },
+  };
+  base.scene.objects.push(crate as never);
+  // Throw it at the chest: impulse = mass × speed, slightly upward against gravity on the way.
+  (base.scene.physics!.events as ScenePhysicsEvent[]).push({ id: "throw", time: 0.05 * F, kind: "impulse", objectId: "crate", direction: [0, 0.04, -1], magnitude: 6 * opt.speed });
+  const graph: SimGraph = { update: () => undefined, modelRootOf: (id) => (id === "crate" ? crateRoot : base.root), objectNode: (id) => (id === "crate" ? crateNode : base.graph.objectNode(id)) };
+  return { scene: base.scene, graph };
+}
+
+describe("cartoon ragdolls", () => {
+  it("impactScale launches the whole body, flailing, in one piece", async () => {
+    const hit: ScenePhysicsEvent = { id: "e", time: 0.2 * F, kind: "impulse", objectId: "soldier", bone: "mixamorig:Spine2", direction: [0, 0, -1], magnitude: 120, upward: 0.5, spin: 1 };
+    const { scene, graph } = setup({ behaviour: "animated", impactScale: 15 }, [hit], 6);
+    const b = (await run(scene, graph))!;
+    expect(peak(b)).toBeGreaterThan(4);
+    expect(intact(b)).toBe(true);
+    for (const v of b.ragdolls.get("soldier")!.data) expect(Number.isFinite(v)).toBe(true);
+    expect(seg(b, "pelvis", b.count - 1).y).toBeLessThan(0.5); // comes back down
+  }, 60_000);
+
+  it("a big enough impactScale sends it into orbit", async () => {
+    const hit: ScenePhysicsEvent = { id: "e", time: 0.2 * F, kind: "impulse", objectId: "soldier", direction: [0.2, 0, -1], magnitude: 120, upward: 0.8, spin: 2 };
+    const { scene, graph } = setup({ behaviour: "animated", impactScale: 3000 }, [hit], 3);
+    const b = (await run(scene, graph))!;
+    expect(seg(b, "pelvis", b.count - 1).y).toBeGreaterThan(1000);
+    expect(intact(b)).toBe(true);
+    for (const v of b.ragdolls.get("soldier")!.data) expect(Number.isFinite(v)).toBe(true);
+  }, 60_000);
+
+  it("a thrown object knocks over a character that is still animating", async () => {
+    const { scene, graph } = withCrate({ behaviour: "animated", start: 30 * F }, { speed: 14 }, 4);
+    const b = (await run(scene, graph))!;
+    expect(b.ragdolls.get("soldier")!.start).toBeLessThan(30 * F);
+    expect(seg(b, "head", b.count - 1).y).toBeLessThan(1.2);
+    expect(peak(b)).toBeLessThan(1.6); // realistic: no launch
+  }, 60_000);
+
+  it("an object with impactScale launches what it hits", async () => {
+    const { scene, graph } = withCrate({ behaviour: "animated" }, { speed: 14, impactScale: 25 }, 4);
+    const b = (await run(scene, graph))!;
+    const far = seg(b, "pelvis", b.count - 1).clone().setY(0).length();
+    expect(far).toBeGreaterThan(15); // knocked tens of metres
+    expect(intact(b)).toBe(true);
+  }, 60_000);
 });
