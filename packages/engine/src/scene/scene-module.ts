@@ -1,0 +1,261 @@
+/**
+ * The engine's 3D subsystem: model cache, scene3d clip rendering for the
+ * compositor, scene thumbnails, model posters and the interactive viewport.
+ */
+import * as THREE from "three";
+import type { EngineEvents, Flicks, Id, MediaAsset, Project, Scene3D, Scene3DClip } from "@apex/contract";
+import { mediaUrl } from "../bridge/client";
+import { modelFormatFromPath } from "../core/formats";
+import type { SceneModule } from "../engine/real-engine";
+import type { SceneProvider } from "../engine/timeline-resolver";
+import type { MediaManager } from "../media/media-manager";
+import { TRANSFER_SRGB } from "../render/plan";
+import type { Resolved } from "../render/plan-builder";
+import { modelInfo, parseModel, type LoadedModel } from "./model-loader";
+import { applyRenderSettings, fitCamera, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
+import { SceneViewportImpl } from "./viewport";
+import { applyHdri, HdriCache, needsPost, PostChain } from "./post";
+
+type Emit = <K extends keyof EngineEvents>(event: K, ...args: Parameters<EngineEvents[K]>) => void;
+
+const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
+const joinPath = (dir: string, rel: string) => {
+  const sep = dir.includes("\\") && !dir.includes("/") ? "\\" : "/";
+  const parts = `${dir}${sep}${decodeURIComponent(rel)}`.split(/[\\/]/);
+  const out: string[] = [];
+  for (const p of parts) { if (p === "..") out.pop(); else if (p !== ".") out.push(p); }
+  return out.join(sep);
+};
+
+export async function loadModelFile(path: string): Promise<LoadedModel> {
+  const format = modelFormatFromPath(path);
+  if (!format) throw new Error(`Unsupported 3D format: ${path}`);
+  const r = await fetch(mediaUrl(path));
+  if (!r.ok) throw new Error(`Can't read ${path} (HTTP ${r.status})`);
+  const data = await r.arrayBuffer();
+  const dir = dirOf(path);
+  return parseModel(format, data, (rel) => mediaUrl(joinPath(dir, rel)));
+}
+
+export class ModelCache implements ModelSource {
+  private loaded = new Map<Id, LoadedModel | null>();
+  private loading = new Map<Id, Promise<LoadedModel | null>>();
+  private warned = new Set<Id>();
+  constructor(private readonly media: MediaManager, private readonly project: () => Project | null, private readonly emit: Emit) {}
+
+  asset(id: Id): MediaAsset | undefined { return this.media.asset(id) ?? this.project()?.media.find((m) => m.id === id); }
+  get(id: Id): LoadedModel | null { return this.loaded.get(id) ?? null; }
+  isSettled(id: Id): boolean { return this.loaded.has(id); }
+
+  request(asset: MediaAsset): Promise<LoadedModel | null> {
+    const hit = this.loaded.get(asset.id);
+    if (hit !== undefined) return Promise.resolve(hit);
+    let p = this.loading.get(asset.id);
+    if (!p) {
+      p = loadModelFile(asset.path).catch((e: unknown) => {
+        if (!this.warned.has(asset.id)) {
+          this.warned.add(asset.id);
+          this.emit("warning", { code: "model-load-failed", message: `Can't load 3D model ${asset.name}: ${e instanceof Error ? e.message : String(e)}`, mediaId: asset.id });
+        }
+        return null;
+      }).then((m) => { this.loaded.set(asset.id, m); this.loading.delete(asset.id); return m; });
+      this.loading.set(asset.id, p);
+    }
+    return p;
+  }
+}
+
+/** Offscreen Three.js renderer shared by clip frames, thumbnails and posters. */
+class OffscreenRender {
+  private renderer: THREE.WebGLRenderer | null = null;
+  private canvas: OffscreenCanvas | null = null;
+  private post: PostChain | null = null;
+
+  get(): THREE.WebGLRenderer {
+    if (!this.renderer) {
+      this.canvas = new OffscreenCanvas(16, 16);
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas as unknown as HTMLCanvasElement, antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
+    return this.renderer;
+  }
+
+  render(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, setup?: (r: THREE.WebGLRenderer) => void, settings?: { scene: Scene3D; t: Flicks }): ImageBitmap {
+    const r = this.get();
+    r.setPixelRatio(1);
+    r.setSize(w, h, false);
+    r.setClearColor(0x000000, 0);
+    setup?.(r);
+    prepareCamera(cam, w, h);
+    if (settings && needsPost(settings.scene, cam)) {
+      this.post ??= new PostChain(r);
+      this.post.run(scene, cam, settings.scene, settings.t, w, h);
+    } else r.render(scene, cam);
+    return this.canvas!.transferToImageBitmap();
+  }
+
+  dispose(): void { this.post?.dispose(); this.renderer?.dispose(); this.renderer = null; }
+}
+
+class ClipFrames implements SceneProvider {
+  private graphs = new Map<Id, SceneGraph>();
+  private last = new Map<string, { key: string; bmp: ImageBitmap; version: number }>();
+  private version = 0;
+  onLoaded: (() => void) | null = null;
+
+  constructor(private readonly models: ModelCache, private readonly offscreen: OffscreenRender, private readonly project: () => Project | null, readonly hdri: HdriCache) {}
+
+  private hdriPaths(scene: Scene3D): string[] {
+    const out: string[] = [];
+    if (scene.environment.background.type === "hdri") out.push(scene.environment.background.path);
+    if (scene.environment.lightingHdri) out.push(scene.environment.lightingHdri.path);
+    return out;
+  }
+
+  graph(sceneId: Id): { g: SceneGraph; scene: Scene3D } | null {
+    const scene = this.project()?.scenes.find((s) => s.id === sceneId);
+    if (!scene) return null;
+    let g = this.graphs.get(sceneId);
+    if (!g) { g = new SceneGraph(this.models, () => this.onLoaded?.()); this.graphs.set(sceneId, g); }
+    g.sync(scene);
+    return { g, scene };
+  }
+
+  modelIds(scene: Scene3D): Id[] { return scene.objects.flatMap((o) => (o.kind === "model" ? [o.mediaId] : [])); }
+
+  isReady(clip: Scene3DClip): boolean {
+    const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
+    return !scene || (this.modelIds(scene).every((id) => this.models.isSettled(id) || !this.models.asset(id))
+      && this.hdriPaths(scene).every((p) => this.hdri.get(p) !== undefined));
+  }
+
+  async ready(clip: Scene3DClip): Promise<void> {
+    const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
+    if (!scene) return;
+    for (const p of this.hdriPaths(scene)) this.hdri.get(p);
+    await Promise.all([...this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }), this.hdri.whenIdle()]);
+  }
+
+  frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean, opts?: { frameDuration: Flicks; temporalSamples: number }): Resolved {
+    const r = this.graph(clip.sceneId);
+    if (!r) return null;
+    const t = clip.sceneIn + local;
+    const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
+    const key = `${t}|${w}|${h}|${clip.cameraId ?? ""}|${final ? opts?.temporalSamples ?? 1 : 0}|${r.scene === r.g.source ? this.sceneVersion(r.scene) : ""}`;
+    const prev = this.last.get(clip.id);
+    if (prev && prev.key === key) return this.layer(clip, prev.bmp, prev.version);
+    r.g.update(t);
+    const envReady = applyHdri(r.g.scene, r.scene, this.hdri);
+    if ((r.g.pending > 0 || !envReady) && (final || !prev)) return "pending";
+    const camId = clip.cameraId ?? r.scene.activeCameraId;
+    const cam = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
+    const camData = r.scene.objects.find((o) => o.id === camId);
+    const mb = camData?.kind === "camera" && camData.motionBlur.enabled;
+    const samples = final && opts && opts.frameDuration > 0 ? Math.max(opts.temporalSamples, mb ? 8 : 1) : 1;
+    let bmp: ImageBitmap;
+    if (samples > 1) {
+      // Motion blur: average sub-frames across the shutter interval.
+      const shutter = (mb && camData?.kind === "camera" ? Math.max(1, camData.motionBlur.shutterAngle) / 360 : 0.5) * opts!.frameDuration;
+      const acc = new OffscreenCanvas(w, h);
+      const g = acc.getContext("2d")!;
+      for (let i = 0; i < samples; i++) {
+        const ts = Math.round(t - shutter / 2 + (shutter * (i + 0.5)) / samples);
+        r.g.update(ts);
+        applyHdri(r.g.scene, r.scene, this.hdri);
+        const c = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
+        const sub = this.offscreen.render(r.g.scene, c, w, h, (rr) => applyRenderSettings(rr, r.scene, ts), { scene: r.scene, t: ts });
+        g.globalAlpha = 1 / (i + 1);
+        g.drawImage(sub, 0, 0);
+        sub.close();
+      }
+      bmp = acc.transferToImageBitmap();
+    } else {
+      bmp = this.offscreen.render(r.g.scene, cam, w, h, (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
+    }
+    prev?.bmp.close();
+    const version = ++this.version;
+    this.last.set(clip.id, { key: r.g.pending > 0 ? "" : key, bmp, version });
+    return this.layer(clip, bmp, version);
+  }
+
+  private versions = new WeakMap<Scene3D, number>();
+  private vSeq = 0;
+  private sceneVersion(s: Scene3D): number {
+    let v = this.versions.get(s);
+    if (v === undefined) { v = ++this.vSeq; this.versions.set(s, v); }
+    return v;
+  }
+
+  private layer(clip: Scene3DClip, bmp: ImageBitmap, version: number): Resolved {
+    return { kind: "bitmap", image: bmp, width: bmp.width, height: bmp.height, transfer: TRANSFER_SRGB, gamut: "rec709", key: `scene|${clip.id}`, version };
+  }
+
+  dispose(): void {
+    for (const g of this.graphs.values()) g.dispose();
+    for (const l of this.last.values()) l.bmp.close();
+    this.graphs.clear(); this.last.clear();
+  }
+}
+
+export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; project: () => Project | null }): Promise<SceneModule> {
+  if (typeof OffscreenCanvas === "undefined") throw new Error("OffscreenCanvas is required for 3D");
+  const probe = new OffscreenCanvas(1, 1).getContext("webgl2");
+  if (!probe) throw new Error("WebGL2 is required for 3D");
+  const models = new ModelCache(ctx.media, ctx.project, ctx.emit);
+  const offscreen = new OffscreenRender();
+  const hdri = new HdriCache();
+  hdri.onError = (path, msg) => ctx.emit("warning", { code: "hdri-load-failed", message: `Can't load the HDRI ${path}: ${msg}` });
+  const frames = new ClipFrames(models, offscreen, ctx.project, hdri);
+  const viewports = new Set<SceneViewportImpl>();
+  let project: Project | null = null;
+
+  return {
+    provider: frames,
+    setOnChange(cb: () => void) { frames.onLoaded = cb; hdri.onLoaded = () => { cb(); for (const v of viewports) v.projectChanged(project ?? ctx.project()!); }; },
+    setProject(p: Project) {
+      project = p;
+      for (const v of viewports) v.projectChanged(p);
+    },
+    async createViewport(canvas: HTMLCanvasElement, sceneId: Id) {
+      const v = new SceneViewportImpl(canvas, sceneId, models, () => project ?? ctx.project(), hdri);
+      viewports.add(v);
+      v.onDispose = () => viewports.delete(v);
+      return v;
+    },
+    async renderThumbnail(sceneId: Id, t: Flicks, width: number, height: number) {
+      const r = frames.graph(sceneId);
+      if (!r) throw new Error("Scene not found");
+      await Promise.all(frames.modelIds(r.scene).map((id) => { const a = models.asset(id); return a ? models.request(a) : null; }));
+      await frames.ready({ sceneId } as Scene3DClip);
+      r.g.update(t);
+      applyHdri(r.g.scene, r.scene, hdri);
+      const cam = r.g.cameraOf(r.scene.activeCameraId) ?? r.g.frameAuto(width / height);
+      return offscreen.render(r.g.scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (rr) => applyRenderSettings(rr, r.scene, t), { scene: r.scene, t });
+    },
+    async modelPoster(asset: MediaAsset, width: number, height: number) {
+      const m = await models.request(asset);
+      if (!m) throw new Error("Model failed to load");
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x24272e);
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.4));
+      const key = new THREE.DirectionalLight(0xffffff, 1.6);
+      key.position.set(3, 5, 4);
+      scene.add(key);
+      const inst = m.root.clone();
+      scene.add(inst);
+      const cam = new THREE.PerspectiveCamera(35, width / height, 0.01, 1000);
+      fitCamera(cam, new THREE.Box3().setFromObject(inst));
+      return offscreen.render(scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (r) => { r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1; r.shadowMap.enabled = false; });
+    },
+    async inspectModel(path: string) {
+      const format = modelFormatFromPath(path);
+      if (!format) throw new Error("Unsupported 3D format");
+      return modelInfo(format, await loadModelFile(path));
+    },
+    dispose() {
+      for (const v of [...viewports]) v.dispose();
+      frames.dispose();
+      offscreen.dispose();
+    },
+  };
+}

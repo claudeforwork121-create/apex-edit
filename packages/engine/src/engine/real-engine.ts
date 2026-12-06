@@ -45,6 +45,8 @@ export interface SceneModule {
   modelPoster(asset: MediaAsset, width: number, height: number): Promise<ImageBitmap>;
   inspectModel(path: string): Promise<MediaAsset["model"]>;
   setProject(project: Project): void;
+  /** Called when a model finishes loading (re-render frames that show it). */
+  setOnChange(cb: () => void): void;
   dispose(): void;
 }
 
@@ -164,6 +166,7 @@ export class RealEngine implements Engine {
     this.audio = audio;
     this.audio?.setMasterVolume(this.masterVolume);
     this.scenes = scenes;
+    this.scenes?.setOnChange(() => this.player?.invalidate(true));
     if (this.project) this.scenes?.setProject(this.project);
     if (this.modules.exporter) {
       this.exportFn = this.modules.exporter({

@@ -23,7 +23,7 @@ export type ResolveMode = "play" | "scrub" | "collect" | "exact";
 /** Renders scene3d clips; returns null when 3D is unavailable. */
 export interface SceneProvider {
   /** Synchronous: the rendered image if ready, "pending" while assets load. */
-  frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean): Resolved;
+  frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean, opts?: { frameDuration: Flicks; temporalSamples: number }): Resolved;
   /** Everything frame() needs for this clip is loaded. */
   isReady(clip: Scene3DClip): boolean;
   /** Resolves when isReady(clip) becomes true (or loading failed). */
@@ -85,6 +85,9 @@ export class TimelineResolver implements SourceResolver {
   readonly used = new Set<string>();
   /** collect mode: what to await before the exact pass. */
   readonly waits: Promise<unknown>[] = [];
+  /** Sequence frame duration and 3D temporal samples (motion blur) for exact renders. */
+  frameDuration: Flicks = 0;
+  temporalSamples = 1;
   /** Max lag (µs) of a stale frame accepted while playing. */
   playLagUs = 500_000;
 
@@ -153,7 +156,7 @@ export class TimelineResolver implements SourceResolver {
       return "pending";
     }
     const final = this.mode === "exact" || this.mode === "collect";
-    const r = sp.frame(clip, local, width, height, final);
+    const r = sp.frame(clip, local, width, height, final, { frameDuration: this.frameDuration, temporalSamples: this.temporalSamples });
     return r === "pending" && this.mode === "exact" ? null : r;
   }
 

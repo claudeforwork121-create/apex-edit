@@ -16,11 +16,12 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 - **renderFrame** (exact, full-res originals, LUTs and stabilization awaited), **scopes** (waveform, parade, vectorscope, histogram), **source monitor**, **hardware decode capability probing**, text rendering.
 - **Audio:** sample-exact mixer, DSP for all 8 audio effects (EQ, parametric EQ, compressor, limiter, reverb, de-noise, gain, delay), AudioWorklet output with about 150 ms lead, 30 Hz meters, and video slaved to the heard audio time. Verified in headless Chrome.
 - **Export:** audio mixed to temp PCM, exact full-res frames packed on the GPU (NV12/P010/4:2:2 10-bit/RGBA), streamed to FFmpeg with back-pressure, previews about every 500 ms, cancel, and automatic encoder fallback. Verified byte-exact in headless Chrome.
+- **3D:** loads all 15 formats (OCCT for STEP/IGES, three-vrm for VRM) with Model3DInfo. The scene graph covers transforms, parenting, animation clips, bone/part poses, CAD explode, material overrides, cameras (35 mm focal length, look-at, ortho) and lights. scene3d clips composite in program and export, with scene thumbnails, model posters and an interactive viewport (orbit, translate/rotate/scale gizmos, snapping, picking, solid/material/rendered/wireframe shading, grid, look through scene cameras).
 - **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
 ## In progress / not yet (in build order) — see HANDOFF.md
-1. 3D: `createSceneViewport` rejects with a message, scene clips render nothing, and 3D import needs this milestone.
-2. `npm run fetch-resources` (per-platform FFmpeg download with checksums).
+1. 3D polish: check real FBX/USDZ/VOX files in the app. AO, bloom, DOF, HDRI, soft shadows and motion blur (exact renders) are done.
+2. `npm run fetch-resources` (the UI account owns this per the work split) (per-platform FFmpeg download with checksums).
 
 ## Known limitations
 - HDR sources preview tone-mapped to SDR (Chromium converts video frames to sRGB on import).

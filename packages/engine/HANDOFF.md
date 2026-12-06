@@ -35,6 +35,7 @@ This is for the next Claude account picking up the **engine half** of Apex Edit.
   - The WebGPU video import fallback: it now uploads through a canvas when `importExternalTexture` fails.
   - WebGPU `toBitmap`: it now reads back through a buffer.
   - The audio worklet now loads as a bundled `?worker&url` chunk, because the app's CSP blocks blob/data scripts.
+- **3D works**: scene clips render in program and export, and the viewport opens. `e2e.ts` renders a scene clip and a scene thumbnail.
 - **Export works** (`export/exporter.ts`). It mixes audio to temp PCM, renders exact frames, packs them on the GPU to the encoder's raw format, and streams to FFmpeg with back-pressure, with previews, progress and cancel. Missing hardware encoders fall back automatically.
   - `e2e.ts` checks the exported NV12 luma bytes (exact) and the audio.
   - In the smoke test, a 4K x265 export runs inside the app.
@@ -53,15 +54,18 @@ cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; pr
 ```
 - `e2e.ts` fakes `window.apex` and `window.apexEngine`, so no main process is needed.
 - Update the hard-coded file sizes in `e2e.ts` if you regenerate the media (`stat -c %s`).
-- Full app smoke test: `npm run build && xvfb-run -a npm run smoke -w @apex/desktop`. This needs the Electron binary: `node node_modules/electron/install.js`.
+- Full app smoke test (delete `~/Videos/Sequence 1.mp4` first; otherwise the UI's "Replace it?" `confirm()` blocks the run): `npm run build && xvfb-run -a npm run smoke -w @apex/desktop`. This needs the Electron binary: `node node_modules/electron/install.js`.
 
 ## Remaining work, in order
-1. **3D** as an `EngineModules.scenes` (`SceneModule` interface in `real-engine.ts`):
-   - Three.js loaders for every `Model3DFormat` (occt-import-js for STEP/IGES, @pixiv/three-vrm), and `inspectModel` returning `Model3DInfo`.
-   - Unit tests for STL/OBJ/glTF fixtures (required by HANDOFF-ENGINE.md).
-   - A `SceneProvider` that renders scene3d clips to an OffscreenCanvas bitmap.
-   - A `SceneViewport` built on OrbitControls/TransformControls: picking, gizmo, snap, shading, grid, camera view.
-   - `renderThumbnail` and `modelPoster`.
-2. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
-3. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
+1. **3D polish.** 3D is implemented in `scene/*`:
+   - Loaders for all 15 formats, with OCCT for STEP/IGES and VRM support.
+   - `Model3DInfo` unit tests.
+   - Scene graph with animation, poses, explode, materials, cameras and lights.
+   - scene3d clips are rendered for the compositor.
+   - Thumbnails, model posters, and a viewport with orbit, gizmos, picking, snap, shading modes, grid and camera views.
+   - Done since: ambient occlusion (GTAO), bloom, depth of field (camera focus/f-stop), HDRI backgrounds and lighting (.hdr/.exr/LDR), and soft shadows (PCF radius).
+   - Motion blur: exact renders average sub-frames across the camera shutter (8 samples, or `ExportJob.temporalSamples`).
+   - Still to do: a real-model check of FBX/USDZ/VOX in the app.
+2. **`npm run fetch-resources`** (assigned to the UI account in `docs/REQUESTS.md`; the engine account must not touch it): a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
+3. Polish: (stabilization sign verified and fixed: vid.stab reports camera motion, the inverse of content motion) HDR preview on HDR displays, and an `openSource` audio test.
 4. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).
