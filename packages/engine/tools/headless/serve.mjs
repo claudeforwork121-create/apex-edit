@@ -8,7 +8,7 @@ export function serve(root, port = 0) {
     if (req.method === "POST" && req.url.startsWith("/upload/")) {
       const name = path.join(root, "uploads", path.basename(req.url));
       fs.mkdirSync(path.dirname(name), { recursive: true });
-      const out = fs.createWriteStream(name, { flags: "a" });
+      const out = fs.createWriteStream(name, { flags: /\.(raw|f32)$/.test(name) ? "a" : "w" }); // raw streams arrive in chunks; everything else is replaced
       req.pipe(out); req.on("end", () => { res.writeHead(200); res.end("ok"); });
       return;
     }

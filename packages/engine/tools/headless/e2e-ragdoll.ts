@@ -80,8 +80,9 @@ const tr = (p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) => ({ position: z(p), r
     const W = 480, H = 270, cols = 4, times = [0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.2, 2.5, 2.9, 3.4, 4.2, 5.2];
     const sheet = new OffscreenCanvas(W * cols, H * Math.ceil(times.length / cols));
     const sg = sheet.getContext("2d")!;
-    const canvas = new OffscreenCanvas(W, H);
-    const r = new THREE.WebGLRenderer({ canvas: canvas as any, antialias: true });
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.setSize(W, H, false);
     const cam = new THREE.PerspectiveCamera(42, W / H, 0.05, 100);
