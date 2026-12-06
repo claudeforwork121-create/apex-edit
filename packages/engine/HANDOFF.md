@@ -23,15 +23,21 @@ This is for the next Claude account picking up the **engine half** of Apex Edit.
 | Audio | `audio/mixer.ts` (sample-exact, tested), `audio/dsp.ts`, `audio/pcm-cache.ts`, `audio/audio-engine.ts` (AudioWorklet output + A/V clock), `audio/driver.ts` |
 | Export | `export/ffmpeg-args.ts`, `export/presets.ts`, `export/encoder-catalog.ts` (args are done and tested; the renderer-side exporter isn't written yet) |
 
-## State at hand-off (2026-12-05)
-- **Pushed and working:** the app runs the real engine, and the smoke test passes (WebGL2 on llvmpipe). Solids and text composite correctly on screen.
-- **Committed with this hand-off but not verified in a browser:** the audio engine (worklet, mixer, DSP, meters, A/V sync). Its unit tests pass.
-- **Bug to fix first:** in `tools/headless/e2e.ts` (WebGL2 path), every `renderFrame` call returns, but the next program `engine.seek()` never resolves.
-  - Suspects: `ProgramPlayer` seek waiters (`resolveWaiters`, the `exactShown`/`scrubPendingAt` logic), or the program `SourcePool` never reaching "ready".
-  - Also check that the `renderFrame` lumas match the expected values. The check prints them.
-- **WebGPU under SwiftShader:** `importExternalTexture(VideoFrame)` produces "Invalid Texture" validation errors.
-  - Add a fallback in `render/webgpu.ts`: wrap the first import in `pushErrorScope("validation")`. If it errors, switch permanently to `copyExternalImageToTexture(frame)` into a cached rgba8 texture.
-  - Real GPUs probably work, but the fallback makes the engine robust.
+## State at hand-off (2026-12-05, evening)
+- The app runs the real engine. The smoke test passes with zero console errors.
+- `tools/headless/e2e.ts` passes on **both** WebGPU (SwiftShader) and WebGL2 (llvmpipe). It covers:
+  - Frame-exact `renderFrame`, including out-of-order and backward seeks.
+  - Program seek, scopes, and 1.5 s of playback driven by the audio clock.
+  - Audio meters, stop at the last frame, and reverse shuttle.
+- Fixed since the first hand-off:
+  - A decode-scheduler hang: a seek during the end-of-stream flush stopped pumping.
+  - The end-of-sequence frame.
+  - The WebGPU video import fallback: it now uploads through a canvas when `importExternalTexture` fails.
+  - WebGPU `toBitmap`: it now reads back through a buffer.
+  - The audio worklet now loads as a bundled `?worker&url` chunk, because the app's CSP blocks blob/data scripts.
+- **Export works** (`export/exporter.ts`). It mixes audio to temp PCM, renders exact frames, packs them on the GPU to the encoder's raw format, and streams to FFmpeg with back-pressure, with previews, progress and cancel. Missing hardware encoders fall back automatically.
+  - `e2e.ts` checks the exported NV12 luma bytes (exact) and the audio.
+  - In the smoke test, a 4K x265 export runs inside the app.
 
 ## How to test in real Chromium
 ```
@@ -43,27 +49,19 @@ ffmpeg -y -f lavfi -i "color=c=black:s=1280x720:r=30:d=4,format=yuv420p,geq=lum=
   -c:v libx264 -crf 8 -g 30 -bf 2 -c:a aac -shortest test.mp4
 ffmpeg -y -i test.mp4 -vn -ac 2 -ar 48000 -f f32le test.f32
 cd ../.. && node run-check.mjs e2e.ts 60000   # needs /usr/bin/google-chrome; prints results or {timeout, progress}
+# WebGL2 variant: in run-check.mjs, append ?gl to the check.html URL
 ```
 - `e2e.ts` fakes `window.apex` and `window.apexEngine`, so no main process is needed.
-- It forces WebGL2. Add `#gpu` to the URL in `run-check.mjs` to try WebGPU.
 - Update the hard-coded file sizes in `e2e.ts` if you regenerate the media (`stat -c %s`).
 - Full app smoke test: `npm run build && xvfb-run -a npm run smoke -w @apex/desktop`. This needs the Electron binary: `node node_modules/electron/install.js`.
 
 ## Remaining work, in order
-1. Fix the seek hang and the WebGPU import fallback above. Then verify audio plays, `meters` events fire and playback stays in sync (`e2e.ts` checks these).
-2. **Export** (`startExport`) as an `EngineModules.exporter` in `index.ts`:
-   - For each frame, call `OfflineRenderer.renderThen(seq, t, scale, () => comp.readRaw(fmt, w, h, out, straightAlpha))`.
-   - Stream the frames to main via `apex-engine:export-start`, then `export-data` sends with `export-drain` back-pressure, then `export-finish`. Raw pixel format comes from `rawInputFormatFor` in `export/ffmpeg-args.ts`. The main side `main/export-session.ts` is done.
-   - Audio: run `AudioEngine.mixRange` into a temp f32 file with `write-temp`/`append-temp`, and pass `audioPcmPath`.
-   - Pick the encoder with `resolveEncoder` against `getCapabilities().encoders`.
-   - Report progress (preview about every 500 ms via `comp.toBitmap`) and support cancel.
-   - Pipeline 2–3 frames of readback for speed.
-3. **3D** as an `EngineModules.scenes` (`SceneModule` interface in `real-engine.ts`):
+1. **3D** as an `EngineModules.scenes` (`SceneModule` interface in `real-engine.ts`):
    - Three.js loaders for every `Model3DFormat` (occt-import-js for STEP/IGES, @pixiv/three-vrm), and `inspectModel` returning `Model3DInfo`.
    - Unit tests for STL/OBJ/glTF fixtures (required by HANDOFF-ENGINE.md).
    - A `SceneProvider` that renders scene3d clips to an OffscreenCanvas bitmap.
    - A `SceneViewport` built on OrbitControls/TransformControls: picking, gizmo, snap, shading, grid, camera view.
    - `renderThumbnail` and `modelPoster`.
-4. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
-5. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
-6. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).
+2. **`npm run fetch-resources`**: a script in `packages/engine/scripts/` that downloads a per-platform FFmpeg with NVENC/QSV/AMF/VAAPI (BtbN builds for Windows/Linux, a static build for macOS) into `resources/ffmpeg/`, checked against the publisher's checksums. Then add the script entry to `packages/engine/package.json`.
+3. Polish: stabilization sign check (synthetic shaky clip), HDR preview on HDR displays, and an `openSource` audio test.
+4. Keep `STATUS.md` current. Merge `origin/main` before pushing (the UI account merges `engine` into `main`).

@@ -8,8 +8,8 @@ const entry = process.argv[2];
 const timeout = Number(process.argv[3] || 60000);
 const www = new URL("./www", import.meta.url).pathname; fs.mkdirSync(www, { recursive: true });
 const urlPlugin = { name: "url", setup(b) {
-  b.onResolve({ filter: /\?url$/ }, async (a) => {
-    const r = await b.resolve(a.path.replace(/\?url$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
+  b.onResolve({ filter: /\?(worker&)?url$/ }, async (a) => {
+    const r = await b.resolve(a.path.replace(/\?(worker&)?url$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
     return { path: r.path, namespace: "asset-url" };
   });
   b.onLoad({ filter: /.*/, namespace: "asset-url" }, (a) => {

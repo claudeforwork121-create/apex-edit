@@ -13,5 +13,9 @@ export interface AudioDriver {
   heardTime(): Flicks | null;
   setSequence(seq: Sequence | null): void;
   setMasterVolume(gain: number): void;
+  /** Output sample rate (the mix rate). */
+  readonly sampleRate: number;
+  /** Mix a timeline range offline (export), waiting for PCM so nothing drops. */
+  mixRange(seq: Sequence, start: Flicks, end: Flicks, onBlock: (l: Float32Array, r: Float32Array, n: number) => Promise<void> | void, isCancelled: () => boolean): Promise<void>;
   dispose(): void;
 }

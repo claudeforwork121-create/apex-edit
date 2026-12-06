@@ -8,7 +8,7 @@ const P = (s: string) => { (window as any).__progress = [...((window as any).__p
 const check = (name: string, ok: boolean, info?: unknown) => { P(name); results[name] = ok ? "ok" : { FAIL: info }; if (!ok) fail.push(name); };
 
 (window as any).apex = { mediaUrl: (p: string) => `/media/${encodeURIComponent(p.split("/").pop()!)}` };
-const sizes: Record<string, number> = { "/m/test.mp4": 46921, "/m/test.f32": 1540096 };
+const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 1540096 };
 (window as any).apexEngine = {
   invoke: async (ch: string, ...a: any[]) => {
     switch (ch) {
@@ -19,14 +19,20 @@ const sizes: Record<string, number> = { "/m/test.mp4": 46921, "/m/test.f32": 154
       case "apex-engine:find-proxy": return null;
       case "apex-engine:encoders": return [];
       case "apex-engine:fonts": return ["Arial"];
+      case "apex-engine:write-temp": await fetch(`/upload/${a[0]}`, { method: "POST", body: a[1] }); return "/tmp/" + a[0];
+      case "apex-engine:append-temp": await fetch(`/upload/${a[0].split("/").pop()}`, { method: "POST", body: a[1] }); return 0;
+      case "apex-engine:export-start": (window as any).__spec = a[0]; return "S1";
+      case "apex-engine:export-drain": await Promise.all((window as any).__posts ?? []); return 0;
+      case "apex-engine:export-finish": await Promise.all((window as any).__posts ?? []); return { outputPath: "/out.mp4", sizeBytes: 1, durationSec: 1 };
+      case "apex-engine:export-cancel": return undefined;
       default: throw new Error(`no ${ch}`);
     }
   },
-  send: () => undefined,
+  send: (_ch: string, _id: string, data: Uint8Array) => { ((window as any).__posts ??= []).push(fetch("/upload/frames.raw", { method: "POST", body: data })); },
   onEvent: () => () => undefined,
 };
 
-const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 46921, duration: 4 * F, importedAt: "",
+const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 84662, duration: 4 * F, importedAt: "",
   video: { codec: "h264", width: 1280, height: 720, fps: { num: 30, den: 1 }, pixelFormat: "yuv420p", bitDepth: 8 },
   audio: { codec: "aac", sampleRate: 48000, channels: 2 } };
 const z = (v: any) => ({ value: v });
@@ -47,7 +53,9 @@ async function lumaAt(engine: any, t: number): Promise<number> {
   return g.getImageData(32, 18, 1, 1).data[0]!;
 }
 
-(async () => { if (location.hash !== "#gpu") Object.defineProperty(navigator, "gpu", { value: undefined });
+(async () => {
+  // Add ?gl to the page URL to force the WebGL2 backend.
+  if (location.search.includes("gl")) Object.defineProperty(navigator, "gpu", { value: undefined });
   try {
     const engine = createEngine();
     const events: Record<string, number> = {};
@@ -68,16 +76,15 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     engine.setProject(project);
     engine.setActiveSequence("s");
     // Frame-exact offline renders, out of order.
-    // Encoded luma is limited range (16–235); the renderer outputs full-range sRGB.
+    // Decoders expand limited-range luma (16..235) to full range.
     const want = (n: number) => Math.max(0, Math.min(255, Math.round(((n * 2 + 8) - 16) * 255 / 219)));
     const got: number[] = [];
     for (const n of [0, 37, 12, 89, 90, 119, 3]) { P('rf'+n); got.push(await lumaAt(engine, n * FD)); }
     const exp = [0, 37, 12, 89, 90, 119, 3].map(want);
     check("renderFrame exact frames", got.every((v, i) => Math.abs(v - exp[i]!) <= 3), { got, exp });
-    P('rf-done:' + JSON.stringify(got));
     // Program seek resolves and reports time.
     const t0 = performance.now();
-    P('seek50'); await engine.seek(50 * FD); P('seeked');
+    await engine.seek(50 * FD);
     results.seekMs = Math.round(performance.now() - t0);
     check("seek time event", lastTime === 50 * FD, lastTime);
     const scopes = await engine.getScopes(["waveform", "histogram"]);
@@ -103,6 +110,16 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     await new Promise((r) => setTimeout(r, 700));
     const tr = engine.getTime(); engine.pause();
     check("reverse playback", tr < 100 * FD - 8 * FD, tr / FD);
+    const sp = structuredClone(project); (sp.sequences[0]!.videoTracks[0]!.clips as any[]).push({ id: "so", type: "solid", name: "s", start: 4 * F, duration: F, enabled: true, effects: [], fill: z([1, 0, 0, 1]), transform: tf });
+    engine.setProject(sp);
+    { const bmp: ImageBitmap = await engine.renderFrame(4 * F + FD, { width: 64, height: 36 }); const c = new OffscreenCanvas(64, 36); const g = c.getContext("2d")!; g.drawImage(bmp, 0, 0); results.solidPx = [...g.getImageData(32, 18, 1, 1).data]; }
+    engine.setProject(project);
+    { const comp = (engine as any).comp; const px = await comp.readPixels("offline", 8, 8, { transfer: 1, gamut: "rec709", toneMap: false }); results.readPx = [...px.slice(0, 8)]; }
+    results.late = [await lumaAt(engine, 37 * FD), await lumaAt(engine, 89 * FD)];
+    const h = engine.startExport({ sequenceId: "s", outputPath: "/out.mp4", range: { start: 36 * FD, end: 40 * FD }, useProxies: false, temporalSamples: 1,
+      video: { encoderId: "libx264", container: "mp4", width: 640, height: 360, fps: { num: 30, den: 1 }, rateControl: { mode: "cq", quality: 18 }, tenBit: false, preset: "fast", keyframeIntervalSec: 1, colorSpace: "rec709" },
+      audio: { codec: "aac", bitrateKbps: 192, sampleRate: 48000, channels: 2 } }, () => undefined);
+    await h.done; results.exportSpec = (window as any).__spec.video;
     results.events = events;
     engine.dispose();
   } catch (e) {

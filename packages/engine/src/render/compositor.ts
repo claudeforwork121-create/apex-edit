@@ -29,6 +29,8 @@ export interface Compositor {
   /** Rough GPU memory held by caches (MB). */
   memoryMB(): number;
   onDeviceLost: ((reason: string) => void) | null;
+  /** Set by the engine: re-render the current frame (backend switched strategy). */
+  onNeedsRedraw: (() => void) | null;
   dispose(): void;
 }
 
