@@ -31,20 +31,30 @@ describe("ffmpeg argument builders", () => {
     expect(a).toContain("aresample=48000:async=1:first_pts=0,atrim=start=1.400000,asetpts=PTS-STARTPTS");
     expect(a).toContain("-c:a pcm_f32le -f f32le");
   });
-  it("plans proxies by bit depth, alpha and available encoders", () => {
+  it("plans proxies by codec, bit depth, alpha and available encoders", () => {
     const common = { path: "/v.mov", outPath: "/p.mp4", width: 3840, height: 2160, hdr: false };
-    const nv = proxyPlan({ ...common, scale: 0.5, bitDepth: 8, hasAlpha: false, available: new Set(["h264_nvenc", "hevc_nvenc"]) });
+    const nv = proxyPlan({ ...common, scale: 0.5, bitDepth: 8, hasAlpha: false, codec: "h264", available: new Set(["h264_nvenc", "hevc_nvenc"]) });
     expect(nv.encoder).toBe("h264_nvenc");
     expect(nv.args.join(" ")).toContain("scale=1920:1080");
     expect(nv.args.join(" ")).toContain("-bf 0");
-    const ten = proxyPlan({ ...common, scale: 0.25, bitDepth: 10, hasAlpha: false, available: new Set(["hevc_nvenc"]) });
+    expect(nv.args.join(" ")).toContain("-g 15");
+    const ten = proxyPlan({ ...common, scale: 0.25, bitDepth: 10, hasAlpha: false, codec: "hevc", available: new Set(["hevc_nvenc"]) });
     expect(ten.encoder).toBe("hevc_nvenc");
     expect(ten.args.join(" ")).toContain("main10");
-    const sw = proxyPlan({ ...common, scale: 1, bitDepth: 10, hasAlpha: false, available: new Set() });
+    const mac = proxyPlan({ ...common, scale: 1, bitDepth: 10, hasAlpha: false, codec: "hevc", available: new Set(["hevc_videotoolbox"]) });
+    expect(mac.encoder).toBe("hevc_videotoolbox");
+    const sw = proxyPlan({ ...common, scale: 1, bitDepth: 10, hasAlpha: false, codec: "hevc", available: new Set() });
     expect(sw.encoder).toBe("libx265");
-    const alpha = proxyPlan({ ...common, scale: 0.5, bitDepth: 10, hasAlpha: true, available: new Set(["hevc_nvenc"]) });
+    const linux = proxyPlan({ ...common, scale: 1, bitDepth: 10, hasAlpha: false, codec: "av1", available: new Set(["av1_vaapi"]) });
+    expect(linux.encoder).toBe("av1_vaapi");
+    expect(linux.args.join(" ")).toContain("-vaapi_device /dev/dri/renderD128");
+    expect(linux.args.join(" ")).toContain("hwupload");
+    const alpha = proxyPlan({ ...common, scale: 0.5, bitDepth: 10, hasAlpha: true, codec: "hevc", available: new Set(["hevc_nvenc"]) });
     expect(alpha.encoder).toBe("libvpx-vp9");
     expect(alpha.container).toBe("webm");
+    // 8K H.264 can't go through NVENC (4096 limit): falls to x264.
+    const big = proxyPlan({ ...common, width: 7680, height: 4320, scale: 1, bitDepth: 8, hasAlpha: false, codec: "h264", available: new Set(["h264_nvenc"]) });
+    expect(big.encoder).toBe("libx264");
   });
 });
 

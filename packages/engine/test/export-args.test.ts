@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExportJob } from "@apex/contract";
-import { buildExportArgs, encoderPixFmt, gopFrames, rawInputFormatFor, sequencePattern } from "../src/export/ffmpeg-args";
+import { buildExportArgs, encoderArgs, encoderPixFmt, gopFrames, rawInputFormatFor, sequencePattern } from "../src/export/ffmpeg-args";
+import { ENCODER_CATALOG, resolveEncoder } from "../src/export/encoder-catalog";
 import { EXPORT_PRESETS } from "../src/export/presets";
 import type { ExportSessionSpec } from "../src/bridge/channels";
 import { FFMPEG, FFPROBE, HAS_FFMPEG, hasEncoder, tmpDir } from "./helpers";
@@ -101,6 +102,49 @@ describe("buildExportArgs — every preset", () => {
     expect(rawInputFormatFor(byId("prores-4444"))).toBe("rgba64le");
     expect(rawInputFormatFor(byId("png-sequence"))).toBe("rgba64le");
     expect(rawInputFormatFor(byId("gif-720p"))).toBe("rgba");
+  });
+});
+
+describe("cross-platform encoders", () => {
+  it("substitutes the best available encoder for the same codec", () => {
+    const mac = new Set(["hevc_videotoolbox", "h264_videotoolbox", "libx264", "libx265", "prores_ks"]);
+    expect(resolveEncoder("hevc_nvenc", mac)).toMatchObject({ id: "hevc_videotoolbox", substituted: true });
+    expect(resolveEncoder("h264_nvenc", mac).id).toBe("h264_videotoolbox");
+    const linuxAmd = new Set(["hevc_vaapi", "libx264", "libx265", "libsvtav1"]);
+    expect(resolveEncoder("hevc_nvenc", linuxAmd).id).toBe("hevc_vaapi");
+    expect(resolveEncoder("av1_nvenc", linuxAmd).id).toBe("libsvtav1");
+    const cpuOnly = new Set(["libx264", "libx265"]);
+    expect(resolveEncoder("h264_nvenc", cpuOnly).id).toBe("libx264");
+    // A CPU request stays on the CPU even when hardware exists.
+    expect(resolveEncoder("libx264", new Set(["libx264", "h264_nvenc"])).id).toBe("libx264");
+    // 10-bit requests skip 8-bit-only encoders.
+    expect(resolveEncoder("hevc_nvenc", new Set(["h264_nvenc", "libx265"]), true).id).toBe("libx265");
+    expect(resolveEncoder("hevc_nvenc", new Set(["hevc_nvenc"])).substituted).toBe(false);
+  });
+
+  it("builds valid argument lists for every hardware family", () => {
+    const base = EXPORT_PRESETS.find((p) => p.id === "yt-4k60-hdr10")!.job.video!;
+    for (const id of Object.keys(ENCODER_CATALOG).filter((x) => ENCODER_CATALOG[x]!.hardware)) {
+      const v = { ...base, encoderId: id, profile: undefined };
+      const args = encoderArgs(v);
+      expect(args.slice(0, 2)).toEqual(["-c:v", id]);
+      const spec: ExportSessionSpec = { job: { ...base, sequenceId: "s", outputPath: "/o.mov", range: { start: 0, end: 1 }, useProxies: false, temporalSamples: 1, video: { ...v, container: "mov" } } as unknown as ExportJob, video: { kind: "raw", pixFmt: rawInputFormatFor(v), width: 3840, height: 2160 }, totalFrames: 1 };
+      const built = buildExportArgs(spec).args.join(" ");
+      if (id.endsWith("_vaapi")) {
+        expect(built).toContain("-vaapi_device /dev/dri/renderD128");
+        expect(built).toContain("hwupload");
+        expect(built).not.toContain("-pix_fmt p010le -color");
+      }
+      if (id === "hevc_videotoolbox") expect(built).toContain("-profile:v main10");
+    }
+  });
+
+  it("maps constant-quality onto each family's knob", () => {
+    const v = { ...EXPORT_PRESETS.find((p) => p.id === "4k-av1")!.job.video!, rateControl: { mode: "cq" as const, quality: 20 } };
+    expect(encoderArgs({ ...v, encoderId: "hevc_videotoolbox" }).join(" ")).toContain("-q:v 61");
+    expect(encoderArgs({ ...v, encoderId: "hevc_qsv" }).join(" ")).toContain("-global_quality 20");
+    expect(encoderArgs({ ...v, encoderId: "hevc_amf" }).join(" ")).toContain("-rc cqp -qp_i 20");
+    expect(encoderArgs({ ...v, encoderId: "hevc_vaapi" }).join(" ")).toContain("-rc_mode CQP -qp 20");
   });
 });
 

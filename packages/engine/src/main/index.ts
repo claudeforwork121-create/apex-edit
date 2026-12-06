@@ -224,6 +224,7 @@ export function registerEngineMain(ctx: EngineMainContext): void {
       hdr: o.hdr === true,
       width: numArg(o.width, "width", 1, 16_384),
       height: numArg(o.height, "height", 1, 16_384),
+      codec: o.codec === "hevc" || o.codec === "av1" || o.codec === "vp9" ? o.codec : "h264",
       label: typeof o.label === "string" ? o.label.slice(0, 200) : "Proxy",
     };
     await cacheReady;

@@ -1,0 +1,446 @@
+/**
+ * The real Apex Edit engine (renderer half): implements the contract's Engine
+ * on top of the media manager, compositor, program player, offline renderer,
+ * audio engine, exporter and 3D scene renderer.
+ */
+import {
+  type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
+  type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
+  type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
+} from "@apex/contract";
+import type { AudioDriver } from "../audio/driver";
+import { getBridge, mediaUrl } from "../bridge/client";
+import type { EngineBridge, MainEvent } from "../bridge/channels";
+import { Emitter } from "../core/emitter";
+import { IMPORT_EXTENSIONS, MODEL3D_FORMATS } from "../core/formats";
+import type { QualityMode } from "../core/quality";
+import { AUDIO_EFFECTS } from "../effects/audio-effects";
+import { TRANSITIONS } from "../effects/transitions";
+import { VIDEO_EFFECTS } from "../effects/video-effects";
+import { EXPORT_PRESETS } from "../export/presets";
+import { MediaManager } from "../media/media-manager";
+import type { Compositor } from "../render/compositor";
+import { LutStore } from "../render/lut-store";
+import { TextRasterizer } from "../render/text";
+import { WebGL2Compositor } from "../render/webgl2";
+import { WebGPUCompositor } from "../render/webgpu";
+import { probeHardwareDecode } from "./capabilities";
+import { OfflineRenderer } from "./offline-renderer";
+import { previewOutput, ProgramPlayer } from "./program-player";
+import { accumulateScopes, blankScopes, drawScopes, type ScopeKind } from "./scopes";
+import { SourceMonitor, type SourceAudio } from "./source-monitor";
+import type { SceneProvider } from "./timeline-resolver";
+
+/** Optional subsystems wired in by createEngine (kept separate so each loads lazily). */
+export interface EngineModules {
+  audio?: (ctx: { audioContext?: AudioContext; media: MediaManager; bridge: EngineBridge | null; emit: RealEngine["emitPublic"] }) => Promise<(AudioDriver & SourceAudio) | null>;
+  scenes?: (ctx: { media: MediaManager; emit: RealEngine["emitPublic"]; project: () => Project | null }) => Promise<SceneModule | null>;
+  exporter?: (ctx: ExporterContext) => (job: ExportJob, onProgress: (p: ExportProgress) => void) => ExportHandle;
+}
+
+export interface SceneModule {
+  provider: SceneProvider;
+  createViewport(canvas: HTMLCanvasElement, sceneId: Id): Promise<SceneViewport>;
+  renderThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap>;
+  modelPoster(asset: MediaAsset, width: number, height: number): Promise<ImageBitmap>;
+  inspectModel(path: string): Promise<MediaAsset["model"]>;
+  setProject(project: Project): void;
+  dispose(): void;
+}
+
+export interface ExporterContext {
+  bridge: EngineBridge | null;
+  media: MediaManager;
+  offline: OfflineRenderer;
+  compositor: () => Compositor | null;
+  project: () => Project | null;
+  encoders: () => EncoderInfo[];
+  emit: RealEngine["emitPublic"];
+  audio: () => (AudioDriver & SourceAudio) | null;
+}
+
+const DEFAULT_CAPS: EngineCapabilities = {
+  gpuName: "",
+  renderBackend: "webgl2",
+  hardwareDecode: [],
+  encoders: [],
+  importExtensions: { video: IMPORT_EXTENSIONS.video, audio: IMPORT_EXTENSIONS.audio, image: IMPORT_EXTENSIONS.image, model3d: IMPORT_EXTENSIONS.model3d },
+  model3dFormats: MODEL3D_FORMATS,
+  maxPreviewResolution: { width: 3840, height: 2160 },
+};
+
+export class RealEngine implements Engine {
+  private readonly emitter = new Emitter<EngineEvents>();
+  readonly emitPublic = <K extends keyof EngineEvents>(event: K, ...args: Parameters<EngineEvents[K]>): void => this.emitter.emit(event, ...args);
+  private readonly bridge: EngineBridge | null = getBridge();
+  private readonly media = new MediaManager(this.bridge, this.emitPublic);
+  private readonly luts = new LutStore((path) => this.readText(path));
+  private readonly text = new TextRasterizer();
+  private comp: Compositor | null = null;
+  private player: ProgramPlayer | null = null;
+  private offline: OfflineRenderer | null = null;
+  private audio: (AudioDriver & SourceAudio) | null = null;
+  private scenes: SceneModule | null = null;
+  private exportFn: ((job: ExportJob, onProgress: (p: ExportProgress) => void) => ExportHandle) | null = null;
+  private project: Project | null = null;
+  private activeSeqId: Id | null = null;
+  private caps: EngineCapabilities = { ...DEFAULT_CAPS };
+  private encoders: EncoderInfo[] = [];
+  private initPromise: Promise<void> | null = null;
+  private unsubBridge: (() => void) | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private quality: QualityMode = "auto";
+  private masterVolume = 1;
+  private pendingResize: [number, number, number] | null = null;
+  private sources = new Set<SourceMonitor>();
+  private disposed = false;
+
+  constructor(private readonly modules: EngineModules = {}) {
+    this.media.onVariantsChanged = (id) => { this.player?.mediaChanged(id); this.offline?.mediaChanged(id); };
+    this.media.onImageReady = () => this.player?.invalidate(false);
+    this.luts.onLoaded = () => this.player?.invalidate(true);
+    this.luts.onError = (path, message) => this.emitPublic("warning", { code: "lut-load-failed", message: `Can't load LUT ${path}: ${message}` });
+  }
+
+  /* ------------------------------- setup ------------------------------- */
+
+  init(opts: { programCanvas: HTMLCanvasElement; audioContext?: AudioContext }): Promise<void> {
+    if (!this.initPromise) this.initPromise = this.doInit(opts);
+    return this.initPromise;
+  }
+
+  private async doInit(opts: { programCanvas: HTMLCanvasElement; audioContext?: AudioContext }): Promise<void> {
+    this.canvas = opts.programCanvas;
+    if (this.bridge) {
+      this.unsubBridge = this.bridge.onEvent((ev) => this.onMainEvent(ev));
+      void this.bridge.invoke("apex-engine:subscribe").catch(() => undefined);
+      void this.bridge.invoke("apex-engine:hello").then((h) => {
+        if (!h.ffmpeg.available || !h.ffprobe.available) {
+          this.emitPublic("warning", {
+            code: "ffmpeg-missing",
+            message: "FFmpeg wasn't found, so importing many formats, proxies, waveforms and export won't work. Run \"npm run fetch-resources\" or install FFmpeg.",
+          });
+        }
+      }).catch(() => undefined);
+    } else {
+      console.warn("[engine] no main-process bridge (window.apexEngine); running renderer-only");
+    }
+
+    this.comp = await WebGPUCompositor.create(opts.programCanvas, this.luts);
+    if (!this.comp) this.comp = WebGL2Compositor.create(opts.programCanvas, this.luts);
+    if (!this.comp) throw new Error("No GPU rendering backend is available (WebGPU and WebGL2 both failed)");
+    if (this.comp instanceof WebGL2Compositor && this.comp.lowPrecision) {
+      this.emitPublic("warning", { code: "low-precision-render", message: "This GPU can't render to float textures; previews use 8-bit compositing and may band." });
+    }
+    this.watchDevice(this.comp);
+
+    const deps = {
+      media: this.media, luts: this.luts, text: this.text,
+      compositor: () => this.comp,
+      scenes: () => this.scenes?.provider ?? null,
+      audio: () => this.audio,
+      emit: this.emitPublic,
+    };
+    this.player = new ProgramPlayer(deps, opts.programCanvas);
+    this.player.setQuality(this.quality);
+    this.offline = new OfflineRenderer({
+      media: this.media, luts: this.luts, text: this.text,
+      compositor: () => this.comp,
+      scenes: () => this.scenes?.provider ?? null,
+      onWarning: (code, message, mediaId) => this.emitPublic("warning", { code, message, ...(mediaId ? { mediaId } : {}) }),
+    });
+    if (this.pendingResize) this.player.resize(...this.pendingResize);
+
+    // Subsystems load in parallel; each degrades on its own.
+    const audioP = this.modules.audio
+      ? this.modules.audio({ ...(opts.audioContext ? { audioContext: opts.audioContext } : {}), media: this.media, bridge: this.bridge, emit: this.emitPublic })
+        .catch((e: unknown) => { this.emitPublic("warning", { code: "audio-unavailable", message: `Audio playback is unavailable: ${errText(e)}` }); return null; })
+      : Promise.resolve(null);
+    const scenesP = this.modules.scenes
+      ? this.modules.scenes({ media: this.media, emit: this.emitPublic, project: () => this.project })
+        .catch((e: unknown) => { this.emitPublic("warning", { code: "3d-unavailable", message: `3D scenes are unavailable: ${errText(e)}` }); return null; })
+      : Promise.resolve(null);
+    const [audio, scenes, hwDecode] = await Promise.all([audioP, scenesP, probeHardwareDecode().catch(() => [])]);
+    this.audio = audio;
+    this.audio?.setMasterVolume(this.masterVolume);
+    this.scenes = scenes;
+    if (this.project) this.scenes?.setProject(this.project);
+    if (this.modules.exporter) {
+      this.exportFn = this.modules.exporter({
+        bridge: this.bridge, media: this.media, offline: this.offline, compositor: () => this.comp,
+        project: () => this.project, encoders: () => this.encoders, emit: this.emitPublic, audio: () => this.audio,
+      });
+    }
+    this.encoders = await this.loadEncoders(4000);
+    const max = Math.min(this.comp.maxTextureSize, 16384);
+    this.caps = {
+      ...DEFAULT_CAPS,
+      gpuName: this.comp.gpuName,
+      renderBackend: this.comp.kind,
+      hardwareDecode: hwDecode,
+      encoders: this.encoders,
+      maxPreviewResolution: { width: max, height: max },
+    };
+    this.applyActiveSequence();
+  }
+
+  private watchDevice(comp: Compositor): void {
+    comp.onDeviceLost = (reason) => {
+      if (this.disposed) return;
+      this.emitPublic("error", { code: "gpu-device-lost", message: `The GPU device was lost (${reason}); restarting the renderer.`, fatal: false });
+      void this.recoverDevice();
+    };
+  }
+
+  private async recoverDevice(): Promise<void> {
+    const canvas = this.canvas;
+    const old = this.comp;
+    if (!canvas || !old) return;
+    old.dispose();
+    let next: Compositor | null = null;
+    if (old.kind === "webgpu") next = await WebGPUCompositor.create(canvas, this.luts);
+    else next = WebGL2Compositor.create(canvas, this.luts);
+    if (!next) {
+      this.comp = null;
+      this.emitPublic("error", { code: "gpu-unavailable", message: "The GPU renderer couldn't be restarted. Save your project and restart Apex Edit.", fatal: true });
+      return;
+    }
+    this.comp = next;
+    this.watchDevice(next);
+    this.player?.invalidate(true);
+  }
+
+  private async loadEncoders(timeoutMs: number): Promise<EncoderInfo[]> {
+    if (!this.bridge) return [];
+    const p = this.bridge.invoke("apex-engine:encoders", false).then((r) => r).catch(() => [] as EncoderInfo[]);
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), timeoutMs));
+    const first = await Promise.race([p, timeout]);
+    if (first) return first;
+    // Detection is still running in main: fill capabilities in when it lands.
+    void p.then((list) => { this.encoders = list; this.caps = { ...this.caps, encoders: list }; });
+    return [];
+  }
+
+  private onMainEvent(ev: MainEvent): void {
+    if (ev.type === "job") this.emitPublic("job", ev.job);
+    else if (ev.type === "log") {
+      if (ev.level === "warn") console.warn(`[engine/main] ${ev.message}`);
+    }
+  }
+
+  private async readText(path: string): Promise<string> {
+    const r = await fetch(mediaUrl(path));
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.text();
+  }
+
+  getCapabilities(): EngineCapabilities {
+    return { ...this.caps, encoders: this.encoders.length ? this.encoders : this.caps.encoders };
+  }
+
+  /* ------------------------------ project ------------------------------ */
+
+  setProject(project: Project): void {
+    if (project === this.project) return;
+    this.project = project;
+    this.media.syncProject(project);
+    this.scenes?.setProject(project);
+    if (!this.activeSeqId || !project.sequences.some((s) => s.id === this.activeSeqId)) this.activeSeqId = project.activeSequenceId;
+    this.applyActiveSequence();
+  }
+
+  setActiveSequence(sequenceId: Id): void {
+    this.activeSeqId = sequenceId;
+    this.applyActiveSequence();
+  }
+
+  private applyActiveSequence(): void {
+    if (!this.player || !this.project) return;
+    const seq = this.project.sequences.find((s) => s.id === this.activeSeqId) ?? this.project.sequences[0] ?? null;
+    this.player.setSequence(seq);
+  }
+
+  /* ------------------------------- media ------------------------------- */
+
+  importFile(path: string): Promise<MediaAsset> {
+    return this.media.importFile(path, (p) => this.inspectModel(p));
+  }
+
+  relink(mediaId: Id, newPath: string): Promise<MediaAsset> {
+    return this.media.relink(mediaId, newPath, (p) => this.inspectModel(p));
+  }
+
+  private async inspectModel(path: string): Promise<MediaAsset["model"]> {
+    if (!this.scenes && this.initPromise) await this.initPromise.catch(() => undefined);
+    if (!this.scenes) throw new Error("3D import is unavailable in this session");
+    const job = this.media.localJob("import", `Reading 3D model ${path.split(/[\\/]/).pop() ?? path}`);
+    try {
+      const info = await this.scenes.inspectModel(path);
+      job.done();
+      return info;
+    } catch (e) {
+      job.fail(e);
+      throw e;
+    }
+  }
+
+  getThumbnail(mediaId: Id, sourceTime: Flicks, height: number): Promise<ImageBitmap> {
+    return this.media.thumbnail(mediaId, sourceTime, height, (a, w, h) => this.modelPoster(a, w, h));
+  }
+
+  private async modelPoster(asset: MediaAsset, w: number, h: number): Promise<ImageBitmap> {
+    if (this.scenes) {
+      try { return await this.scenes.modelPoster(asset, w, h); } catch { /* fall through */ }
+    }
+    return this.media.placeholder(w, h, asset.name);
+  }
+
+  getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array> {
+    return this.media.waveform(mediaId, bucketsPerSecond);
+  }
+
+  generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void> {
+    return this.media.generateProxy(mediaId, scale);
+  }
+
+  setUseProxies(on: boolean): void {
+    this.media.setUseProxies(on);
+  }
+
+  /* ----------------------------- transport ----------------------------- */
+
+  play(): void { this.player?.play(); }
+  pause(): void { this.player?.pause(); }
+  seek(t: Flicks): Promise<void> { return this.player ? this.player.seek(t) : Promise.resolve(); }
+  setRate(rate: number): void { this.player?.setRate(rate); }
+  setLoop(range: { start: Flicks; end: Flicks } | null): void { this.player?.setLoop(range); }
+  stepFrames(n: number): Promise<void> { return this.player ? this.player.stepFrames(n) : Promise.resolve(); }
+  getTime(): Flicks { return this.player?.time ?? 0; }
+  getState(): PlaybackState { return this.player?.state ?? "stopped"; }
+
+  setPreviewQuality(q: "full" | "half" | "quarter" | "auto"): void {
+    this.quality = q;
+    this.player?.setQuality(q);
+  }
+
+  resizeProgram(width: number, height: number, devicePixelRatio: number): void {
+    if (this.player) this.player.resize(width, height, devicePixelRatio);
+    else this.pendingResize = [width, height, devicePixelRatio];
+  }
+
+  setMasterVolume(gain: number): void {
+    this.masterVolume = Math.max(0, Number.isFinite(gain) ? gain : 1);
+    this.audio?.setMasterVolume(this.masterVolume);
+  }
+
+  async renderFrame(t: Flicks, opts?: { width?: number; height?: number }): Promise<ImageBitmap> {
+    await this.ready();
+    const seq = this.player?.sequence;
+    const comp = this.comp;
+    if (!seq || !comp || !this.offline) throw new Error("No sequence to render");
+    const W = Math.max(1, Math.round(opts?.width ?? seq.settings.width));
+    const H = Math.max(1, Math.round(opts?.height ?? (opts?.width ? (opts.width * seq.settings.height) / seq.settings.width : seq.settings.height)));
+    const scale = Math.min(1, Math.max(W / seq.settings.width, H / seq.settings.height), comp.maxTextureSize / seq.settings.width, comp.maxTextureSize / seq.settings.height);
+    return this.offline.renderThen(seq, t, scale, () => comp.toBitmap("offline", W, H, previewOutput(seq)));
+  }
+
+  async getScopes(kinds: ("waveform" | "vectorscope" | "histogram" | "parade")[]): Promise<Record<string, ImageBitmap>> {
+    const comp = this.comp;
+    const seq = this.player?.sequence;
+    if (!comp || !seq || !comp.hasProgramFrame() || kinds.length === 0) return blankScopes(kinds as ScopeKind[]);
+    const w = 384;
+    const h = Math.max(16, Math.round((w * seq.settings.height) / seq.settings.width));
+    const px = await comp.readPixels("program", w, h, previewOutput(seq));
+    return drawScopes(accumulateScopes(px, w, h, kinds as ScopeKind[]), h);
+  }
+
+  /* --------------------------- source monitor --------------------------- */
+
+  async openSource(canvas: HTMLCanvasElement, mediaId: Id): Promise<SourcePlayer> {
+    await this.ready();
+    const asset = this.media.asset(mediaId) ?? this.project?.media.find((m) => m.id === mediaId);
+    if (!asset) throw new Error("That media isn't in the project");
+    const m = await SourceMonitor.open(canvas, asset, this.media, this.audio, (a, w, h) => this.modelPoster(a, w, h));
+    this.sources.add(m);
+    const dispose = m.dispose.bind(m);
+    m.dispose = () => { this.sources.delete(m); dispose(); };
+    return m;
+  }
+
+  /* --------------------------------- 3D --------------------------------- */
+
+  async createSceneViewport(canvas: HTMLCanvasElement, sceneId: Id): Promise<SceneViewport> {
+    await this.ready();
+    if (!this.scenes) throw new Error("3D scenes are unavailable (WebGL2 is required)");
+    return this.scenes.createViewport(canvas, sceneId);
+  }
+
+  async renderSceneThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap> {
+    await this.ready();
+    if (!this.scenes) return this.media.placeholder(width, height, "3D scene");
+    return this.scenes.renderThumbnail(sceneId, t, width, height);
+  }
+
+  /* ----------------------------- registries ----------------------------- */
+
+  listEffects(): EffectDescriptor[] {
+    return [...VIDEO_EFFECTS.map((e) => e.descriptor), ...AUDIO_EFFECTS];
+  }
+
+  listTransitions(): TransitionDescriptor[] {
+    return TRANSITIONS.map((t) => t.descriptor);
+  }
+
+  listExportPresets(): ExportPreset[] {
+    return EXPORT_PRESETS;
+  }
+
+  async listFonts(): Promise<string[]> {
+    if (this.bridge) {
+      try {
+        const fonts = await this.bridge.invoke("apex-engine:fonts");
+        if (fonts.length) return fonts;
+      } catch { /* fall back */ }
+    }
+    return ["Arial", "Helvetica", "Times New Roman", "Courier New", "Georgia", "Verdana", "Segoe UI", "Roboto", "Noto Sans", "DejaVu Sans"];
+  }
+
+  /* ------------------------------- export ------------------------------- */
+
+  startExport(job: ExportJob, onProgress: (p: ExportProgress) => void): ExportHandle {
+    if (!this.exportFn) {
+      const err = Promise.reject(new Error(this.initPromise ? "Export is unavailable in this session" : "The engine isn't initialised yet"));
+      err.catch(() => undefined);
+      return { done: err, cancel: () => undefined };
+    }
+    return this.exportFn(job, onProgress);
+  }
+
+  /* ------------------------------- events ------------------------------- */
+
+  on<K extends keyof EngineEvents>(event: K, cb: EngineEvents[K]): () => void {
+    return this.emitter.on(event, cb);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const s of [...this.sources]) s.dispose();
+    this.player?.dispose();
+    this.offline?.release();
+    this.audio?.dispose();
+    this.scenes?.dispose();
+    this.media.dispose();
+    this.comp?.dispose();
+    this.unsubBridge?.();
+    this.emitter.clear();
+  }
+
+  private async ready(): Promise<void> {
+    if (!this.initPromise) throw new Error("Call init() first");
+    await this.initPromise;
+  }
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
