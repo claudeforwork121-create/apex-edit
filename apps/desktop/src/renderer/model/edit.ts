@@ -65,6 +65,7 @@ export function expandLinked(seq: Sequence, ids: Iterable<string>): Set<string> 
 function shiftSourceIn(c: Clip, delta: Flicks) {
   if (c.type === "media") c.sourceIn += c.speedRamp ? rampSourceOffset(c.speedRamp, delta) : Math.round(delta * c.speed);
   else if (c.type === "scene3d") c.sceneIn += delta;
+  else if (c.type === "sequence") c.sourceIn += delta;
 }
 
 /** Split a clip (draft) at absolute time t. Returns the new right-hand clip, or null if t is outside. */
@@ -174,6 +175,7 @@ function sourceLimits(clip: Clip, media: MediaAsset | undefined): { maxLeftExten
     return { maxLeftExtend: Math.floor(clip.sourceIn / speed), maxDuration: Math.floor((media.duration - clip.sourceIn) / speed) };
   }
   if (clip.type === "scene3d") return { maxLeftExtend: clip.sceneIn, maxDuration: Infinity };
+  if (clip.type === "sequence") return { maxLeftExtend: clip.sourceIn, maxDuration: Infinity };
   return { maxLeftExtend: Infinity, maxDuration: Infinity }; // stills, text, solids: unlimited
 }
 
