@@ -10,7 +10,7 @@ const outDir = process.env.APEX_SMOKE_OUT ?? path.join(os.tmpdir(), "apex-smoke"
 fs.rmSync(outDir, { recursive: true, force: true });
 const electronBin = (await import("electron")).default;
 const r = spawnSync(electronBin, [".", "--no-sandbox"], {
-  cwd: desktopDir, stdio: "inherit", timeout: 180_000,
+  cwd: desktopDir, stdio: "inherit", timeout: 360_000,
   env: { ...process.env, APEX_SMOKE: outDir, APEX_SMOKE_SCRIPT: path.join(desktopDir, "test/smoke/steps.json") },
 });
 const errorsFile = path.join(outDir, "errors.json");

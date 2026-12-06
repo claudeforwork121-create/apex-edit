@@ -116,7 +116,6 @@
       }
     },
     "electronVersion": "33.4.11",
-    "homepage": "https://github.com/claudeforwork121-create/apex-edit",
     "mac": {
       "target": [
         {
@@ -155,5 +154,6 @@
         "libasound2 | libasound2t64"
       ]
     }
-  }
+  },
+  "homepage": "https://github.com/claudeforwork121-create/apex-edit"
 }

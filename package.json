@@ -3,14 +3,19 @@
   "private": true,
   "version": "0.1.0",
   "description": "Apex Edit - local 4K/120fps video editor with a 3D animation layer",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @apex/desktop",
     "build": "npm run build -w @apex/desktop",
     "dist:win": "npm run dist:win -w @apex/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "dist:mac": "npm run dist:mac -w @apex/desktop",
+    "dist:linux": "npm run dist:linux -w @apex/desktop"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

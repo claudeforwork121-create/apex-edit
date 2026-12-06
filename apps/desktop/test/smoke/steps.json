@@ -57,12 +57,12 @@
   {
     "name": "11-export-run",
     "js": "const inp = [...document.querySelectorAll('.modal input.input')].find(x => /\\.(mp4|mov|mkv)$/i.test(x.value)); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, '/tmp/apex-smoke-export-' + Date.now() + '.mp4'); inp.dispatchEvent(new Event('input', { bubbles: true })); const sel = [...document.querySelectorAll('.modal select')].find(x => [...x.options].some(o => o.value === '1280x720')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '1280x720'); sel.dispatchEvent(new Event('change', { bubbles: true })); setTimeout(() => [...document.querySelectorAll('.modal .btn.primary')].find(b => b.textContent.trim() === 'Export').click(), 200);",
-    "waitMs": 25000
+    "waitMs": 1000
   },
   {
     "name": "11b-export-result",
-    "js": "const ok = document.querySelector('.modal .toast.success'); const bad = document.querySelector('.modal .toast.error'); if (!ok) throw new Error('export did not finish: ' + (bad ? bad.textContent : 'still running'));",
-    "waitMs": 500
+    "js": "return new Promise((resolve, reject) => { const t0 = Date.now(); const poll = () => { if (document.querySelector('.modal .toast.success')) return resolve(true); const bad = document.querySelector('.modal .toast.error'); if (bad) return reject(new Error('export failed: ' + bad.textContent)); if (Date.now() - t0 > 120000) return reject(new Error('export did not finish in 120 s')); setTimeout(poll, 500); }; poll(); });",
+    "waitMs": 300
   },
   {
     "name": "12-shortcuts",
