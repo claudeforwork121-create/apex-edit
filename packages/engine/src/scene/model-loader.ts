@@ -3,6 +3,7 @@
  * Model3DInfo summary the UI shows. Parsing from bytes is separated from file
  * access so the summaries are unit-tested in Node.
  */
+import { isLowerLod, optimizeLargeModel } from "./large-model";
 import * as THREE from "three";
 import type { Model3DFormat, Model3DInfo, Vec3 } from "@apex/contract";
 import { FLICKS_PER_SECOND } from "@apex/contract";
@@ -26,6 +27,7 @@ export function modelInfo(format: Model3DFormat, m: LoadedModel): Model3DInfo {
   m.root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh && !(o as THREE.Points).isPoints) return;
+    if (isLowerLod(mesh)) return; // simplified copies of a chunk
     meshCount++;
     if ((o as THREE.SkinnedMesh).isSkinnedMesh) hasSkeleton = true;
     const g = mesh.geometry as THREE.BufferGeometry | undefined;
@@ -107,6 +109,9 @@ export async function parseModel(format: Model3DFormat, data: ArrayBuffer, url: 
   // Loaders that drop weights beyond 4 influences (FBX) leave the rest un-normalised,
   // which pulls vertices toward the origin (e.g. a face rig's mouth hangs open).
   m.root.traverse((o) => { const sk = o as THREE.SkinnedMesh; if (sk.isSkinnedMesh) sk.normalizeSkinWeights(); });
+  // Maps over ~1M triangles: spatial chunks with simplified levels of detail.
+  const big = await optimizeLargeModel(m.root);
+  if (big) console.info(`large model: ${big.triangles} triangles → ${big.chunks} chunks, LOD ${big.lodTriangles.join("/")} in ${big.ms} ms`);
   return m;
 }
 

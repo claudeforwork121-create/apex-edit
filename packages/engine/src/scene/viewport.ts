@@ -210,7 +210,8 @@ export class SceneViewportImpl implements SceneViewport {
     const targets: THREE.Mesh[] = [];
     this.graph.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.apexHelper || !this.visibleInScene(mesh)) return;
+      if (!mesh.isMesh || mesh.userData.apexHelper || mesh.userData.lodLevel > 0) return;
+      if (!this.visibleInScene(mesh, true)) return;
       const id = this.graph.objectIdOf(mesh);
       if (!id || ignore.has(id)) return;
       // Skinned meshes are posed on the GPU; their bind-pose triangles would mislead snapping.
@@ -236,8 +237,9 @@ export class SceneViewportImpl implements SceneViewport {
     return { y: hit.point.y, normal: [n.x, n.y, n.z], objectId: this.graph.objectIdOf(hit.object)! };
   }
 
-  private visibleInScene(o: THREE.Object3D): boolean {
-    for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible) return false;
+  /** Visible up to the scene root. `ignoreLod`: a full-detail LOD level counts even when a simpler level is showing. */
+  private visibleInScene(o: THREE.Object3D, ignoreLod = false): boolean {
+    for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible && !(ignoreLod && n === o && n.userData.lodLevel === 0)) return false;
     return true;
   }
 

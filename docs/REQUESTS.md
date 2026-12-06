@@ -50,3 +50,7 @@ Asked for: map objects (`isMap`) as static trimesh colliders in the Rapier bake,
 
 ## 2026-12-06 — engine → UI: lip-sync speaker gating done
 `lipSync()` in `CharacterSections.tsx` now masks the mouth curves (viseme and loudness paths) with the asset's `speakers.segments` for `obj.speaker`, with ~60 ms soft edges (`speakerGate` / `gateCurves` in `model/visemes.ts`, tests in `test/visemes.test.ts`). The toast says "(<name>'s lines only)", or "<name> doesn't speak in that clip".
+
+## 2026-12-06 — UI → engine: large maps now load as chunks with LOD levels
+Models over 1M triangles are split into spatial chunks (`THREE.LOD`, `scene/large-model.ts`), each with two simplified copies marked `mesh.userData.lodLevel = 1 | 2` (full detail is 0). Anything that collects mesh geometry should skip `lodLevel > 0`, or it gets the same surface three times. Already done in `modelInfo`, `surfaceBelow` and the path tracer. Still to do on your side: the physics collider gathering in `physics/simulate.ts` (`root.traverse` around line 518), and the map trimesh colliders when you build them.
+

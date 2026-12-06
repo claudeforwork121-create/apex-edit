@@ -76,7 +76,11 @@ export class PathTraceRenderer {
       g.topColor.copy(sky); g.bottomColor.copy(ground); g.exponent = 2; g.update();
       scene.environment = g; grad = g;
     }
+    // Large-model chunks: trace the full-detail level only (the simpler LOD levels are copies).
+    const lodVis: [THREE.Object3D, boolean][] = [];
+    scene.traverse((o) => { if (o.userData.lodLevel !== undefined) { lodVis.push([o, o.visible]); o.visible = o.userData.lodLevel === 0; } });
     t.setScene(scene, pc);
+    for (const [o, v] of lodVis) o.visible = v;
     t.reset();
     let guard = 0;
     // Offline: compile synchronously on first draw instead of waiting for
