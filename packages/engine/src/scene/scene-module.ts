@@ -7,7 +7,7 @@ import type { EngineEvents, Flicks, Id, MediaAsset, Project, Scene3D, Scene3DCli
 import { getBridge, mediaUrl } from "../bridge/client";
 import { applyTextureSets } from "./texture-sets";
 
-const TEXTURED_FORMATS = new Set(["fbx", "obj", "dae", "gltf", "glb", "3ds", "usdz"]);
+const TEXTURED_FORMATS = new Set(["fbx", "obj", "dae", "gltf", "glb", "3ds", "usdz"]); // USD (.usd/.usda/.usdc) maps to "usdz"
 import { modelFormatFromPath } from "../core/formats";
 import type { SceneModule } from "../engine/real-engine";
 import type { SceneProvider } from "../engine/timeline-resolver";

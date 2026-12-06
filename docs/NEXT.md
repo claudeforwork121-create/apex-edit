@@ -78,13 +78,18 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - Tests: `packages/engine/test/physics.test.ts`; `tools/headless/e2e-ragdoll.ts` and `e2e-cartoon.ts` (`QS=?video` records MP4 frames).
   - Still open: hit markers on the 3D timeline, click-to-place hits in the viewport, Bodycam stumble tuning.
 
+- HDR preview + format checks (Dec 6, UI account):
+  - HDR preview: PQ/HLG sequences show in extended range on HDR displays (WebGPU `rgba16float` canvas with extended tone mapping; output transfer 4 = extended sRGB, 1.0 = SDR white) instead of being tone-mapped to SDR. HDR/SDR switch on the program monitor (only for HDR sequences; follows the display's `dynamic-range` media query). WebGL2 stays SDR. `Engine.setHdrPreview?`. Test: `tools/headless/e2e-hdr.ts`.
+  - USD: three.js `USDLoader` now reads .usdz, .usd, .usda and binary .usdc (old `USDZLoader` kept as a fallback). Untested: a real binary .usdc (no sample yet).
+  - `tools/headless/e2e-formats.ts` loads and renders USDZ (textured), USDA, two MagicaVoxel VOX files (one 359k triangles) and two STEP files (a cube and the CAx-IF AS1 assembly, 18 bodies with colours) through OpenCascade. All pass.
+  - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 - CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
-- CLAIMED 4 (HDR preview + USDZ/VOX/STEP checks) by live session (UI account) 2026-12-06T19:47Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -94,7 +99,6 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 3. Nested sequences + multicam.
-4. HDR preview + checks against USDZ/VOX/STEP samples.
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
