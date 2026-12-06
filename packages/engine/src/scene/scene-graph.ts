@@ -11,6 +11,7 @@ import {
   type ObjectWorldPose, type Scene3D, type SceneObject, type Transform3D,
 } from "@apex/contract";
 import type { LoadedModel } from "./model-loader";
+import type { PhysicsApplier } from "./physics/bake";
 import type { DofInfo } from "./dof";
 
 const DEG = Math.PI / 180;
@@ -56,7 +57,7 @@ export class SceneGraph {
   /** Models still loading for the current scene. */
   pending = 0;
 
-  constructor(private readonly models: ModelSource, private readonly onModelLoaded: () => void) {
+  constructor(private readonly models: ModelSource, private readonly onModelLoaded: () => void, private readonly physics: PhysicsApplier | null = null) {
     this.scene.add(this.ambient);
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.35 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -69,6 +70,7 @@ export class SceneGraph {
   get source(): Scene3D | null { return this.data; }
 
   objectNode(id: Id): THREE.Object3D | null { return this.live.get(id)?.node ?? null; }
+  modelRootOf(id: Id): THREE.Object3D | null { return this.live.get(id)?.model ?? null; }
   objectIdOf(o: THREE.Object3D | null): Id | null {
     for (let n = o; n; n = n.parent) if (typeof n.userData.apexId === "string") return n.userData.apexId;
     return null;
@@ -146,6 +148,8 @@ export class SceneGraph {
     }
     // Look-at needs world matrices of targets.
     this.scene.updateMatrixWorld(true);
+    // Baked physics (ragdolls, rigid bodies) overrides the animation from its start time.
+    if (this.physics?.apply(s, t, (id) => { const l = this.live.get(id); return l ? { node: l.node, model: l.model ?? null } : null; })) this.scene.updateMatrixWorld(true);
     if (this.attachToBones()) this.scene.updateMatrixWorld(true);
     for (const l of this.live.values()) {
       if (l.data.kind !== "camera" || !l.data.lookAtId || !l.camera) continue;

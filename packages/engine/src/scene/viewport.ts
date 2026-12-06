@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
+import type { PhysicsApplier } from "./physics/bake";
 import { applyHdri, needsPost, PostChain, type HdriCache } from "./post";
 
 const DEG = Math.PI / 180;
@@ -38,10 +39,10 @@ export class SceneViewportImpl implements SceneViewport {
 
   private post: PostChain | null = null;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly sceneId: Id, models: ModelSource, private readonly project: () => Project | null, private readonly hdri: HdriCache) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly sceneId: Id, models: ModelSource, private readonly project: () => Project | null, private readonly hdri: HdriCache, physics: PhysicsApplier | null = null) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.graph = new SceneGraph(models, () => { this.syncScene(); if (!this.framedOnce) this.frameAll(); this.requestRender(); });
+    this.graph = new SceneGraph(models, () => { this.syncScene(); if (!this.framedOnce) this.frameAll(); this.requestRender(); }, physics);
     this.editorCam.position.set(4, 3, 6);
     this.editorCam.lookAt(0, 0, 0);
     this.orbit = new OrbitControls(this.editorCam, canvas);

@@ -17,6 +17,7 @@ import type { Resolved } from "../render/plan-builder";
 import { modelInfo, parseModel, type LoadedModel } from "./model-loader";
 import { applyRenderSettings, fitCamera, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
 import { SceneViewportImpl } from "./viewport";
+import { PhysicsBakery } from "./physics/bake";
 import { applyHdri, HdriCache, needsPost, PostChain } from "./post";
 
 type Emit = <K extends keyof EngineEvents>(event: K, ...args: Parameters<EngineEvents[K]>) => void;
@@ -115,7 +116,7 @@ class ClipFrames implements SceneProvider {
   private version = 0;
   onLoaded: (() => void) | null = null;
 
-  constructor(private readonly models: ModelCache, private readonly offscreen: OffscreenRender, private readonly project: () => Project | null, readonly hdri: HdriCache) {}
+  constructor(private readonly models: ModelCache, private readonly offscreen: OffscreenRender, private readonly project: () => Project | null, readonly hdri: HdriCache, readonly physics: PhysicsBakery) {}
 
   private hdriPaths(scene: Scene3D): string[] {
     const out: string[] = [];
@@ -128,7 +129,7 @@ class ClipFrames implements SceneProvider {
     const scene = this.project()?.scenes.find((s) => s.id === sceneId);
     if (!scene) return null;
     let g = this.graphs.get(sceneId);
-    if (!g) { g = new SceneGraph(this.models, () => this.onLoaded?.()); this.graphs.set(sceneId, g); }
+    if (!g) { g = new SceneGraph(this.models, () => this.onLoaded?.(), this.physics); this.graphs.set(sceneId, g); }
     g.sync(scene);
     return { g, scene };
   }
@@ -138,7 +139,8 @@ class ClipFrames implements SceneProvider {
   isReady(clip: Scene3DClip): boolean {
     const scene = this.project()?.scenes.find((s) => s.id === clip.sceneId);
     return !scene || (this.modelIds(scene).every((id) => this.models.isSettled(id) || !this.models.asset(id))
-      && this.hdriPaths(scene).every((p) => this.hdri.get(p) !== undefined));
+      && this.hdriPaths(scene).every((p) => this.hdri.get(p) !== undefined)
+      && this.physics.status(scene) !== "baking");
   }
 
   async ready(clip: Scene3DClip): Promise<void> {
@@ -146,6 +148,7 @@ class ClipFrames implements SceneProvider {
     if (!scene) return;
     for (const p of this.hdriPaths(scene)) this.hdri.get(p);
     await Promise.all([...this.modelIds(scene).map((id) => { const a = this.models.asset(id); return a ? this.models.request(a) : null; }), this.hdri.whenIdle()]);
+    await this.physics.whenReady(scene);
   }
 
   frame(clip: Scene3DClip, local: Flicks, width: number, height: number, final: boolean, opts?: { frameDuration: Flicks; temporalSamples: number }): Resolved {
@@ -153,7 +156,7 @@ class ClipFrames implements SceneProvider {
     if (!r) return null;
     const t = clip.sceneIn + local;
     const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
-    const key = `${t}|${w}|${h}|${clip.cameraId ?? ""}|${final ? opts?.temporalSamples ?? 1 : 0}|${r.scene === r.g.source ? this.sceneVersion(r.scene) : ""}`;
+    const key = `${t}|${w}|${h}|${clip.cameraId ?? ""}|${final ? opts?.temporalSamples ?? 1 : 0}|${r.scene === r.g.source ? this.sceneVersion(r.scene) : ""}|${this.physics.revision(clip.sceneId)}`;
     const prev = this.last.get(clip.id);
     if (prev && prev.key === key) return this.layer(clip, prev.bmp, prev.version);
     r.g.update(t);
@@ -217,19 +220,41 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
   const offscreen = new OffscreenRender();
   const hdri = new HdriCache();
   hdri.onError = (path, msg) => ctx.emit("warning", { code: "hdri-load-failed", message: `Can't load the HDRI ${path}: ${msg}` });
-  const frames = new ClipFrames(models, offscreen, ctx.project, hdri);
   const viewports = new Set<SceneViewportImpl>();
+  let onChange: (() => void) | null = null;
   let project: Project | null = null;
+  const jobIds = new Map<Id, string>();
+  const physics = new PhysicsBakery({
+    async makeGraph(scene) {
+      const g = new SceneGraph(models, () => undefined);
+      await Promise.all(scene.objects.flatMap((o) => (o.kind === "model" ? [o.mediaId] : [])).map((id) => { const a = models.asset(id); return a ? models.request(a) : null; }));
+      g.sync(scene);
+      g.update(0);
+      return g;
+    },
+    onBaked() {
+      onChange?.();
+      const p = project ?? ctx.project();
+      if (p) for (const v of viewports) v.projectChanged(p);
+    },
+    progress(sceneId, label, p, state, error) {
+      let id = jobIds.get(sceneId);
+      if (!id || state === "running" && p === 0) { id = `physics_${sceneId}_${Date.now().toString(36)}`; jobIds.set(sceneId, id); }
+      ctx.emit("job", { id, kind: "physics", label, progress: Math.max(0, Math.min(1, p)), state, ...(error ? { error } : {}) });
+    },
+    warn(message) { ctx.emit("warning", { code: "physics", message }); },
+  });
+  const frames = new ClipFrames(models, offscreen, ctx.project, hdri, physics);
 
   return {
     provider: frames,
-    setOnChange(cb: () => void) { frames.onLoaded = cb; hdri.onLoaded = () => { cb(); for (const v of viewports) v.projectChanged(project ?? ctx.project()!); }; },
+    setOnChange(cb: () => void) { onChange = cb; frames.onLoaded = cb; hdri.onLoaded = () => { cb(); for (const v of viewports) v.projectChanged(project ?? ctx.project()!); }; },
     setProject(p: Project) {
       project = p;
       for (const v of viewports) v.projectChanged(p);
     },
     async createViewport(canvas: HTMLCanvasElement, sceneId: Id) {
-      const v = new SceneViewportImpl(canvas, sceneId, models, () => project ?? ctx.project(), hdri);
+      const v = new SceneViewportImpl(canvas, sceneId, models, () => project ?? ctx.project(), hdri, physics);
       viewports.add(v);
       v.onDispose = () => viewports.delete(v);
       return v;

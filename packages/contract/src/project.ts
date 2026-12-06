@@ -372,6 +372,89 @@ export interface ModelObject extends SceneObjectBase {
   poses: Record<string, Transform3D>;
   /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */
   explode?: Animatable<number>;
+  /** Active ragdoll physics for a humanoid rig (Endorphin-style). */
+  ragdoll?: RagdollPhysics;
+  /** Rigid-body physics for props (dropped weapons, debris). */
+  rigidBody?: RigidBodyPhysics;
+}
+
+/* ---------------------------- 3D physics ---------------------------- */
+
+/**
+ * What the ragdoll's muscles do. "animated" follows the embedded animation
+ * (and reacts to hits); "stumble" is the procedural self-balancing stumble
+ * (hunched, quick catch steps toward where the body is falling, weakening
+ * until it collapses, catches the fall with the arms, then writhes on the
+ * ground); "relax" goes limp; "brace" reaches toward the fall; "protectHead"
+ * covers the head; "balance" keeps stepping to stay upright without
+ * weakening; "stagger" is "stumble" that recovers only if it never falls;
+ * "writhe" moves as if injured on the ground.
+ */
+export type PhysicsBehaviour = "animated" | "stumble" | "relax" | "brace" | "protectHead" | "balance" | "stagger" | "writhe";
+
+export interface PhysicsBehaviourEvent {
+  id: Id;
+  /** Scene time this behaviour starts. */
+  time: Flicks;
+  behaviour: PhysicsBehaviour;
+  /** Muscle strength 0..1 for this behaviour (the engine picks a default per behaviour). */
+  strength?: number;
+  /** Seconds to blend from the previous behaviour (default 0.15). */
+  blendSec?: number;
+}
+
+export interface RagdollPhysics {
+  enabled: boolean;
+  /** Scene time where physics takes over from the animation. Before it, the animation plays as-is. */
+  start: Flicks;
+  /** Total body mass in kg (split across body parts by anthropometric ratios). Default 80. */
+  massKg: number;
+  /** Behaviour from `start` until the first behaviour event. */
+  behaviour: PhysicsBehaviour;
+  /** Overall muscle strength multiplier 0..1. */
+  strength: Animatable<number>;
+  /** Body parts collide with each other (adjacent parts never do). */
+  selfCollision: boolean;
+  /** Friction of the body against the ground and props (default 0.8). */
+  friction: number;
+  events: PhysicsBehaviourEvent[];
+  /** Behaviour a non-lethal hit switches to (default "stumble"; "animated" keeps following the animation). */
+  hitReaction?: PhysicsBehaviour;
+}
+
+export interface RigidBodyPhysics {
+  /** dynamic: simulated; static: immovable collider; kinematic: follows its keyframes and pushes others. */
+  type: "dynamic" | "static" | "kinematic";
+  /** Collision shape fitted to the model ("mesh" is exact but only for static/kinematic bodies). */
+  shape: "box" | "sphere" | "capsule" | "convex" | "mesh";
+  massKg: number;
+  friction: number;
+  restitution: number;
+  /** dynamic: scene time simulation starts; before it the keyframes play. Initial velocity comes from the keyframes. */
+  start: Flicks;
+}
+
+/** A hit or a blast at a moment in the scene. */
+export interface ScenePhysicsEvent {
+  id: Id;
+  time: Flicks;
+  kind: "impulse" | "explosion";
+  /** impulse: the object hit, and optionally the bone (a bullet to the "Head"). */
+  objectId?: Id;
+  bone?: string;
+  /** impulse: world-space direction (normalised by the engine). */
+  direction?: Vec3;
+  /** explosion: world-space centre; impulse: optional world-space hit point. */
+  position?: Vec3;
+  /** explosion: reach in scene units. */
+  radius?: number;
+  /**
+   * impulse: N·s delivered at the hit point. explosion: N·s an 80 kg body at
+   * the centre receives (falls off with distance; scaled by each body's mass).
+   */
+  magnitude: number;
+  /** impulse: the hit is fatal: the character goes limp at once instead of reacting. */
+  lethal?: boolean;
 }
 
 export interface CameraObject extends SceneObjectBase {
@@ -441,6 +524,12 @@ export interface Scene3D {
   duration: Flicks;
   /** Units: 1 scene unit = this many metres (CAD imports default to mm → 0.001). */
   unitScale: number;
+  /** Physics world settings and scene-wide hits/blasts (absent = defaults, no events). */
+  physics?: {
+    /** m/s² (converted to scene units with unitScale). Default [0, -9.81, 0]. */
+    gravity: Vec3;
+    events: ScenePhysicsEvent[];
+  };
 }
 
 /* ------------------------------------------------------------------ */

@@ -47,7 +47,7 @@ export interface EngineEvents {
 
 export interface JobStatus {
   id: Id;
-  kind: "import" | "proxy" | "waveform" | "thumbnails" | "export" | "model-convert";
+  kind: "import" | "proxy" | "waveform" | "thumbnails" | "export" | "model-convert" | "physics";
   label: string;
   progress: number; // 0..1
   state: "queued" | "running" | "done" | "failed" | "cancelled";
