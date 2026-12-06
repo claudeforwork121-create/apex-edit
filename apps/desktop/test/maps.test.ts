@@ -48,7 +48,11 @@ describe("starter maps", () => {
       // One mesh per material keeps draw calls low.
       const meshes: THREE.Mesh[] = [];
       m.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-      expect(meshes.length).toBeLessThanOrEqual(20);
+      const doors = m.group.children.filter((c) => c.userData.hinge);
+      expect(meshes.length - doors.length).toBeLessThanOrEqual(20);
+      // Doors are separate posable nodes (one mesh each), named "Door n", pivoting at the hinge.
+      expect(doors.length).toBeLessThanOrEqual(60);
+      for (const d of doors) { expect(d.name).toMatch(/^Door \d+$/); expect(d.children).toHaveLength(1); }
       expect(m.triangles).toBeGreaterThan(2_000);
       expect(m.triangles).toBeLessThan(1_500_000);
       for (const mesh of meshes) {
@@ -80,7 +84,10 @@ describe("starter maps", () => {
     const gltf = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer, "");
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    expect(meshes.length).toBe((m.group.children as THREE.Mesh[]).length);
+    let built = 0; m.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) built++; });
+    expect(meshes.length).toBe(built);
+    // Office doors come back as named nodes.
+    expect(gltf.scene.getObjectByName("Door_1")).toBeTruthy(); // GLTFLoader turns spaces in node names into _
     expect(meshes.every((x) => x.geometry.getAttribute("color"))).toBe(true);
     const panel = meshes.find((x) => (x.material as THREE.MeshStandardMaterial).name === "panel")!.material as THREE.MeshStandardMaterial;
     expect(panel.emissiveIntensity).toBeGreaterThan(1);

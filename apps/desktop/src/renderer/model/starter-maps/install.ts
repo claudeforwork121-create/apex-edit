@@ -4,7 +4,7 @@ import { buildStarterMap, STARTER_MAPS, type StarterMap, type StarterMapId } fro
 import { joinPath, type MapManifest } from "../maps";
 
 /** Bump when the generators change so installed copies are rebuilt. */
-export const STARTER_MAPS_VERSION = 1;
+export const STARTER_MAPS_VERSION = 2; // 2: tiling detail textures
 
 export async function exportGlb(group: THREE.Object3D): Promise<Uint8Array> {
   const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");

@@ -137,6 +137,25 @@ const light = (id: string, type: string, p: number[], r: number[], c: number[], 
     if (!near(queries[1]?.y, 3.22)) fails.push(`upper floor at ${queries[1]?.y}`);
     if (!near(queries[2]?.y, 6.5)) fails.push(`roof at ${queries[2]?.y}`);
     if (queries[3] !== null) fails.push("hit below the map");
+    // Doors are posable parts of the frozen map: swing the main house door 90° open.
+    const desert = project.scenes.find((x: any) => x.id === "sc-desert-compound");
+    const mapObj = desert.objects.find((o: any) => o.isMap);
+    const doorYaw = () => { const w = vp.getWorldPose(mapObj.id, "Door_1"); if (!w) return null; const [x, y, zq, ww] = w.quaternion; return Math.round(Math.atan2(2 * (ww * y + x * zq), 1 - 2 * (y * y + x * x)) * 180 / Math.PI); };
+    vp.setTime(0);
+    const closed = doorYaw();
+    mapObj.poses = { Door_1: { position: z([0, 0, 0]), rotation: z([0, 90, 0]), scale: z([1, 1, 1]) } };
+    engine.setProject({ ...project, scenes: [...project.scenes] });
+    await new Promise((r) => setTimeout(r, 300));
+    vp.setTime(1);
+    const open = doorYaw();
+    mapObj.poses = {};
+    engine.setProject({ ...project, scenes: [...project.scenes] });
+    await new Promise((r) => setTimeout(r, 300));
+    vp.setTime(2);
+    const back = doorYaw();
+    out.door = { closed, open, back };
+    if (closed === null || open === null || Math.abs(((open - closed + 540) % 360) - 180) !== 90) fails.push(`door didn't swing: ${closed} → ${open}`);
+    if (back !== closed) fails.push(`door didn't close again: ${back}`);
     vp.dispose();
   } catch (e) { fails.push(String((e as Error)?.stack ?? e)); }
   (window as any).__result = { ok: fails.length === 0, fails, ...out };

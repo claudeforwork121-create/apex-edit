@@ -71,7 +71,7 @@ function finish(k: Kit, m: Omit<StarterMap, "group" | "triangles">): StarterMap 
 function desertCompound(): StarterMap {
   const k = new Kit("Desert compound", {
     ...COMMON,
-    ground: { color: 0xffffff, roughness: 0.95 },
+    ground: { color: 0xffffff, roughness: 0.95, texture: "sand" },
     mud: { color: 0xb59a76, roughness: 0.93 },
     mudFloor: { color: 0x9c8466, roughness: 0.95 },
     palmBark: { color: 0x7a6248, roughness: 0.9 },
@@ -236,7 +236,7 @@ function urbanStreet(): StarterMap {
 function forest(): StarterMap {
   const k = new Kit("Forest", {
     ...COMMON,
-    ground: { color: 0xffffff, roughness: 0.95 },
+    ground: { color: 0xffffff, roughness: 0.95, texture: "grass" },
     bark: { color: 0x4a3a2c, roughness: 0.92 },
     needles: { color: 0x2f4a2c, roughness: 0.85 },
     leaves: { color: 0x48662e, roughness: 0.8 },
@@ -307,7 +307,7 @@ function forest(): StarterMap {
 function airfield(): StarterMap {
   const k = new Kit("Airfield", {
     ...COMMON,
-    ground: { color: 0xffffff, roughness: 0.95 },
+    ground: { color: 0xffffff, roughness: 0.95, texture: "grass" },
     asphalt: { color: 0x3a3b3d, roughness: 0.88 },
     concrete: { color: 0x9a978f, roughness: 0.85 },
     paintLine: { color: 0xe8e6de, roughness: 0.7 },
@@ -387,7 +387,7 @@ function interior(): StarterMap {
     desk: { color: 0x7a6248, roughness: 0.6 },
     fabric: { color: 0x2c3036, roughness: 0.95 },
     rack: { color: 0x2a4a7a, roughness: 0.5, metalness: 0.6 },
-    ground: { color: 0x6a6a64, roughness: 0.95 },
+    ground: { color: 0x6a6a64, roughness: 0.95, texture: "concrete" },
     panel: { color: 0xffffff, roughness: 0.4, emissive: 0xfff6e6, emissiveIntensity: 3 },
   }, 5505);
   const groundAt = () => 0;
@@ -402,7 +402,11 @@ function interior(): StarterMap {
   k.at([-W / 2 + T / 2, 0, 0], -90, () => k.wall("outer", D - 2 * T, H, T, [{ c: 0, w: 1.6, y0: 0, y1: 2.3 }]));
   k.at([W / 2 - T / 2, 0, 0], 90, () => k.wall("outer", D - 2 * T, H, T, win([-6, 6])));
   // Corridor along X at z ∈ [-1.2, 1.2]; offices to the north (6 m bays), warehouse to the south.
-  k.at([0, 0, 1.2], 0, () => k.wall("plaster", W - 2 * T, H, 0.15, [-16, -10, -4, 2, 8, 14].map((c) => ({ c, w: 1.0, y0: 0, y1: 2.15 }))));
+  k.at([0, 0, 1.2], 0, () => {
+    k.wall("plaster", W - 2 * T, H, 0.15, [-16, -10, -4, 2, 8, 14].map((c) => ({ c, w: 1.0, y0: 0, y1: 2.15 })));
+    // Office doors, closed; pose "Door n" rotation Y to swing one open (they open into the corridor at +Z).
+    for (const c of [-16, -10, -4, 2, 8, 14]) k.door("desk", c, 1.0, 2.15, 0.15);
+  });
   const bay = D / 2 - 1.2 - T, bayZ = (1.2 + D / 2 - T) / 2;
   for (const x of [-13, -7, -1, 5, 11]) k.at([x, 0, bayZ], 90, () => k.wall("plaster", bay, H, 0.15));
   // South side: the warehouse (x < 4) through a wide opening, and two store rooms.
@@ -456,7 +460,7 @@ function interior(): StarterMap {
 function beach(): StarterMap {
   const k = new Kit("Beach landing", {
     ...COMMON,
-    ground: { color: 0xffffff, roughness: 0.95 },
+    ground: { color: 0xffffff, roughness: 0.95, texture: "sand" },
     water: { color: 0x1f4d5a, roughness: 0.04, metalness: 0.1, opacity: 0.84 },
     concrete: { color: 0x8f8c84, roughness: 0.9 },
     palmBark: { color: 0x7a6248, roughness: 0.9 },

@@ -40,6 +40,8 @@ interface Live {
   restPose?: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }>;
   /** Map geometry: node matrices frozen, no per-frame pose work. Shadow flags last applied. */
   frozen?: boolean;
+  /** Parts of a map posed last frame (reset when their pose goes away). */
+  mapPosed?: Set<string>;
   shadowFlags?: string;
 }
 
@@ -294,7 +296,7 @@ export class SceneGraph {
     const asset = this.models.asset(o.mediaId);
     if (l.modelMediaId !== o.mediaId) {
       l.model?.removeFromParent();
-      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.shadowFlags;
+      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.mapPosed; delete l.shadowFlags;
       l.modelMediaId = o.mediaId;
     }
     if (!l.model) {
@@ -328,6 +330,25 @@ export class SceneGraph {
         model.traverse((c) => { if (c !== model) { c.updateMatrix(); c.matrixAutoUpdate = false; } });
         l.frozen = true;
       }
+      // Posed parts (a door swinging open) move on top of the frozen map: reset each part touched
+      // last frame, apply this frame's pose, and update only that part's matrices.
+      const posed = new Set(Object.keys(o.poses));
+      for (const name of new Set([...(l.mapPosed ?? []), ...posed])) {
+        const target = model.getObjectByName(name);
+        const rest = target && l.restPose?.get(target);
+        if (!target || !rest) continue;
+        target.position.copy(rest.p); target.quaternion.copy(rest.q); target.scale.copy(rest.s);
+        const tr = o.poses[name];
+        if (tr) {
+          const p = evaluate(tr.position, t), r = evaluate(tr.rotation, t), sc = evaluate(tr.scale, t);
+          target.position.add(new THREE.Vector3(p[0], p[1], p[2]));
+          target.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * DEG, r[1] * DEG, r[2] * DEG, "XYZ")));
+          target.scale.multiply(new THREE.Vector3(sc[0], sc[1], sc[2]));
+        }
+        target.updateMatrix();
+        target.updateMatrixWorld(true);
+      }
+      l.mapPosed = posed;
       this.applyMaterialOverrides(l, o, model, t);
       return;
     }

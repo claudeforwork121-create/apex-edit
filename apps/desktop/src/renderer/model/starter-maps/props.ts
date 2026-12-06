@@ -9,6 +9,8 @@ export interface BuildingOpts {
   t?: number;
   /** Door centre along the front wall (local X), or null for no door. */
   door?: number | null;
+  /** Material of the (closed, posable) door leaf; default wood. */
+  doorMat?: string;
   /** Window spacing in metres (0 = no windows). */
   windowEvery?: number;
   parapet?: number;
@@ -38,7 +40,7 @@ export function building(k: Kit, o: BuildingOpts): number {
     const y = s * o.h;
     const doorHere = s === 0 && o.door !== null && o.door !== undefined;
     const front = [...windows(o.w, doorHere ? o.door! : undefined), ...(doorHere ? [{ c: o.door!, w: 1.2, y0: 0, y1: 2.2 }] : [])];
-    k.at([0, y, o.d / 2 - t / 2], 0, () => k.wall(o.wall, o.w, o.h, t, front));
+    k.at([0, y, o.d / 2 - t / 2], 0, () => { k.wall(o.wall, o.w, o.h, t, front); if (doorHere) k.door(o.doorMat ?? "wood", o.door!, 1.2, 2.2, t); });
     k.at([0, y, -o.d / 2 + t / 2], 180, () => k.wall(o.wall, o.w, o.h, t, windows(o.w)));
     k.at([-o.w / 2 + t / 2, y, 0], -90, () => k.wall(o.wall, o.d - 2 * t, o.h, t, windows(o.d - 2 * t)));
     k.at([o.w / 2 - t / 2, y, 0], 90, () => k.wall(o.wall, o.d - 2 * t, o.h, t, windows(o.d - 2 * t)));

@@ -3,6 +3,7 @@
  * tinted per part through vertex colours, and merged into one mesh per material, so a whole
  * map exports as a handful of draw calls.
  */
+import { TEX_FOR_MATERIAL, TEX_SCALE, detailTextures, worldUvs, type TexKind } from "./textures";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -60,6 +61,8 @@ export interface MatSpec {
   emissive?: number;
   emissiveIntensity?: number;
   doubleSide?: boolean;
+  /** Tiling detail texture; defaults by material key (TEX_FOR_MATERIAL), null for none. */
+  texture?: TexKind | null;
 }
 
 export interface Spawn { name: string; position: V3; yawDeg: number }
@@ -68,8 +71,11 @@ const DEG = Math.PI / 180;
 const tmpColor = new THREE.Color();
 
 export class Kit {
-  private readonly groups = new Map<string, THREE.BufferGeometry[]>();
-  private readonly stack: THREE.Matrix4[] = [new THREE.Matrix4()];
+  private groups = new Map<string, THREE.BufferGeometry[]>();
+  private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
+  /** Separate, posable parts (doors): pivot matrix and their own geometry per material. */
+  private readonly parts: { name: string; pivot: THREE.Matrix4; groups: Map<string, THREE.BufferGeometry[]> }[] = [];
+  private readonly counters = new Map<string, number>();
   readonly rand: Rng;
 
   constructor(readonly name: string, readonly mats: Record<string, MatSpec>, seed: number) {
@@ -83,6 +89,41 @@ export class Kit {
     const m = this.matrix.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawDeg * DEG), new THREE.Vector3(1, 1, 1)));
     this.stack.push(m);
     try { fn(); } finally { this.stack.pop(); }
+  }
+
+  /**
+   * A separate part pivoting at `hinge` (local to the current transform), named for posing:
+   * geometry added inside `fn` uses the same local coordinates as outside it, but ends up in its
+   * own node whose origin is the hinge, so rotating the node about Y swings it like a door.
+   */
+  hinged(name: string, hinge: V3, fn: () => void): void {
+    const pivot = this.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(hinge[0], hinge[1], hinge[2]));
+    const part = { name, pivot, groups: new Map<string, THREE.BufferGeometry[]>() };
+    const [groups, stack] = [this.groups, this.stack];
+    this.groups = part.groups;
+    this.stack = [new THREE.Matrix4().makeTranslation(-hinge[0], -hinge[1], -hinge[2])];
+    try { fn(); } finally { this.groups = groups; this.stack = stack; }
+    this.parts.push(part);
+  }
+
+  /** "Door 1", "Door 2", … */
+  nextName(prefix: string): string {
+    const n = (this.counters.get(prefix) ?? 0) + 1;
+    this.counters.set(prefix, n);
+    return `${prefix} ${n}`;
+  }
+
+  /**
+   * A closed door leaf in a wall opening, in wall-local coordinates (wall along X, centred on
+   * z = 0, `t` thick): hinged on its left edge, flush with the wall's front face. Pose its
+   * rotation Y (about ±90°) to open it.
+   */
+  door(mat: string, c: number, w: number, h: number, t: number): void {
+    const zf = t / 2 - 0.03;
+    this.hinged(this.nextName("Door"), [c - w / 2 + 0.02, 0, zf], () => {
+      this.box(mat, [w - 0.04, h - 0.03, 0.045], [c, (h - 0.03) / 2, zf - 0.0225], 0, { jitter: 0.08 });
+      this.box(mat, [0.03, 0.03, 0.12], [c + w / 2 - 0.12, 1.0, zf - 0.02], 0, { jitter: 0, color: 0x2a2a2a }); // handle (one mesh per door)
+    });
   }
 
   /**
@@ -176,30 +217,54 @@ export class Kit {
 
   triangleCount(): number {
     let n = 0;
-    for (const list of this.groups.values()) for (const g of list) n += (g.index?.count ?? 0) / 3;
+    for (const groups of [this.groups, ...this.parts.map((p) => p.groups)]) for (const list of groups.values()) for (const g of list) n += (g.index?.count ?? 0) / 3;
     return n;
   }
 
-  /** Merge everything into one mesh per material. */
+  /** Merge everything into one mesh per material; each hinged part becomes its own named node. */
   build(): THREE.Group {
-    const root = new THREE.Group();
+    const root = this.buildGroups(this.groups, new Map());
     root.name = this.name;
-    for (const [key, list] of this.groups) {
+    return root;
+  }
+
+  private buildGroups(groups: Map<string, THREE.BufferGeometry[]>, mats: Map<string, THREE.MeshStandardMaterial>): THREE.Group {
+    const root = new THREE.Group();
+    const addParts = groups === this.groups;
+    for (const [key, list] of groups) {
       if (!list.length) continue;
       const merged = mergeGeometries(list, false);
       if (!merged) throw new Error(`could not merge ${key}`);
       merged.computeBoundingBox();
       merged.computeBoundingSphere();
       const spec = this.mats[key]!;
+      const shared = mats.get(key);
+      if (shared) { const mesh = new THREE.Mesh(merged, shared); mesh.name = key; if (shared.map) worldUvs(merged, TEX_SCALE[(spec.texture ?? TEX_FOR_MATERIAL[key]) as TexKind]); root.add(mesh); continue; }
       const m = new THREE.MeshStandardMaterial({
         name: key, color: 0xffffff, vertexColors: true, roughness: spec.roughness, metalness: spec.metalness ?? 0,
         side: spec.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
       });
       if (spec.opacity !== undefined && spec.opacity < 1) { m.transparent = true; m.opacity = spec.opacity; m.depthWrite = false; }
       if (spec.emissive !== undefined) { m.emissive = new THREE.Color(spec.emissive); m.emissiveIntensity = spec.emissiveIntensity ?? 1; }
+      const kind = spec.texture === null ? undefined : spec.texture ?? TEX_FOR_MATERIAL[key];
+      const tex = kind ? detailTextures(kind) : null;
+      if (kind && tex) {
+        worldUvs(merged, TEX_SCALE[kind]);
+        m.map = tex.map; m.normalMap = tex.normalMap; m.roughnessMap = tex.roughnessMap;
+      }
+      mats.set(key, m);
       const mesh = new THREE.Mesh(merged, m);
       mesh.name = key;
       root.add(mesh);
+    }
+    // Posable parts after the merged meshes, each its own node at its hinge.
+    if (addParts) for (const p of this.parts) {
+      const node = this.buildGroups(p.groups, mats);
+      node.name = p.name;
+      node.userData.hinge = true;
+      p.pivot.decompose(node.position, node.quaternion, node.scale);
+      for (const c of node.children) c.name = `${p.name} ${c.name}`;
+      root.add(node);
     }
     return root;
   }
