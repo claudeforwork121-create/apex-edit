@@ -398,6 +398,11 @@ export function Timeline() {
         { label: "Add Cross Dissolve", shortcut: "Ctrl+T", onClick: () => run("clip.addTransition") },
         ...(isScene ? [{ separator: true }, { label: "Edit 3D Scene", onClick: () => { if (ref?.clip.type === "scene3d") set({ editingSceneId: ref.clip.sceneId, workspace: "scene" }); } }] : []),
         ...(ref?.clip.type === "media" ? [{ separator: true }, { label: "Reveal in Media Panel", onClick: () => { if (ref.clip.type === "media") set({ selectedMediaIds: [ref.clip.mediaId] }); } }] : []),
+        ...(ref?.clip.type === "sequence" ? [{ separator: true }, { label: "Open Sequence", onClick: () => run("sequence.openNested") },
+          ...multicamItems(ref.clip, sequences)] : []),
+        { separator: true },
+        { label: "Nest Selection", shortcut: "Alt+N", onClick: () => run("clip.nest") },
+        { label: "Create Multicam Clip", shortcut: "Alt+M", onClick: () => run("clip.multicam") },
         { separator: true },
         { label: "Delete", shortcut: "Del", onClick: () => run("edit.delete") },
         { label: "Ripple Delete", shortcut: "Shift+Del", onClick: () => run("edit.rippleDelete") },
@@ -472,8 +477,11 @@ export function Timeline() {
     <div className="timeline">
       <div className="tl-toolbar">
         <select className="input" value={seq.id} onChange={(e) => useEditor.getState().apply("Switch sequence", (d) => { d.activeSequenceId = e.target.value; })} style={{ maxWidth: 180 }}>
-          {sequences.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+          {sequences.map((q) => <option key={q.id} value={q.id}>{q.multicam ? "⧉ " : ""}{q.name}</option>)}
         </select>
+        {parentOf(seq, sequences) && (
+          <button className="btn ghost" title="Back to the sequence this one is nested in (Alt+Up)" onClick={() => run("sequence.parent")}>↑ {parentOf(seq, sequences)!.name}</button>
+        )}
         <span className="sep" />
         {(["select", "razor", "ripple", "slip", "hand"] as const).map((t) => (
           <button key={t} className={`icon-btn ${tool === t ? "active" : ""}`} onClick={() => set({ tool: t })}
@@ -569,6 +577,7 @@ export function Timeline() {
               const ref = id ? findClip(seq, id) : null;
               if (ref?.clip.type === "scene3d") set({ editingSceneId: ref.clip.sceneId, workspace: "scene" });
               else if (ref?.clip.type === "media") set({ sourceMediaId: ref.clip.mediaId, monitorTab: "source" });
+              else if (ref?.clip.type === "sequence") { const sid = ref.clip.sequenceId; useEditor.getState().apply("Open sequence", (d) => { d.activeSequenceId = sid; }); }
             }}
             style={{ cursor: tool === "razor" ? "crosshair" : tool === "hand" ? "grab" : "default" }}>
             <div className="tl-tracks" style={{ height: total + 60, width: contentW }}>
@@ -628,8 +637,29 @@ function HScroll({ contentW, viewW, scrollX, onScroll }: { contentW: number; vie
   );
 }
 
-function clipLabel(c: Clip, _sequences: Sequence[]): string {
+function clipLabel(c: Clip, sequences: Sequence[]): string {
   if (c.type === "text") return `T  ${c.text.split("\n")[0]}`;
   if (c.type === "scene3d") return `3D  ${c.name}`;
+  if (c.type === "sequence") {
+    const n = sequences.find((q) => q.id === c.sequenceId);
+    if (c.angle !== undefined && c.stream === "video") return `⧉ ${c.angle + 1}  ${n?.videoTracks[c.angle]?.name || `Camera ${c.angle + 1}`}`;
+    return `⧉  ${n?.name ?? c.name}`;
+  }
   return c.name;
 }
+
+/** The sequence this one is nested in, if any. */
+function parentOf(seq: Sequence, sequences: Sequence[]): Sequence | undefined {
+  return sequences.find((q) => q.id !== seq.id && [...q.videoTracks, ...q.audioTracks].some((t) => t.clips.some((c) => c.type === "sequence" && c.sequenceId === seq.id)));
+}
+
+/** Context-menu entries to switch a multicam clip's camera. */
+function multicamItems(c: import("@apex/contract").SequenceClip, sequences: Sequence[]) {
+  const n = sequences.find((q) => q.id === c.sequenceId);
+  if (!n?.multicam || c.stream !== "video") return [];
+  return n.videoTracks.slice(0, 9).map((t, i) => ({
+    label: `${c.angle === i ? "● " : ""}Camera ${i + 1}: ${t.name || `Camera ${i + 1}`}`,
+    onClick: () => useEditor.getState().apply("Switch angle", (d) => { for (const q of d.sequences) for (const tr of q.videoTracks) for (const x of tr.clips) if (x.id === c.id && x.type === "sequence") x.angle = i; }),
+  }));
+}
+

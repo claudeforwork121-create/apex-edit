@@ -200,6 +200,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--bg-3); bord
 .clip.text { background: var(--clip-text); }
 .clip.solid { background: var(--clip-solid); }
 .clip.adjustment { background: var(--clip-adjust); }
+.clip.sequence { background: #4f5d8a; }
 .clip.selected { border-color: #fff; box-shadow: 0 0 0 1px #fff, inset 0 1px 0 rgba(255, 255, 255, 0.1); z-index: 2; }
 .clip.disabled { opacity: 0.4; filter: grayscale(1); }
 .clip.offline { background: #6b2530 !important; }

@@ -66,6 +66,12 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
     - The smoke test now adds a close-up shot.
   - New contract: `SceneViewport.getWorldPose`, `SceneObjectBase.groundTrack`.
 
+- Nested sequences + multicam (Dec 6, engine account; UI built too while the UI account was busy):
+  - Contract: `SequenceClip` (type "sequence": `sequenceId`, `sourceIn`, linked video/audio streams, optional multicam `angle`), `Sequence.multicam`.
+  - Engine: a nested sequence renders as one layer (its own plan composited to a texture on WebGPU and WebGL2, at displayed size), so the outer clip's transform, crop, opacity, effects and transitions apply to the whole nested picture; the mixer mixes nested audio through a child mixer; export waits for nested PCM; self-nesting is ignored; editing a nested sequence redraws the parent.
+  - UI: Clip → Nest Selection (Alt+N), Create Multicam Clip (Alt+M; syncs cameras by their sound, falls back to timeline spacing), keys 1–9 cut to that camera at the playhead (also during playback; the sound stays one clip), double-click / Open Sequence, ↑ parent button and Alt+Up, Inspector "Multicam" angle buttons and "Nested sequence" section, right-click camera list. Alt shortcuts use the physical key, so they work with macOS Option.
+  - Tests: `packages/engine/test/nesting.test.ts`, `apps/desktop/test/nesting.test.ts` (nest, multicam stacking, sync offsets, angle cuts, clap sync), `tools/headless/e2e-nested.ts` (both compositors). Checked in the app: three clap-synced cameras landed at the expected offsets and cut correctly; a nested solid + title scaled/rotated as one picture.
+  - Not done: a multicam viewer grid (all angles at once) and audio-follows-video switching.
 - Spectral visemes (Dec 6): `apps/desktop/src/renderer/model/visemes.ts` — 60 fps spectra → formants F1/F2 pick ah/eh/ee/oh/oo, hiss picks s or f, short dips between loud speech close the lips (m/b/p), with coarticulation smoothing. Drives Oculus/RPM visemes, VRM vowels, CC visemes or ARKit shapes (both `mouthSmileLeft` and `mouthSmile_L` spellings); jaw-only models keep the loudness lip-sync. New optional engine call `getAudioSamples` (one asset's audio, mono, any rate) so lip-sync hears only the voice clip. Tests: `apps/desktop/test/visemes.test.ts` (formant-synthesised speech) and `tools/headless/e2e-visemes.ts` on three.js's FaceCap (52 ARKit shapes; renders a contact sheet).
 - glTF decoders (Dec 6): meshopt and Draco geometry, KTX2/Basis textures (`src/scene/gltf-decoders.ts`, decoders bundled). KTX2 needs runtime code generation: Charles approved adding 'unsafe-eval' to the packaged app's CSP (Dec 6), and FaceCap now imports in the app. If the CSP lacks it, KTX2-only models fail with a clear "re-export with PNG/JPEG" message. Draco is untested inside the packaged app.
 - Motion blur check (Dec 6): `tools/headless/e2e-motionblur.ts` sweeps a box at 75 px/frame through renderFrame and measures smear length (matches shutter × speed), energy conservation and stepping. Found visible copies with the fixed 8 sub-frames; the shutter now takes ~1 sub-frame per 1.25 px of on-screen motion (model box corners and every bone, through the moving camera), 8–64, path tracing up to 32. Passes on WebGPU and WebGL2; e2e-shots still passes (fast shots render slower, slow shots unchanged).
@@ -96,7 +102,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 3 (nested sequences + multicam) by live session (engine account) 2026-12-06T19:45Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -105,7 +110,6 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-3. Nested sequences + multicam.
 4. Map library, part 3: physics. Map geometry as static trimesh colliders in the Rapier bake (today ragdolls and props fall through map floors; the smoke test strips physics from its figure for this reason). Skip `userData.lodLevel > 0` meshes (see REQUESTS.md). Engine account (owns physics).
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.

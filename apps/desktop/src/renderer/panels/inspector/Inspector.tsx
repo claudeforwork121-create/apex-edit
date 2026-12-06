@@ -299,7 +299,7 @@ function ClipInspector({ clipId }: { clipId: string }) {
         </Row>
         <Row label="Start"><span className="timecode">{formatTimecode(clip.start, seq.settings.fps)}</span></Row>
         <Row label="Duration"><span className="timecode">{formatTimecode(clip.duration, seq.settings.fps)}</span></Row>
-        {clip.type === "media" && <Row label="Source in"><span className="timecode">{formatTimecode(clip.sourceIn, seq.settings.fps)}</span></Row>}
+        {(clip.type === "media" || clip.type === "sequence") && <Row label="Source in"><span className="timecode">{formatTimecode(clip.sourceIn, seq.settings.fps)}</span></Row>}
         {clip.type === "media" && !clip.speedRamp && <SpeedRow clip={clip} />}
         {outside && <div className="muted" style={{ marginTop: 4 }}>Move the playhead over this clip to set keyframes.</div>}
       </Section>
@@ -368,14 +368,16 @@ function ClipInspector({ clipId }: { clipId: string }) {
         </Section>
       )}
 
+      {clip.type === "sequence" && <NestedSection clip={clip} />}
+
       {clip.type === "media" && kind === "video" && <SpeedRampSection clip={clip} ctx={ctx} />}
       {"transform" in clip && clip.transform && kind === "video" && <TransformSection clipId={clip.id} tf={clip.transform} ctx={ctx} />}
 
-      {clip.type === "media" && clip.audio && (
+      {(clip.type === "media" || clip.type === "sequence") && clip.audio && (
         <Section title="Audio">
-          <NumberProp label="Volume" a={clip.audio.gainDb} locate={L((c) => c.type === "media" ? c.audio?.gainDb : undefined) as Locator<number>} ctx={ctx} step={0.1} min={-60} max={24} decimals={1} unit="dB" slider={[-60, 12]} />
-          <NumberProp label="Pan" a={clip.audio.pan} locate={L((c) => c.type === "media" ? c.audio?.pan : undefined) as Locator<number>} ctx={ctx} step={1} min={-100} max={100} decimals={0} scale={100} slider={[-100, 100]} />
-          <Row label="Mute"><input type="checkbox" checked={clip.audio.muted} onChange={(e) => useEditor.getState().apply("Mute clip", (d) => { const c = clipIn(d, clipId); if (c?.type === "media" && c.audio) c.audio.muted = e.target.checked; })} /></Row>
+          <NumberProp label="Volume" a={clip.audio.gainDb} locate={L((c) => c.type === "media" || c.type === "sequence" ? c.audio?.gainDb : undefined) as Locator<number>} ctx={ctx} step={0.1} min={-60} max={24} decimals={1} unit="dB" slider={[-60, 12]} />
+          <NumberProp label="Pan" a={clip.audio.pan} locate={L((c) => c.type === "media" || c.type === "sequence" ? c.audio?.pan : undefined) as Locator<number>} ctx={ctx} step={1} min={-100} max={100} decimals={0} scale={100} slider={[-100, 100]} />
+          <Row label="Mute"><input type="checkbox" checked={clip.audio.muted} onChange={(e) => useEditor.getState().apply("Mute clip", (d) => { const c = clipIn(d, clipId); if ((c?.type === "media" || c?.type === "sequence") && c.audio) c.audio.muted = e.target.checked; })} /></Row>
         </Section>
       )}
 
@@ -414,3 +416,28 @@ export function Inspector({ header }: { header?: React.ReactNode } = {}) {
     </div>
   );
 }
+
+/** A nested sequence or multicam clip: which sequence, open it, pick the camera angle. */
+function NestedSection({ clip }: { clip: import("@apex/contract").SequenceClip }) {
+  const nested = useEditor((s) => s.project.sequences.find((q) => q.id === clip.sequenceId));
+  const setAngle = (a: number) => useEditor.getState().apply("Switch angle", (d) => {
+    for (const q of d.sequences) for (const t of q.videoTracks) for (const c of t.clips) if (c.id === clip.id && c.type === "sequence") c.angle = a;
+  });
+  return (
+    <Section title={nested?.multicam ? "Multicam" : "Nested sequence"}>
+      <Row label="Sequence"><strong>{nested?.name ?? "(missing)"}</strong></Row>
+      {nested?.multicam && clip.stream === "video" && <>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 4, margin: "6px 0" }}>
+          {nested.videoTracks.map((t, i) => (
+            <button key={t.id} className={`btn ${clip.angle === i ? "primary" : ""}`} title={`Show ${t.name || `Camera ${i + 1}`} for this clip`} onClick={() => setAngle(i)}>
+              {i + 1} · {t.name || `Camera ${i + 1}`}
+            </button>
+          ))}
+        </div>
+        <div className="muted" style={{ fontSize: 11 }}>Press 1–9 in the timeline (also while playing) to cut to that camera at the playhead.</div>
+      </>}
+      <button className="btn" style={{ marginTop: 6 }} disabled={!nested} onClick={() => useEditor.getState().apply("Open sequence", (d) => { d.activeSequenceId = clip.sequenceId; })}>Open sequence</button>
+    </Section>
+  );
+}
+

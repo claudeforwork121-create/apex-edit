@@ -16,7 +16,73 @@ import {
   splitAt, deleteClips, expandLinked, findClip, placeClip, sequenceDuration, trimClip, clipEnd, closeGapAt, allTracks,
 } from "./model/edit";
 
+import { createMulticam, cutToAngle, nestClips } from "./model/nesting";
+import { onsetEnvelope, syncOffset } from "./model/av-sync";
+
 const PROJECT_FILTER = [{ name: "Apex Edit Project", extensions: ["apex"] }];
+
+/* ------------------------------------------------------------------ */
+/* Nested sequences & multicam                                        */
+/* ------------------------------------------------------------------ */
+
+function nestCmd() {
+  const s = ed();
+  if (!s.selectedClips.length) { s.toast("info", "Select clips to nest first"); return; }
+  const ids = selectedSet();
+  let nid: string | null = null;
+  s.apply("Nest", (d) => { nid = nestClips(d, d.activeSequenceId, ids); });
+  if (nid) { ed().set({ selectedClips: [] }); ed().toast("success", "Nested into a new sequence", "Double-click it to open; Alt+Up goes back."); }
+}
+
+async function multicamCmd() {
+  const s = ed(), q = seq();
+  const ids = selectedSet();
+  const cams = allTracks(q).flatMap((t) => t.clips).filter((c) => ids.has(c.id) && c.type === "media" && c.stream === "video");
+  if (cams.length < 2) { s.toast("info", "Select two or more camera clips", "Each becomes one angle; their sound is used to sync them."); return; }
+  // Sync by sound: each camera's own audio (linked clip, else the media's audio) against the first.
+  const offsets = new Map<string, number>();
+  let synced = 0;
+  if (engine.getAudioSamples) {
+    try {
+      const SR = 4000, envs = await Promise.all(cams.map(async (c) => {
+        if (c.type !== "media") return null;
+        const asset = s.project.media.find((m) => m.id === c.mediaId);
+        if (!asset?.audio) return null;
+        const len = c.duration * (c.speed || 1);
+        return onsetEnvelope(await engine.getAudioSamples!(c.mediaId, c.sourceIn, c.sourceIn + len, { sampleRate: SR }), SR);
+      }));
+      const ref = envs[0];
+      cams.forEach((c, i) => {
+        const e = envs[i];
+        if (i === 0) { offsets.set(c.id, 0); return; }
+        const r = ref && e ? syncOffset(ref, e) : null;
+        if (r && r.score > 0.15) { offsets.set(c.id, r.offset); synced++; }
+        else offsets.set(c.id, (c.start - cams[0]!.start) / 705_600_000); // keep timeline spacing
+      });
+    } catch { offsets.clear(); }
+  }
+  let mid: string | null = null;
+  ed().apply("Create Multicam", (d) => { mid = createMulticam(d, d.activeSequenceId, ids, offsets.size ? offsets : undefined); });
+  if (!mid) { ed().toast("warning", "Couldn't make a multicam clip from that selection"); return; }
+  ed().set({ selectedClips: [] });
+  ed().toast("success", `Multicam: ${cams.length} cameras`, synced ? `${synced} of ${cams.length - 1} synced by sound. Press 1–${Math.min(9, cams.length)} to cut.` : `Lined up by timeline position (no matching sound found). Press 1–${Math.min(9, cams.length)} to cut.`);
+}
+
+function angleCmd(n: number) {
+  const s = ed();
+  if (s.workspace !== "edit") return;
+  // Only record an undo step when there was a multicam clip to cut.
+  const probe = produce(s.project, (d) => { cutToAngle(d, d.activeSequenceId, s.playhead, n, frameFlicks(s)); });
+  if (probe === s.project) return;
+  s.apply(`Cut to camera ${n + 1}`, (d) => { cutToAngle(d, d.activeSequenceId, ed().playhead, n, frameFlicks(ed())); });
+}
+
+function parentSequence(): string | null {
+  const s = ed(), id = s.project.activeSequenceId;
+  const p = s.project.sequences.find((q) => q.id !== id && allTracks(q).some((t) => t.clips.some((c) => c.type === "sequence" && c.sequenceId === id)));
+  return p?.id ?? null;
+}
+
 
 const ed = () => useEditor.getState();
 const seq = () => activeSequence(ed());
@@ -488,6 +554,15 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "clip.addSolid": { label: "Add Solid", run: () => addGenerated("solid") },
   "clip.addAdjustment": { label: "Add Adjustment Layer", run: () => addGenerated("adjustment") },
   "clip.closeGap": { label: "Close Gap", run: () => withSeq("Close Gap", (q) => { for (const t of allTracks(q)) closeGapAt(t, ed().playhead); }) },
+  "clip.nest": { label: "Nest Selection", run: nestCmd },
+  "clip.multicam": { label: "Create Multicam Clip", run: () => { void multicamCmd(); } },
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`multicam.angle${i + 1}`, { label: `Cut to Camera ${i + 1}`, run: () => angleCmd(i) }])),
+  "sequence.openNested": { label: "Open Nested Sequence", run: () => {
+    const q = seq(), id = ed().selectedClips[0];
+    const c = id ? allTracks(q).flatMap((t) => t.clips).find((x) => x.id === id) : undefined;
+    if (c?.type === "sequence") ed().apply("Open sequence", (d) => { d.activeSequenceId = c.sequenceId; });
+  } },
+  "sequence.parent": { label: "Back to Parent Sequence", run: () => { const p = parentSequence(); if (p) ed().apply("Open sequence", (d) => { d.activeSequenceId = p; }); } },
 
   "sequence.new": { label: "New Sequence", run: () => { const sq = newSequence(`Sequence ${ed().project.sequences.length + 1}`, { ...seq().settings }); ed().apply("New Sequence", (d) => { d.sequences.push(sq); d.activeSequenceId = sq.id; }); } },
   "sequence.settings": { label: "Sequence Settings", run: () => ed().openDialog("sequenceSettings") },

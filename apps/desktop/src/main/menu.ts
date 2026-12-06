@@ -67,6 +67,9 @@ export function buildMenu(send: (command: string) => void, isDev: boolean): Menu
         item("Enable / Disable", "clip.toggleEnabled", "Shift+E"),
         item("Link / Unlink", "clip.toggleLink", "Ctrl+L"),
         sep,
+        item("Nest Selection", "clip.nest", "Alt+N"),
+        item("Create Multicam Clip", "clip.multicam", "Alt+M"),
+        sep,
         item("Add Cross Dissolve", "clip.addTransition", "Ctrl+T"),
         item("Add Text", "clip.addText", "T"),
         item("Add Solid Color", "clip.addSolid"),
@@ -78,6 +81,7 @@ export function buildMenu(send: (command: string) => void, isDev: boolean): Menu
       submenu: [
         item("New Sequence…", "sequence.new"),
         item("Sequence Settings…", "sequence.settings"),
+        item("Back to Parent Sequence", "sequence.parent", "Alt+Up"),
         sep,
         item("Add Video Track", "sequence.addVideoTrack"),
         item("Add Audio Track", "sequence.addAudioTrack"),

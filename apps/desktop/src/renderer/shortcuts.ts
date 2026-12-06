@@ -30,6 +30,9 @@ export const SHORTCUTS: Record<string, string> = {
   "t": "clip.addText", "ctrl+t": "clip.addTransition", "ctrl+r": "clip.speed",
   "shift+e": "clip.toggleEnabled", "ctrl+l": "clip.toggleLink", "alt+backspace": "clip.closeGap",
   "shift+k": "scene.toggleAutoKey",
+  "alt+n": "clip.nest", "alt+m": "clip.multicam", "alt+arrowup": "sequence.parent",
+  "1": "multicam.angle1", "2": "multicam.angle2", "3": "multicam.angle3", "4": "multicam.angle4", "5": "multicam.angle5",
+  "6": "multicam.angle6", "7": "multicam.angle7", "8": "multicam.angle8", "9": "multicam.angle9",
 };
 
 export function comboFromEvent(e: KeyboardEvent): string {
@@ -38,6 +41,8 @@ export function comboFromEvent(e: KeyboardEvent): string {
   if (e.shiftKey) parts.push("shift");
   if (e.altKey) parts.push("alt");
   let key = e.key.toLowerCase();
+  // macOS: Option changes the character (Option+N types "˜"); use the physical key instead.
+  if (e.altKey && /^(Key|Digit)/.test(e.code)) key = e.code.replace(/^(Key|Digit)/, "").toLowerCase();
   if (key === "spacebar") key = " ";
   if (key === "+" && e.shiftKey) { parts.splice(parts.indexOf("shift"), 1); }
   parts.push(key);
