@@ -66,12 +66,22 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
     - The smoke test now adds a close-up shot.
   - New contract: `SceneViewport.getWorldPose`, `SceneObjectBase.groundTrack`.
 
+- 3D physics (Dec 6, engine account; UI built too while the UI account was out, with Charles's OK):
+  - Rapier (`@dimforge/rapier3d-compat`), deterministic 240 Hz, baked at 120 Hz; scrubbing and export read the bake. Code in `packages/engine/src/scene/physics/`.
+  - Active ragdolls for humanoid rigs (Mixamo/Unreal/VRM/Rigify/Biped names): behaviours animated, stumble (Bodycam-style catch steps → fall → writhe), limp, brace, protect head, writhe, flail; hits on bones, lethal head shots, explosions, behaviour changes over time.
+  - Rigid-body props (box/sphere/capsule/convex/mesh); a prop striking a still-animating character hands it to physics.
+  - Cartoon physics: `impactScale` on ragdolls and props (whole-body launches, past Rapier's 400 m/s cap via carried drift, so orbit works), `gravityScale`, upward kick and spin per hit.
+  - UI: Inspector → Physics (per model) and Scene → Physics (gravity, hits, explosions). Smoke step `08c-physics`.
+  - Tests: `packages/engine/test/physics.test.ts`; `tools/headless/e2e-ragdoll.ts` and `e2e-cartoon.ts` (`QS=?video` records MP4 frames).
+  - Still open: hit markers on the 3D timeline, click-to-place hits in the viewport, Bodycam stumble tuning.
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z
+- CLAIMED 1 (motion blur check) by live session (engine account) 2026-12-06T19:20Z
+- CLAIMED 3 (nested sequences + multicam) by live session 2026-12-06T17:30Z (UI account out of usage; engine account takes it over after items 1–2)
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
