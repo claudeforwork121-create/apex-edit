@@ -12,7 +12,8 @@
     "./preload": "./src/preload/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "fetch-resources": "node scripts/fetch-resources.mjs"
   },
   "dependencies": {
     "@apex/contract": "*",

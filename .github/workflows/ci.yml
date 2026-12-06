@@ -20,6 +20,8 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
+      - name: Fetch FFmpeg (needed by the export step of the smoke test)
+        run: npm run fetch-resources -w @apex/engine
       - name: Build app
         run: npm run build
       - name: UI smoke test (headless Electron, fails on any console error)

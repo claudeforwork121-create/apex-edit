@@ -25,6 +25,8 @@ app.commandLine.appendSwitch("enable-features", "Vulkan,WebGPU,PlatformHEVCDecod
 app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=8192");
+// Headless CI runs (smoke test) keep a software WebGL/WebGPU path in newer Chromium.
+if (process.env.APEX_SMOKE) app.commandLine.appendSwitch("enable-unsafe-swiftshader");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "apex-media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },

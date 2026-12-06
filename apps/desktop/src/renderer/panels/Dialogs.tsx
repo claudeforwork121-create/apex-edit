@@ -10,6 +10,9 @@ import { sequenceDuration, setClipSpeed, findClip } from "../model/edit";
 
 /* ---------------- Export ---------------- */
 
+const encoderCodec = (id: string): EncoderInfo["codec"] =>
+  /hevc|265/.test(id) ? "hevc" : /av1/.test(id) ? "av1" : /prores/.test(id) ? "prores" : /dnx/.test(id) ? "dnxhr" : /vp9/.test(id) ? "vp9" : "h264";
+
 type VideoJob = NonNullable<ExportJob["video"]>;
 type AudioJob = NonNullable<ExportJob["audio"]>;
 
@@ -43,6 +46,15 @@ function ExportDialog() {
   const t0 = useRef(0);
 
   const encoder = encoders.find((e) => e.id === video.encoderId) ?? encoders[0]!;
+  // Presets name the ideal encoder (e.g. NVENC). If this machine doesn't have it, show and
+  // use the best available one for the same codec, so the dialog matches what gets encoded.
+  useEffect(() => {
+    if (encoders.some((e) => e.id === video.encoderId)) return;
+    const wanted = encoderCodec(video.encoderId);
+    const sameCodec = encoders.filter((e) => e.codec === wanted);
+    const pick = sameCodec.find((e) => e.hardware) ?? sameCodec[0] ?? encoders.find((e) => e.hardware) ?? encoders[0];
+    if (pick) setVideo((v) => ({ ...v, encoderId: pick.id, container: pick.containers.includes(v.container) ? v.container : pick.containers[0]!, tenBit: v.tenBit && pick.tenBit }));
+  }, [video.encoderId, encoders]);
   const start = range === "inout" ? seq.inPoint ?? 0 : 0;
   const end = range === "inout" ? seq.outPoint ?? dur : dur;
   const estMB = video.rateControl.mode === "cq" ? null : ((video.rateControl.bitrateKbps + audio.bitrateKbps) * flicksToSeconds(end - start)) / 8 / 1000;

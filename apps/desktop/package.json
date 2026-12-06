@@ -15,7 +15,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "dist:win": "node scripts/prepare-dist.mjs && npm run build && electron-builder --win --x64 --publish never",
     "smoke": "node scripts/smoke.mjs",
-    "icon": "bash scripts/make-icon.sh"
+    "icon": "bash scripts/make-icon.sh",
+    "dist:mac": "node scripts/prepare-dist.mjs && npm run build && electron-builder --mac --publish never",
+    "dist:linux": "node scripts/prepare-dist.mjs && npm run build && electron-builder --linux --publish never"
   },
   "devDependencies": {
     "@apex/contract": "*",
@@ -89,15 +91,69 @@
         "name": "Apex Edit Project",
         "description": "Apex Edit Project",
         "icon": "build/icon.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "application/x-apex-project"
       }
     ],
     "linux": {
       "target": [
-        "dir"
+        "AppImage",
+        "deb"
       ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "executableName": "apex-edit",
+      "maintainer": "Apex Edit <apex-edit@users.noreply.github.com>",
+      "synopsis": "4K/120fps video editor with a 3D animation layer",
+      "artifactName": "Apex-Edit-${version}-linux-${arch}.${ext}",
+      "mimeTypes": [
+        "application/x-apex-project"
+      ],
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Apex Edit"
+        }
+      }
+    },
+    "electronVersion": "33.4.11",
+    "homepage": "https://github.com/claudeforwork121-create/apex-edit",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg"
+        },
+        {
+          "target": "zip"
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "artifactName": "Apex-Edit-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSHighResolutionCapable": true
+      }
+    },
+    "dmg": {
+      "title": "Apex Edit ${version}",
       "icon": "build/icon.png"
     },
-    "electronVersion": "33.4.11"
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2 | libasound2t64"
+      ]
+    }
   }
 }
