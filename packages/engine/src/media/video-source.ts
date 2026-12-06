@@ -64,6 +64,8 @@ export class VideoSource<C, F extends FrameLike> {
   private targetUs = 0;
   private rate = 0;
   private pumping = false;
+  /** A pump was requested while one was running (e.g. a seek during the end-of-stream flush). */
+  private pumpAgain = false;
   private needKey = true;
   private ended = false;
   /** The decoder has emitted every frame after end of stream. */
@@ -284,8 +286,9 @@ export class VideoSource<C, F extends FrameLike> {
   }
 
   private async pump(): Promise<void> {
-    if (this.pumping) return;
+    if (this.pumping) { this.pumpAgain = true; return; }
     this.pumping = true;
+    this.pumpAgain = false;
     try {
       while (!this.closed) {
         const gen = this.generation;
@@ -330,6 +333,9 @@ export class VideoSource<C, F extends FrameLike> {
       }
     } finally {
       this.pumping = false;
+      // A restart can land while this loop is parked in flush()/cursor.next() for the
+      // previous generation; that loop then exits, so start one for the new generation.
+      if (this.pumpAgain && !this.closed) { this.pumpAgain = false; void this.pump(); }
     }
   }
 

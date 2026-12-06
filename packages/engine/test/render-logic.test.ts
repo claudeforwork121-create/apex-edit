@@ -46,3 +46,13 @@ describe("frame snapping", () => {
     expect(snapDown(fd * 10 + fd / 2, fd)).toBe(fd * 10);
   });
 });
+
+import { lastFrameStart } from "../src/engine/program-player";
+describe("end of playback", () => {
+  it("stops on the last frame, not one past it", () => {
+    const fd = 23_520_000; // 30 fps in flicks
+    expect(lastFrameStart(120 * fd, fd)).toBe(119 * fd);
+    expect(lastFrameStart(120 * fd + 5, fd)).toBe(120 * fd);
+    expect(snapDown(120 * fd - 1, fd)).toBe(120 * fd); // why snapDown can't be used for this
+  });
+});

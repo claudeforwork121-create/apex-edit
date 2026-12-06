@@ -185,6 +185,9 @@ export class RealEngine implements Engine {
   }
 
   private watchDevice(comp: Compositor): void {
+    // WebGPU switches to its copy path after a rejected zero-copy import; redraw then.
+    const inv = comp as Compositor & { onInvalidated?: (() => void) | null };
+    if ("onInvalidated" in inv) inv.onInvalidated = () => { this.player?.invalidate(true); };
     comp.onDeviceLost = (reason) => {
       if (this.disposed) return;
       this.emitPublic("error", { code: "gpu-device-lost", message: `The GPU device was lost (${reason}); restarting the renderer.`, fatal: false });

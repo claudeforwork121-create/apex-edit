@@ -7,3 +7,4 @@ release/
 .vite/
 coverage/
 packages/engine/resources/
+packages/engine/tools/headless/www/

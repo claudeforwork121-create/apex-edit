@@ -8,7 +8,7 @@ const P = (s: string) => { (window as any).__progress = [...((window as any).__p
 const check = (name: string, ok: boolean, info?: unknown) => { P(name); results[name] = ok ? "ok" : { FAIL: info }; if (!ok) fail.push(name); };
 
 (window as any).apex = { mediaUrl: (p: string) => `/media/${encodeURIComponent(p.split("/").pop()!)}` };
-const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 1540096 };
+const sizes: Record<string, number> = { "/m/test.mp4": 46921, "/m/test.f32": 1540096 };
 (window as any).apexEngine = {
   invoke: async (ch: string, ...a: any[]) => {
     switch (ch) {
@@ -26,7 +26,7 @@ const sizes: Record<string, number> = { "/m/test.mp4": 84662, "/m/test.f32": 154
   onEvent: () => () => undefined,
 };
 
-const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 84662, duration: 4 * F, importedAt: "",
+const asset: MediaAsset = { id: "m1", kind: "video", name: "test.mp4", path: "/m/test.mp4", sizeBytes: 46921, duration: 4 * F, importedAt: "",
   video: { codec: "h264", width: 1280, height: 720, fps: { num: 30, den: 1 }, pixelFormat: "yuv420p", bitDepth: 8 },
   audio: { codec: "aac", sampleRate: 48000, channels: 2 } };
 const z = (v: any) => ({ value: v });
@@ -68,14 +68,16 @@ async function lumaAt(engine: any, t: number): Promise<number> {
     engine.setProject(project);
     engine.setActiveSequence("s");
     // Frame-exact offline renders, out of order.
-    const want = (n: number) => n * 2 + 8;
+    // Encoded luma is limited range (16–235); the renderer outputs full-range sRGB.
+    const want = (n: number) => Math.max(0, Math.min(255, Math.round(((n * 2 + 8) - 16) * 255 / 219)));
     const got: number[] = [];
     for (const n of [0, 37, 12, 89, 90, 119, 3]) { P('rf'+n); got.push(await lumaAt(engine, n * FD)); }
     const exp = [0, 37, 12, 89, 90, 119, 3].map(want);
     check("renderFrame exact frames", got.every((v, i) => Math.abs(v - exp[i]!) <= 3), { got, exp });
+    P('rf-done:' + JSON.stringify(got));
     // Program seek resolves and reports time.
     const t0 = performance.now();
-    await engine.seek(50 * FD);
+    P('seek50'); await engine.seek(50 * FD); P('seeked');
     results.seekMs = Math.round(performance.now() - t0);
     check("seek time event", lastTime === 50 * FD, lastTime);
     const scopes = await engine.getScopes(["waveform", "histogram"]);

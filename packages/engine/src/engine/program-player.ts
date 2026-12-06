@@ -43,6 +43,11 @@ export function snapDown(t: Flicks, fd: Flicks): Flicks {
   return Math.floor((t + fd * 1e-3) / fd) * fd;
 }
 
+/** Start of the frame that ends at (or straddles) `end`. */
+export function lastFrameStart(end: Flicks, fd: Flicks): Flicks {
+  return Math.max(0, Math.ceil(end / fd - 1e-9) * fd - fd);
+}
+
 const PLAY_PREFETCH_SEC = 1.5;
 const STALL_BUFFER_MS = 150;
 const SCRUB_GIVE_UP_MS = 3000;
@@ -301,7 +306,8 @@ export class ProgramPlayer {
         this.deps.audio()?.start(r.t, this.clock.rate);
       }
       if (r.ended) {
-        this.t = this.clock.rate >= 0 ? Math.max(range.start, snapDown(range.end - 1, fd)) : range.start;
+        // Last frame start (no snapDown tolerance here: it would round end-1 back up to end).
+        this.t = this.clock.rate >= 0 ? Math.max(range.start, lastFrameStart(range.end, fd)) : range.start;
         this.clock.set(this.t, 0);
         this.deps.audio()?.stop();
         this.setState("paused");

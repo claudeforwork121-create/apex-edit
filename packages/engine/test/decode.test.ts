@@ -148,6 +148,42 @@ describe.skipIf(!HAS_FFMPEG)("mp4 demux + decode scheduler", () => {
     expect(editListOffset({ edits: [{ segment_duration: 500, media_time: -1, media_rate_integer: 1, media_rate_fraction: 0 }, { segment_duration: 100, media_time: 0, media_rate_integer: 1, media_rate_fraction: 0 }], timescale: 30000, movie_timescale: 1000 })).toBe(-15000);
     expect(editListOffset({ edits: [], timescale: 1, movie_timescale: 1 })).toBeNull();
   });
+
+  it("keeps decoding when a backwards seek lands during the end-of-stream flush", async () => {
+    // Regression: seeking to the last frame starts flush(); a seek back to the start
+    // during that flush used to leave no pump running for the new generation (hang).
+    const d = await open();
+    let slowFlush = true;
+    const base = fakeDecoderFactory(2);
+    const factory: DecoderFactory<FakeChunk, FakeFrame> = (h) => {
+      const dec = base(h);
+      let resets = 0;
+      return {
+        get decodeQueueSize() { return dec.decodeQueueSize; },
+        get state() { return dec.state; },
+        configure: (c) => dec.configure(c),
+        decode: (c) => dec.decode(c),
+        reset: () => { resets++; dec.reset(); },
+        close: () => dec.close(),
+        // Like WebCodecs: reset() during a flush rejects that flush.
+        flush: async () => {
+          const r0 = resets;
+          if (slowFlush) await new Promise((r) => setTimeout(r, 40));
+          if (resets !== r0) throw new DOMException("Aborted due to reset", "AbortError");
+          return dec.flush();
+        },
+      };
+    };
+    const src = new VideoSource(d, { codec: d.info.codec }, factory);
+    const fd = d.info.frameDurationUs;
+    expect(await src.seek(89 * fd)).not.toBeNull();
+    slowFlush = false;
+    // Mid-frame target: fd is a rounded µs value, so 3 * fd sits a hair before frame 3.
+    const back = await Promise.race([src.seek(3.5 * fd), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    expect(back).not.toBeNull();
+    expect(Math.round(back!.timeUs / fd)).toBe(3);
+    src.close();
+  });
 });
 
 describe("range reader", () => {
