@@ -38,11 +38,20 @@ export function modelInfo(format: Model3DFormat, m: LoadedModel): Model3DInfo {
     const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const mat of mats) materials.add(mat.uuid);
   });
+  const bones: { name: string; parent?: string }[] = [];
+  const morphs = new Set<string>();
+  m.root.traverse((o) => {
+    if ((o as THREE.Bone).isBone && o.name) bones.push({ name: o.name, ...((o.parent as THREE.Bone | null)?.isBone && o.parent!.name ? { parent: o.parent!.name } : {}) });
+    const dict = (o as THREE.Mesh).morphTargetDictionary;
+    if (dict) for (const k of Object.keys(dict)) morphs.add(k);
+  });
   const min: Vec3 = box.isEmpty() ? [0, 0, 0] : [box.min.x, box.min.y, box.min.z];
   const max: Vec3 = box.isEmpty() ? [0, 0, 0] : [box.max.x, box.max.y, box.max.z];
   return {
     format, meshCount, triangleCount, materialCount: materials.size,
     bounds: { min, max },
+    ...(bones.length ? { bones } : {}),
+    ...(morphs.size ? { morphTargets: [...morphs] } : {}),
     animations: m.animations.map((a) => ({ name: a.name || "Animation", duration: Math.round(a.duration * FLICKS_PER_SECOND) })),
     hasSkeleton,
     parts: m.parts,

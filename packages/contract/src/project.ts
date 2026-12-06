@@ -80,6 +80,10 @@ export interface Model3DInfo {
   /** Skeletal / node animations embedded in the file (FBX, glTF, DAE). */
   animations: { name: string; duration: Flicks }[];
   hasSkeleton: boolean;
+  /** Bone names (skinned rigs), parents first. */
+  bones?: { name: string; parent?: string }[];
+  /** Blend-shape / morph-target names (face expressions, visemes). */
+  morphTargets?: string[];
   /** CAD formats: parts in the assembly tree (STEP/IGES), else empty. */
   parts: { id: string; name: string; parentId?: string }[];
 }
@@ -370,6 +374,8 @@ export interface ModelObject extends SceneObjectBase {
    * name. Applied on top of the embedded animation.
    */
   poses: Record<string, Transform3D>;
+  /** Blend-shape weights by morph-target name (0..1), e.g. jawOpen, mouthSmileLeft, viseme_aa. */
+  morphs?: Record<string, Animatable<number>>;
   /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */
   explode?: Animatable<number>;
 }

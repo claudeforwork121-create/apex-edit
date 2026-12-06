@@ -32,6 +32,17 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Motion tracking (Dec 6): point/region tracker in Inspector → Tracking. Writes position keyframes to another clip, a mask centre or pen path, or stabilises the clip; smoothing option. Accuracy: 0.003 px on synthetic motion (unit tests), 0.03 px on real H.264 (`tools/headless/e2e-track.ts`, WebGPU and WebGL2). The smoke test tracks an exported HEVC file and applies the track. New contract: `MediaClip.motionTracks`, `Engine.getSourceFrame`.
   - Later, if wanted: rotation/scale tracking from two points, and corner-pin (planar) tracking for screen replacements.
 
+- Character animation (Dec 6, live session):
+  - Skeleton section with a searchable bone tree. "Pose bones" puts the rotate gizmo on any bone, and clicking joint markers in the viewport selects bones.
+  - Mirror to the opposite bone; copy, paste and paste mirrored pose; key the whole pose.
+  - Face section: every blend shape gets a keyframable slider, plus expression presets that match ARKit, VRM, CC and Fcl names.
+  - Lip-sync from a voice clip under the scene, using waveform peaks to build an envelope. It drives the jaw blend shape (plus a rounder secondary shape), or a jaw bone, or small head motion for masked models.
+  - Body-language presets: nod, shake, tilt, shrug, talking gestures, point, look around.
+  - Tests: `apps/desktop/test/posing.test.ts` and `packages/engine/test/character.test.ts`, which uses the RobotExpressive fixture (CC0).
+  - Still to do:
+    - a viewport e2e for bone mode
+    - test on Charles's Sketchfab male model with 50 blend shapes once he attaches it
+    - visemes from the speech spectrum (the lip-sync is amplitude-only for now)
 - Shot presets re-tested on Charles's Halo Mark IV (`tools/headless/e2e-shots-halo.ts`). The gun camera found Right_wrist and stays rigid within 2e-6 units through the punch, and the close-up keeps the head framed.
 - Path-traced export (Dec 6, live session):
   - `Scene3D.render.pathTraced { enabled, samples, bounces }`, using three-gpu-pathtracer 0.0.27 (pinned: the last version with the WebGL path tracer; 0.0.29+ is WebGPU-only).
@@ -66,7 +77,11 @@ A live session and the 6-hourly check-ins both work from this queue. Before star
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 1. 3D shot tools, part 2:
    - Motion blur check: measure the shutter blur as the DOF test does. Accumulation is float now (done).
-2. Character animation (Charles, Dec 6):
+2. Character animation, part 2 (part 1 is done):
+   - viewport bone-mode e2e
+   - spectral visemes
+   - test on Charles's face-rig model
+   Original brief (Dec 6):
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models

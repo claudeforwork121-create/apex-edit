@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
+import { usePosing, setBoneRotation } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { run, addModelToScene } from "../../commands";
@@ -137,6 +138,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
         useEditor.setState({ selectedObjects: additive ? [...new Set([...cur, ...ids])] : ids });
       });
       let gestureOpen = false;
+      v.onBoneSelect?.((objectId, bone) => usePosing.getState().set({ objectId, bone }));
       v.onTransform((e) => {
         const st = useEditor.getState();
         if (!gestureOpen) { st.beginGesture(); gestureOpen = true; }
@@ -145,11 +147,15 @@ function Viewport({ scene }: { scene: Scene3D }) {
           const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
           if (!o) return;
           const t = st.sceneTime;
+          if (e.bone) {
+            if (o.kind === "model") setBoneRotation(o, e.bone, t, e.rotation, st.autoKey, tol);
+            return;
+          }
           setAnimatable(o.transform.position, t, e.position, st.autoKey, tol);
           setAnimatable(o.transform.rotation, t, e.rotation, st.autoKey, tol);
           setAnimatable(o.transform.scale, t, e.scale, st.autoKey, tol);
         });
-        if (e.final) { st.commitGesture("Transform object"); gestureOpen = false; }
+        if (e.final) { st.commitGesture(e.bone ? `Pose ${e.bone}` : "Transform object"); gestureOpen = false; }
       });
     }).catch((err) => useEditor.getState().toast("error", "3D viewport failed to start", String(err)));
     return () => { alive = false; vp.current?.dispose(); vp.current = null; setReady(false); };
@@ -158,6 +164,12 @@ function Viewport({ scene }: { scene: Scene3D }) {
   useEffect(() => { if (ready) vp.current?.resize(size.width, size.height, devicePixelRatio); }, [ready, size.width, size.height]);
   useEffect(() => { if (ready) vp.current?.setTime(sceneTime); }, [ready, sceneTime, project]);
   useEffect(() => { if (ready) vp.current?.setSelection(selected); }, [ready, selected]);
+  const posing = usePosing();
+  useEffect(() => {
+    if (!ready) return;
+    const on = posing.objectId && scene.objects.some((o) => o.id === posing.objectId) ? posing.objectId : null;
+    vp.current?.setBoneSelection?.(on, on ? posing.bone : null);
+  }, [ready, posing.objectId, posing.bone, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGizmo(gizmo, space); }, [ready, gizmo, space]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);

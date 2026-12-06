@@ -1,0 +1,189 @@
+/**
+ * Character animation in the Inspector: a bone tree (pose any bone from the
+ * toes to the fingertips with the viewport gizmo), face blend shapes with
+ * expression presets, audio-driven lip-sync, and body-language presets.
+ */
+import { useMemo, useState } from "react";
+import type { MediaAsset, ModelObject, Project, Scene3D, Vec3, Clip } from "@apex/contract";
+import { evaluate, frameDuration, constant } from "@apex/contract";
+import { useEditor, activeSequence } from "../../state/store";
+import { engine } from "../../engine";
+import { Section, NumberProp, VecProp, Row, type PropContext, type Locator } from "./props";
+import {
+  usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
+  lipSyncTarget, speechEnvelope, applyLipSync, BODY_PRESETS, applyBodyPreset, setBoneRotation,
+} from "../../model/posing";
+
+type Apply = (label: string, fn: (o: ModelObject) => void) => void;
+
+const objIn = (p: Project, sceneId: string, id: string) => p.scenes.find((s) => s.id === sceneId)?.objects.find((o) => o.id === id);
+
+/** Bones (parents first) from the model info, falling back to named parts. */
+function boneList(asset: MediaAsset | undefined): { name: string; depth: number }[] {
+  const m = asset?.model;
+  if (!m) return [];
+  const src = m.bones?.length ? m.bones : m.parts.map((p) => ({ name: p.name, parent: m.parts.find((q) => q.id === p.parentId)?.name }));
+  const byParent = new Map<string | undefined, string[]>();
+  const names = new Set(src.map((b) => b.name));
+  for (const b of src) { const k = b.parent && names.has(b.parent) ? b.parent : undefined; byParent.set(k, [...(byParent.get(k) ?? []), b.name]); }
+  const out: { name: string; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (p: string | undefined, d: number) => { for (const n of byParent.get(p) ?? []) { if (seen.has(n)) continue; seen.add(n); out.push({ name: n, depth: d }); walk(n, d + 1); } };
+  walk(undefined, 0);
+  return out.filter((b) => !/_end$|end$/i.test(b.name));
+}
+
+export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelObject; scene: Scene3D; asset: MediaAsset | undefined; ctx: PropContext; apply: Apply }) {
+  const posing = usePosing();
+  const [q, setQ] = useState("");
+  const bones = useMemo(() => boneList(asset), [asset]);
+  const all = bones.map((b) => b.name);
+  const active = posing.objectId === obj.id;
+  const sel = active ? posing.bone : null;
+  const tol = useEditor((s) => frameDuration(activeSequence(s).settings.fps) / 2);
+  const autoKey = useEditor((s) => s.autoKey);
+  if (!bones.length) return null;
+  const shown = q ? bones.filter((b) => b.name.toLowerCase().includes(q.toLowerCase())) : bones;
+  const pose = sel ? obj.poses[sel] : undefined;
+  const other = sel ? mirrorName(sel, all) : null;
+  const t = ctx.local;
+  const L = (f: (o: ModelObject) => unknown) => (p: Project) => { const o = objIn(p, scene.id, obj.id); return o?.kind === "model" ? f(o) : undefined; };
+
+  return (
+    <Section title={`Skeleton (${bones.length} bones)`} defaultOpen={active}>
+      <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+        <button className={`btn ${active ? "primary" : ""}`} style={{ flex: 1 }} onClick={() => posing.set(active ? { objectId: null, bone: null } : { objectId: obj.id, bone: posing.bone && all.includes(posing.bone) ? posing.bone : null })}>
+          {active ? "Done posing" : "Pose bones"}
+        </button>
+        <input className="input" placeholder="Find bone" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} onKeyDown={(e) => e.stopPropagation()} />
+      </div>
+      {active && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Click a joint in the 3D view or a bone below, then rotate it with the gizmo. Turn on auto-key to keyframe as you pose.</div>}
+      <div className="bone-tree">
+        {shown.map((b) => (
+          <div key={b.name} className={`bone-row ${sel === b.name ? "sel" : ""}`} style={{ paddingLeft: 6 + (q ? 0 : b.depth * 10) }}
+            onClick={() => posing.set({ objectId: obj.id, bone: b.name })} title={b.name}>
+            <span className={`bone-dot ${obj.poses[b.name] ? "posed" : ""}`} />{b.name}
+          </div>
+        ))}
+      </div>
+      {active && sel && (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ fontWeight: 600, margin: "4px 0" }}>{sel}</div>
+          <VecProp label="Rotation" a={pose?.rotation ?? constant<Vec3>([0, 0, 0])} locate={L((o) => poseOf(o as ModelObject, sel).rotation) as Locator<Vec3>} ctx={ctx} step={0.5} decimals={1} unit="°" />
+          <VecProp label="Offset" a={pose?.position ?? constant<Vec3>([0, 0, 0])} locate={L((o) => poseOf(o as ModelObject, sel).position) as Locator<Vec3>} ctx={ctx} step={0.01} decimals={3} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+            <button className="btn" onClick={() => apply(`Reset ${sel}`, (o) => { delete o.poses[sel]; })}>Reset bone</button>
+            {other && <button className="btn" title={`Copy this rotation, mirrored, to ${other}`} onClick={() => apply(`Mirror to ${other}`, (o) => {
+              const r = evaluate(poseOf(o, sel).rotation, t) as Vec3;
+              setBoneRotation(o, other, t, mirrorRotation(r), autoKey || !!o.poses[other]?.rotation.keyframes?.length, tol);
+            })}>Mirror to {other}</button>}
+          </div>
+        </div>
+      )}
+      {active && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+          <button className="btn" title="Keyframe every posed bone at the playhead" onClick={() => apply("Key whole pose", (o) => { keyWholePose(o, t, tol); })}>Key whole pose</button>
+          <button className="btn" onClick={() => { posing.set({ clipboard: capturePose(obj, t) }); useEditor.getState().toast("success", "Pose copied", `${Object.keys(obj.poses).length} bones`); }}>Copy pose</button>
+          <button className="btn" disabled={!posing.clipboard} onClick={() => apply("Paste pose", (o) => { for (const [b, r] of Object.entries(posing.clipboard ?? {})) if (all.includes(b)) setBoneRotation(o, b, t, r, true, tol); })}>Paste pose</button>
+          <button className="btn" disabled={!posing.clipboard} title="Paste with left and right swapped" onClick={() => apply("Paste mirrored pose", (o) => {
+            for (const [b, r] of Object.entries(posing.clipboard ?? {})) { const m = mirrorName(b, all) ?? b; if (all.includes(m)) setBoneRotation(o, m, t, m === b ? [r[0], -r[1], -r[2]] : mirrorRotation(r), true, tol); }
+          })}>Paste mirrored</button>
+          <button className="btn ghost" onClick={() => apply("Clear pose", (o) => { o.poses = {}; })}>Clear all</button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObject; scene: Scene3D; asset: MediaAsset | undefined; ctx: PropContext; apply: Apply }) {
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const seq = useEditor((s) => activeSequence(s));
+  const tol = frameDuration(seq.settings.fps) / 2;
+  const morphs = asset?.model?.morphTargets ?? [];
+  const bones = (asset?.model?.bones ?? []).map((b) => b.name);
+  const target = lipSyncTarget(morphs, bones.length ? bones : (asset?.model?.parts ?? []).map((p) => p.name));
+  // Audio clips that play while this scene is on the timeline.
+  const sceneClips = seq.videoTracks.flatMap((tr) => tr.clips).filter((c): c is Clip & { type: "scene3d" } => c.type === "scene3d" && c.sceneId === scene.id);
+  const audioClips = seq.audioTracks.flatMap((tr) => tr.clips).filter((c): c is Clip & { type: "media" } => c.type === "media" && sceneClips.some((s) => c.start < s.start + s.duration && c.start + c.duration > s.start));
+  if (!morphs.length && !target) return null;
+  const shown = morphs.filter((m) => m.toLowerCase().includes(q.toLowerCase()));
+  const L = (name: string) => (p: Project) => { const o = objIn(p, scene.id, obj.id); return o?.kind === "model" ? ((o.morphs ??= {})[name] ??= constant(0)) : undefined; };
+
+  const lipSync = async (clipId: string) => {
+    const st = useEditor.getState();
+    const ac = audioClips.find((c) => c.id === clipId);
+    if (!ac || !target) return;
+    setBusy(true);
+    try {
+      const BPS = 60;
+      const peaks = await engine.getWaveform(ac.mediaId, BPS);
+      const env = speechEnvelope(peaks);
+      const F = 705_600_000;
+      let n = 0;
+      st.apply("Lip-sync", (d) => {
+        const o = objIn(d, scene.id, obj.id);
+        if (o?.kind !== "model") return;
+        n = applyLipSync(o, target, env, (i) => {
+          const src = (i / BPS) * F; // source time of bucket i
+          if (src < ac.sourceIn || src > ac.sourceIn + ac.duration * ac.speed) return null;
+          const tl = ac.start + (src - ac.sourceIn) / (ac.speed || 1);
+          const sc = sceneClips.find((s) => tl >= s.start && tl < s.start + s.duration);
+          return sc ? Math.round(sc.sceneIn + tl - sc.start) : null;
+        });
+      });
+      st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes` : "No speech found in that clip",
+        target.kind === "head" ? "This model has no face rig, so its head moves with the speech instead." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""}.`);
+    } catch (e) {
+      st.toast("error", "Lip-sync failed", e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Section title={morphs.length ? `Face (${morphs.length} shapes)` : "Speech"} defaultOpen={false}>
+      {morphs.length > 0 && (
+        <Row label="Expression">
+          <select className="input" style={{ flex: 1 }} value="" onChange={(e) => {
+            const id = e.target.value; if (!id) return;
+            apply(`Expression: ${EXPRESSIONS.find((x) => x.id === id)?.label}`, (o) => { applyExpression(o, morphs, id, ctx.local, tol); });
+          }}>
+            <option value="">Key an expression…</option>
+            {EXPRESSIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </Row>
+      )}
+      <Row label="Lip-sync to">
+        <select className="input" style={{ flex: 1 }} value="" disabled={busy || !audioClips.length} onChange={(e) => { if (e.target.value) void lipSync(e.target.value); }}>
+          <option value="">{busy ? "Analysing…" : audioClips.length ? "Choose a voice clip…" : "No audio under this scene"}</option>
+          {audioClips.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Row>
+      {!morphs.length && target?.kind === "head" && <div className="muted" style={{ fontSize: 11 }}>No face rig on this model (e.g. a helmet), so lip-sync moves the head in time with the voice. Body-language presets below help sell emotion.</div>}
+      {morphs.length > 0 && (
+        <>
+          <input className="input" placeholder="Find shape" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%", margin: "6px 0" }} onKeyDown={(e) => e.stopPropagation()} />
+          <div className="morph-list">
+            {shown.map((m) => (
+              <NumberProp key={m} label={m} a={obj.morphs?.[m] ?? constant(0)} locate={L(m) as Locator<number>} ctx={ctx} step={1} min={0} max={100} decimals={0} scale={100} unit="%" slider={[0, 100]} />
+            ))}
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+export function BodyLanguageSection({ asset, ctx, apply }: { obj: ModelObject; asset: MediaAsset | undefined; ctx: PropContext; apply: Apply }) {
+  const bones = (asset?.model?.bones ?? []).map((b) => b.name);
+  if (!bones.length) return null;
+  return (
+    <Section title="Body language" defaultOpen={false}>
+      <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Adds editable keyframes starting at the playhead. Useful for masked characters with no face.</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {BODY_PRESETS.map((p) => (
+          <button key={p.id} className="btn" onClick={() => apply(p.label, (o) => { applyBodyPreset(o, bones, p.id, ctx.local); })}>{p.label}</button>
+        ))}
+      </div>
+    </Section>
+  );
+}

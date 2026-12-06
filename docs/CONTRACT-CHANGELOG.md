@@ -33,3 +33,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## 2026-12-06 — path-traced export
 - `Scene3D.render.pathTraced?: { enabled; samples; bounces }`, used for final renders only.
+
+## 2026-12-06 — character animation
+- `ModelObject.morphs?: Record<string, Animatable<number>>`: blend-shape weights.
+- `Model3DInfo.bones?` (name and parent) and `Model3DInfo.morphTargets?`.
+- `SceneViewport.setBoneSelection?(objectId, bone)` and `onBoneSelect?(cb)`. In bone mode, onTransform events carry `bone`, and `rotation` holds the pose override.

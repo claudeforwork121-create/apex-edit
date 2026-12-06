@@ -219,8 +219,17 @@ export interface SceneViewport {
    * Fired while the user drags a gizmo (live) and once at release (final=true).
    * The UI writes the final value into the project (+ keyframe if auto-key is on).
    */
-  onTransform(cb: (e: { objectId: Id; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; final: boolean }) => void): () => void;
+  onTransform(cb: (e: { objectId: Id; bone?: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; final: boolean }) => void): () => void;
   onSelect(cb: (ids: Id[], additive: boolean) => void): () => void;
+  /**
+   * Bone posing: show the model's joints and put the rotate gizmo on one bone
+   * (null = back to object mode). Gizmo drags then arrive through onTransform
+   * with `bone` set and `rotation` = the pose override (degrees, XYZ, applied
+   * on top of the animation), position/scale unused.
+   */
+  setBoneSelection?(objectId: Id | null, bone: string | null): void;
+  /** A joint was clicked in bone mode. */
+  onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
   resize(width: number, height: number, devicePixelRatio: number): void;
   dispose(): void;
 }
