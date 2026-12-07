@@ -1,5 +1,7 @@
 import type { Project, SceneObject, Scene3D, Color, Transform3D, MaterialOverride, Animatable } from "@apex/contract";
-import { secondsToFlicks, flicksToSeconds, constant, evaluate } from "@apex/contract";
+import { secondsToFlicks, flicksToSeconds, constant, evaluate, isAngleDof, MATE_DOFS } from "@apex/contract";
+
+const MATE_DOF_NAMES: Record<string, string> = { rz: "angle", tz: "offset", tx: "X", ty: "Y", ry: "tilt", rx: "roll", turn: "turn" };
 import { useEditor, editingScene } from "../../state/store";
 import { colorToHex, hexToColor } from "../../ui/common";
 import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
@@ -248,11 +250,16 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
 
           {obj.assembly && obj.assembly.mates.some((m) => m.type !== "fastened" && !m.suppressed) && (
             <Section title="Mates">
-              {obj.assembly.mates.map((m, i) => m.type === "fastened" || m.suppressed || !m.value ? null : (
-                <NumberProp key={m.id} label={m.name} a={m.value} locate={loc((o) => o.kind === "model" ? o.assembly?.mates[i]?.value : undefined) as Locator<number>} ctx={ctx}
-                  step={m.type === "revolute" ? 1 : 0.1} decimals={m.type === "revolute" ? 1 : 2} unit={m.type === "revolute" ? "°" : "mm"}
-                  {...(m.limits ? { min: Math.min(m.limits.min, m.limits.max), max: Math.max(m.limits.min, m.limits.max), slider: [Math.min(m.limits.min, m.limits.max), Math.max(m.limits.min, m.limits.max)] as [number, number] } : m.type === "revolute" ? { slider: [-180, 180] as [number, number] } : {})} />
-              ))}
+              {obj.assembly.mates.flatMap((m, i) => m.type === "fastened" || m.suppressed ? [] : MATE_DOFS[m.type].map((d, k) => {
+                const a = k === 0 ? m.value : m.dofs?.[d]; if (!a) return null;
+                const angle = isAngleDof(d); const lim = k === 0 ? m.limits : m.dofLimits?.[d];
+                const label = MATE_DOFS[m.type].length > 1 ? `${m.name} ${MATE_DOF_NAMES[m.type === "ball" && d === "rz" ? "turn" : d]}` : m.name;
+                return (
+                  <NumberProp key={`${m.id}-${d}`} label={label} a={a} locate={loc((o) => o.kind === "model" ? (k === 0 ? o.assembly?.mates[i]?.value : o.assembly?.mates[i]?.dofs?.[d]) : undefined) as Locator<number>} ctx={ctx}
+                    step={angle ? 1 : 0.1} decimals={angle ? 1 : 2} unit={angle ? "°" : "mm"}
+                    {...(lim ? { min: Math.min(lim.min, lim.max), max: Math.max(lim.min, lim.max), slider: [Math.min(lim.min, lim.max), Math.max(lim.min, lim.max)] as [number, number] } : angle ? { slider: [-180, 180] as [number, number] } : {})} />
+                );
+              }))}
             </Section>
           )}
 

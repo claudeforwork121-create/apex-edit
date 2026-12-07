@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-07 (CAD assemblies)._
+_Last updated 2026-12-07 (CAD linkages and more mate types)._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -28,6 +28,7 @@ _Last updated 2026-12-07 (CAD assemblies)._
 - **Map library** (3D workspace → Maps tab): browse maps with thumbnails, search and tags; import any 3D model or .zip as a map; six original starter maps (desert compound, urban street, forest, airfield, office/warehouse interior, beach landing) generated on demand. "Add to scene" places the map locked with its look and lights. Spawn points place characters and cameras on the ground; the toolbar's ground button (End) snaps the selection onto the surface below. Maps are solid in physics: ragdolls and props land on floors, roofs and stairs, and keyed doors push things.
 
 - **CAD assemblies** (CAD workspace → + Assembly): instances of Part Studios joined by fastened, revolute and slider mates picked on faces, cylinders and edges; keyframed mate values with playback; exact multi-part STEP export; Send to 3D keeps the mates live, so joints animate on the scene timeline (Inspector → Mates). See docs/CAD.md.
+- **Linkages and more mates**: cylindrical, planar and ball mates; closed loops (four-bars, slider-cranks) solve live, with a Drive option for the mate you set; every motion keys in the CAD strip, the 3D Inspector and the dope sheet. Academy lesson "A moving linkage".
 
 ## Engine (merged into main)
 Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.

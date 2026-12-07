@@ -5,7 +5,7 @@
  * the learner ("Show me"), using the same commands as the UI.
  */
 import type { Clip, MediaClip, Sequence, TextClip } from "@apex/contract";
-import { flicksToSeconds, secondsToFlicks } from "@apex/contract";
+import { flicksToSeconds, secondsToFlicks, solveAssembly, type AssemblyDoc } from "@apex/contract";
 import type { EditorState } from "../../state/store";
 import { useEditor } from "../../state/store";
 import type { CadUiState } from "../../panels/cad/cad-state";
@@ -54,7 +54,7 @@ export const TRACKS: { id: TrackId; title: string; level: "Basic" | "Intermediat
   { id: "animation", title: "Animation and speed", level: "Intermediate" },
   { id: "look", title: "Look: effects, colour, transitions", level: "Intermediate" },
   { id: "threeD", title: "3D scenes", level: "Advanced" },
-  { id: "cad", title: "CAD Part Studio", level: "Advanced" },
+  { id: "cad", title: "CAD parts and assemblies", level: "Advanced" },
   { id: "delivery", title: "Delivery", level: "Advanced" },
   { id: "pro", title: "Pro workflow", level: "Pro" },
 ];
@@ -85,6 +85,9 @@ const edit = (label: string, fn: (q: Sequence) => void) => ed().apply(label, (d)
 const exportedToast = (s: EditorState) => s.toasts.some((t) => t.message === "Export finished");
 const dupMedia = (s: EditorState) => { const ids = media(s).map((x) => x.mediaId); return ids.length !== new Set(ids).size; };
 const demo = () => import("../../panels/cad/cad-demo");
+const linkage = () => import("../../panels/cad/linkage-demo");
+const asmOf = (c: Ctx): AssemblyDoc | undefined => c.s.project.assemblies?.find((a) => a.id === c.cad.activeAssemblyId);
+const revolutes = (a?: AssemblyDoc) => a?.mates.filter((m) => m.type === "revolute" && !m.suppressed).length ?? 0;
 const sceneOf = (s: EditorState) => s.project.scenes.find((x) => x.id === s.editingSceneId) ?? s.project.scenes[0];
 
 /* ---------------- curriculum ---------------- */
@@ -378,6 +381,22 @@ export const LESSONS: Lesson[] = [
     ],
     outro: "STEP keeps exact geometry for CNC and CAD; Export STL is for slicers; Send to 3D drops the part into a scene.",
     articles: ["cad-features", "cad-export"],
+  },
+  {
+    id: "cad-linkage", track: "cad", title: "A moving linkage", minutes: 8, practice: "none",
+    goal: "Assemble a four-bar linkage, drive its crank and animate it.",
+    intro: "Assemblies join Part Studios with mates. This lesson adds four practice links to your project (a base with a post, a crank, a coupler and a rocker) and turns them into a working mechanism.",
+    steps: [
+      { text: "Click **Show me** to add the four practice links as Part Studios (Link base, Crank, Coupler, Rocker).", show: async () => (await linkage()).addLinkageParts(), check: (c) => ["Link base", "Crank", "Coupler", "Rocker"].every((n) => (c.s.project.parts ?? []).some((p) => p.name === n)) },
+      { text: "Click **+ Assembly**, then **Insert** (**I**) each link: **Link base** first (it becomes the fixed anchor), then Crank, Coupler and Rocker.", show: async () => (await linkage()).demoInsertLinks(), check: (c) => (asmOf(c)?.instances.length ?? 0) >= 4 },
+      { text: "Click **Revolute** (**Shift+R**), click the hole rim at the base's left end, then a hole rim on the Crank and click **Add**. Join Crank to Coupler and Coupler to Rocker the same way.", show: async () => (await linkage()).demoChain(), check: (c) => revolutes(asmOf(c)) >= 3, hint: "Flip (on by default) stacks each link on top of the last." },
+      { text: "Close the loop: a **Revolute** from the Rocker's free hole to the top of the base's post. The chain folds to fit and the status reads **1 degree of freedom**.", show: async () => (await linkage()).demoCloseLoop(),
+        check: (c) => { const a = asmOf(c); if (!a || revolutes(a) < 4) return false; const s = solveAssembly(a); return (s.closing?.length ?? 0) > 0 && !Object.values(s.status).includes("conflict") && s.dof === 1; } },
+      { text: "Double-click the crank's mate, tick **Drive**, set the angle to **90** and click **Apply**. The other links follow.", show: async () => (await linkage()).demoDrive(90), check: (c) => !!asmOf(c)?.mates.some((m) => m.drive && m.type !== "fastened") },
+      { text: "Click ◆ on the crank's mate, drag the time slider to **2 s**, set the angle **360°** higher and press **Play**.", show: async () => (await linkage()).demoAnimate(), check: (c) => !!asmOf(c)?.mates.some((m) => m.drive && distinctKf(m.value)) },
+    ],
+    outro: "Swap the rocker for a Slider mate and you have a slider-crank (an engine's piston). Send to 3D keeps the mates, so the linkage animates in a scene too.",
+    articles: ["cad-assembly", "cad-linkage"],
   },
 
   /* ===== Delivery ===== */

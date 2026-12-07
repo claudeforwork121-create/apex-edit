@@ -576,6 +576,9 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .asm-row .spacer { flex: 1; }
 .asm-tag { font-size: 10px; color: var(--text-2); border: 1px solid var(--bg-4); border-radius: 8px; padding: 0 5px; }
 .asm-val { font-size: 11px; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.cad-seg.asm-types { flex-wrap: wrap; }
+.cad-seg.asm-types button { flex: 1 0 33%; }
+.asm-limits { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .asm-mini { background: transparent; border: 0; color: var(--text-2); cursor: pointer; font-size: 10px; padding: 0 2px; }
 .asm-mini:hover { color: var(--text-0); }
 .asm-key { background: transparent; border: 0; color: var(--text-3); cursor: pointer; font-size: 11px; padding: 0 2px; }

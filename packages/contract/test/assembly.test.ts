@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assemblyDof, composePose, connectorPose, eulerFromQuat, invertPose, poseDistance, quatFromAxisAngle, quatFromEuler, rotateVec,
-  solveAssembly, transformPoint, FLICKS_PER_SECOND,
+  solveAssembly, transformPoint, FLICKS_PER_SECOND, jointPose, measureJoint, MATE_DOFS,
   type AssemblyDoc, type AssemblyInstance, type AssemblyMate, type MateConnector, type RigidPose, type Vec3,
 } from "../src";
 
@@ -106,3 +106,156 @@ describe("solveAssembly", () => {
     expect(sol.grounded).toEqual(["A"]); expect(sol.floating).toEqual(["B"]);
   });
 });
+
+describe("cylindrical, planar and ball mates", () => {
+  const S = (id: string, type: AssemblyMate["type"], extra: Partial<AssemblyMate> = {}): AssemblyMate =>
+    ({ id, name: id, type, a: { instance: "A", connector: conn([10, 0, 0]) }, b: { instance: "B", connector: conn([0, 0, 0]) }, ...extra });
+  it("each motion moves B the way its type says", () => {
+    const cyl = solveAssembly({ instances: [inst("A", I, true), inst("B")], mates: [S("c", "cylindrical", { value: { value: 90 }, dofs: { tz: { value: 7 } } })] });
+    close(transformPoint(cyl.poses.B!, [5, 0, 0]), [10, 5, 7]);
+    expect(cyl.dofValues!.c).toEqual({ rz: 90, tz: 7 });
+    const pl = solveAssembly({ instances: [inst("A", I, true), inst("B")], mates: [S("p", "planar", { value: { value: 3 }, dofs: { ty: { value: -4 }, rz: { value: 180 } } })] });
+    close(transformPoint(pl.poses.B!, [1, 0, 0]), [12, -4, 0]);
+    const ball = solveAssembly({ instances: [inst("A", I, true), inst("B")], mates: [S("b", "ball", { value: { value: 0 }, dofs: { ry: { value: 90 } } })] });
+    // Tilt 90° about Y: B's +X arm points down -Z from the ball centre at (10,0,0).
+    close(transformPoint(ball.poses.B!, [5, 0, 0]), [10, 0, -5]);
+    expect(assemblyDof({ instances: [inst("A", I, true), inst("B")], mates: [S("b", "ball")] }, ball)).toBe(3);
+  });
+
+  it("dof limits clamp the extra motions", () => {
+    const sol = solveAssembly({ instances: [inst("A", I, true), inst("B")], mates: [S("c", "cylindrical", { dofs: { tz: { value: 99 } }, dofLimits: { tz: { min: 0, max: 20 } } })] });
+    expect(sol.dofValues!.c!.tz).toBe(20);
+  });
+
+  it("measureJoint reads back what jointPose made, for every type", () => {
+    const sets: Record<string, Record<string, number>> = {
+      revolute: { rz: 33 }, slider: { tz: -12 }, cylindrical: { rz: -140, tz: 4 }, planar: { tx: 5, ty: -2, rz: 75 }, ball: { rz: 40, ry: -25, rx: 60 },
+    };
+    for (const [type, v] of Object.entries(sets)) {
+      const t = type as AssemblyMate["type"]; const first = MATE_DOFS[t][0]!;
+      const m = measureJoint(t, jointPose(t, v[first]!, v));
+      for (const k of Object.keys(v)) expect(m[k as keyof typeof m]).toBeCloseTo(v[k]!, 9);
+    }
+  });
+});
+
+describe("closed loops", () => {
+  // Planar four-bar: ground 100, crank 40, coupler 120, rocker 80 (Grashof crank-rocker).
+  const G = 100, A = 40, B = 120, C = 80;
+  const rev = (id: string, ia: string, oa: Vec3, ib: string, ob: Vec3, value?: AssemblyMate["value"]): AssemblyMate =>
+    ({ id, name: id, type: "revolute", a: { instance: ia, connector: conn(oa) }, b: { instance: ib, connector: conn(ob) }, ...(value ? { value } : {}) });
+  const S = FLICKS_PER_SECOND;
+  const fourBar = (crank: AssemblyMate["value"], extra: Partial<AssemblyMate> = {}) => ({
+    instances: [inst("ground", I, true), inst("crank"), inst("coupler"), inst("rocker")],
+    mates: [
+      rev("m1", "ground", [0, 0, 0], "crank", [0, 0, 0], crank),
+      rev("m2", "crank", [A, 0, 0], "coupler", [0, 0, 0], { value: 30 }),
+      rev("m3", "coupler", [B, 0, 0], "rocker", [0, 0, 0], { value: -150 }),
+      { ...rev("m4", "rocker", [C, 0, 0], "ground", [G, 0, 0]), ...extra },
+    ],
+  });
+  const joint = (sol: ReturnType<typeof solveAssembly>) => transformPoint(sol.poses.coupler!, [B, 0, 0]);
+
+  it("solves a four-bar at any crank angle, on one branch, with 1 degree of freedom", () => {
+    const asm = fourBar({ value: 0, keyframes: [{ id: "k0", t: 0, v: 0, interp: "linear" }, { id: "k1", t: 4 * S, v: 360, interp: "linear" }] });
+    let lastSign = 0;
+    for (let deg = 0; deg <= 360; deg += 15) {
+      const sol = solveAssembly(asm, (deg / 360) * 4 * S);
+      for (const id of ["m2", "m3", "m4"]) expect(sol.status[id]).toBe("ok");
+      const th = (deg * Math.PI) / 180; const pin: Vec3 = [A * Math.cos(th), A * Math.sin(th), 0];
+      const e = joint(sol);
+      expect(Math.hypot(e[0] - pin[0], e[1] - pin[1])).toBeCloseTo(B, 6);
+      expect(Math.hypot(e[0] - G, e[1])).toBeCloseTo(C, 6);
+      expect(Math.abs(e[2])).toBeLessThan(1e-9);
+      // Every mate holds exactly (loop closed at the rocker pivot).
+      for (const m of asm.mates) {
+        const want = composePose(world(sol, m.a), { p: [0, 0, 0], q: quatFromAxisAngle([0, 0, 1], sol.values[m.id]!) });
+        expect(poseDistance(want, world(sol, m.b)).mm).toBeLessThan(1e-6);
+      }
+      // Same assembly mode all the way round: the coupler-rocker turn keeps its sign.
+      const u = [e[0] - pin[0], e[1] - pin[1]], v = [G - e[0], -e[1]];
+      const sign = Math.sign(u[0]! * v[1]! - u[1]! * v[0]!);
+      if (lastSign) expect(sign).toBe(lastSign);
+      lastSign = sign;
+      expect(assemblyDof(asm, sol)).toBe(1);
+    }
+  });
+
+  it("closes from a straight, unfolded start (every value 0) and reads angles within ±180°", () => {
+    const asm = fourBar({ value: 0 }); asm.mates[1] = { ...asm.mates[1]!, value: { value: 0 } }; asm.mates[2] = { ...asm.mates[2]!, value: { value: 0 } };
+    const sol = solveAssembly(asm);
+    expect(sol.status.m4).toBe("ok");
+    const e = joint(sol); expect(Math.hypot(e[0] - G, e[1])).toBeCloseTo(C, 6);
+    for (const id of ["m1", "m2", "m3", "m4"]) expect(Math.abs(sol.values[id]!)).toBeLessThanOrEqual(180);
+  });
+
+  it("is deterministic: a frame solves the same whatever was solved before", () => {
+    const asm = fourBar({ value: 0, keyframes: [{ id: "k0", t: 0, v: 0, interp: "linear" }, { id: "k1", t: S, v: 270, interp: "linear" }] });
+    const a = solveAssembly(asm, 0.8 * S); solveAssembly(asm, 0.1 * S);
+    const b = solveAssembly(asm, 0.8 * S);
+    expect(poseDistance(a.poses.rocker!, b.poses.rocker!).mm).toBe(0);
+  });
+
+  it("a driving mate keeps its value; without one the free values settle near where they were", () => {
+    const driven = solveAssembly(fourBar({ value: 60 }, {}), 0);
+    // Crank isn't keyed, so it's free too: everything settles near the stored values.
+    expect(driven.status.m4).toBe("ok");
+    const asm = fourBar({ value: 60 }); asm.mates[0] = { ...asm.mates[0]!, drive: true };
+    const sol = solveAssembly(asm);
+    expect(sol.values.m1).toBe(60);
+    const e = joint(sol);
+    expect(Math.hypot(e[0] - A * Math.cos(Math.PI / 3), e[1] - A * Math.sin(Math.PI / 3))).toBeCloseTo(B, 6);
+  });
+
+  it("driving the mate that was listed last still drives (drivers join the tree first)", () => {
+    const asm = fourBar({ value: 0 }, { drive: true, value: { value: 100 } });
+    const sol = solveAssembly(asm);
+    expect(sol.values.m4).toBe(100);
+    expect(sol.status).toEqual({ m1: "ok", m2: "ok", m3: "ok", m4: "ok" });
+    // The coupler joint sits where the rocker angle puts it, and the linkage is closed.
+    const th = (100 * Math.PI) / 180; const e = joint(sol);
+    close(e, [G - C * Math.cos(th), C * Math.sin(th), 0], 1e-6); // side A is the rocker: ground = rocker · R(100°)
+    const pin = transformPoint(sol.poses.crank!, [A, 0, 0]);
+    expect(Math.hypot(e[0] - pin[0], e[1] - pin[1])).toBeCloseTo(B, 6);
+    // 170° puts the joint out of the crank and coupler's reach.
+    expect(solveAssembly(fourBar({ value: 0 }, { drive: true, value: { value: 170 } })).status.m3).toBe("conflict");
+  });
+
+  it("an unreachable loop is a conflict and leaves the parts where the tree put them", () => {
+    const asm = fourBar({ value: 0 }); asm.mates[0] = { ...asm.mates[0]!, drive: true };
+    asm.mates[3] = rev("m4", "rocker", [C, 0, 0], "ground", [400, 0, 0]); // pivot too far away to reach
+    const sol = solveAssembly(asm);
+    expect(sol.status.m4).toBe("conflict");
+    for (const k of ["crank", "coupler", "rocker"]) for (const x of sol.poses[k]!.p) expect(Number.isFinite(x)).toBe(true);
+  });
+
+  it("slider-crank: a cylindrical-free piston follows a keyed crank", () => {
+    // Crank r = 30 about Z at the origin; rod 100; piston slides along X on the ground.
+    const r = 30, L = 100;
+    const asm = {
+      instances: [inst("g", I, true), inst("crank"), inst("rod"), inst("piston")],
+      mates: [
+        rev("c", "g", [0, 0, 0], "crank", [0, 0, 0], { value: 0, keyframes: [{ id: "a", t: 0, v: 0, interp: "linear" as const }, { id: "b", t: S, v: 180, interp: "linear" as const }] }),
+        rev("r1", "crank", [r, 0, 0], "rod", [0, 0, 0], { value: 0 }),
+        rev("r2", "rod", [L, 0, 0], "piston", [0, 0, 0], { value: 0 }),
+        { id: "s", name: "s", type: "slider" as const, a: { instance: "g", connector: conn([0, 0, 0], [1, 0, 0], [0, 1, 0]) }, b: { instance: "piston", connector: conn([0, 0, 0], [1, 0, 0], [0, 1, 0]) } },
+      ],
+    };
+    for (const deg of [0, 30, 90, 150]) {
+      const sol = solveAssembly(asm, (deg / 180) * S);
+      const th = (deg * Math.PI) / 180;
+      const x = r * Math.cos(th) + Math.sqrt(L * L - (r * Math.sin(th)) ** 2);
+      expect(sol.status.s).toBe("ok");
+      close(transformPoint(sol.poses.piston!, [0, 0, 0]), [x, 0, 0], 1e-6);
+      expect(sol.values.s).toBeCloseTo(x, 6);
+    }
+  });
+
+  it("closed fastened loops with nothing free stay redundant or conflicting", () => {
+    const f = (id: string, a: string, b: string, ax: number, bx: number): AssemblyMate => ({ id, name: id, type: "fastened", a: { instance: a, connector: conn([ax, 0, 0]) }, b: { instance: b, connector: conn([bx, 0, 0]) } });
+    const asm = { instances: [inst("A", I, true), inst("B"), inst("C")], mates: [f("1", "A", "B", 10, 0), f("2", "B", "C", 10, 0), f("3", "A", "C", 20, 0)] };
+    const sol = solveAssembly(asm);
+    expect(sol.status["3"]).toBe("redundant"); expect(assemblyDof(asm, sol)).toBe(0);
+  });
+});
+

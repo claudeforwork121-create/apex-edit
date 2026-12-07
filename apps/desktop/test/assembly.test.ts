@@ -12,7 +12,7 @@ import {
 } from "@apex/contract";
 import { initKernel, rebuild } from "../../../packages/engine/src/cad/kernel";
 import {
-  connectorFromEdge, connectorFromFace, fitCircle3, makeInstance, newAssembly, newMate, placedBox, setMateValue, symEigen3, toggleMateKey, uniqueName,
+  connectorFromEdge, connectorFromFace, fitCircle3, fitSphere, makeInstance, newAssembly, newMate, placedBox, setMateDof, setMateValue, settleLoops, symEigen3, toggleMateKey, uniqueName,
 } from "../src/renderer/panels/cad/assembly-model";
 
 const require = createRequire(import.meta.url);
@@ -124,3 +124,70 @@ describe("assembly helpers", () => {
     expect(e.values.map((v) => Math.round(v * 1e9) / 1e9)).toEqual([1, 3, 5]);
   });
 });
+
+describe("ball, cylindrical and planar mates", () => {
+  // A Ø20 ball: a half disc in the Front plane revolved about its straight edge.
+  const ball: PartDoc = { id: "ball", name: "Ball", units: "mm", features: [
+    (() => {
+      const sk: CadSketchFeature = { id: "s1", name: "s1", type: "sketch", plane: { kind: "std", name: "Front" }, constraints: [],
+        points: [{ id: "c", x: 0, y: 0 }, { id: "a", x: 0, y: -10 }, { id: "b", x: 0, y: 10 }, { id: "x0", x: 0, y: -15 }, { id: "x1", x: 0, y: 15 }],
+        curves: [{ id: "arc", type: "arc", c: "c", a: "a", b: "b" }, { id: "cl", type: "line", a: "b", b: "a" }, { id: "ax", type: "line", a: "x0", b: "x1", construction: true }] };
+      return sk;
+    })(),
+    { id: "r1", name: "r1", type: "revolve", sketch: "s1", axis: "ax", angle: 360, op: "new" },
+  ] };
+
+  it("a sphere face gives its centre; a ball mate turns the part about it", () => {
+    const bb = rebuild(ball).bodies[0]!;
+    expect(bb.volume).toBeCloseTo((4 / 3) * Math.PI * 1000, 0);
+    const face = bb.faces.find((f) => !f.plane)!;
+    const c = connectorFromFace(bb, face.index, [10, 0, 0])!;
+    expect(c.label).toContain("Sphere Ø20");
+    near(c.origin, [0, 0, 0], 1e-3); near(c.z, [1, 0, 0], 1e-3);
+    // Socket: the plate's hole rim, ball centre on it; tilt 90° and the ball's +X point swings.
+    const pb = rebuild(plate).bodies[0]!;
+    const rim = pb.edges.find((e) => Math.abs(e.mid[2] - 8) < 1e-6 && Math.abs(Math.hypot(e.mid[0] - 15, e.mid[1]) - 5) < 0.1)!;
+    const m = newMate(newAssembly("A"), "ball", { instance: "p", connector: connectorFromEdge(pb, rim.index)! }, { instance: "b", connector: c });
+    expect(m.dofs).toEqual({ ry: { value: 0 }, rx: { value: 0 } });
+    const inst = (id: string, partId: string, fixed?: boolean) => ({ id, partId, name: id, pose: { p: [0, 0, 0] as Vec3, q: [0, 0, 0, 1] as [number, number, number, number] }, ...(fixed ? { fixed } : {}) });
+    for (const [rz, ry] of [[0, 0], [30, 45], [-120, 80]]) {
+      setMateDof(m, "rz", rz!, 0); setMateDof(m, "ry", ry!, 0);
+      const sol = solveAssembly({ instances: [inst("p", "plate", true), inst("b", "ball")], mates: [m] });
+      near(transformPoint(sol.poses.b!, [0, 0, 0]), [15, 0, 8], 1e-3); // centre stays on the socket
+      expect(sol.dofValues![m.id]).toEqual({ rz, ry, rx: 0 });
+    }
+  });
+
+  it("fitSphere is exact and rejects circles", () => {
+    const pts: Vec3[] = []; for (let i = 0; i < 40; i++) { const u = i * 0.7, v = i * 0.31; pts.push([2 + 6 * Math.cos(u) * Math.sin(v + 0.2), -1 + 6 * Math.sin(u) * Math.sin(v + 0.2), 4 + 6 * Math.cos(v + 0.2)]); }
+    const f = fitSphere(pts)!; near(f.c, [2, -1, 4], 1e-9); expect(f.r).toBeCloseTo(6, 9);
+    const ring: Vec3[] = []; for (let i = 0; i < 20; i++) ring.push([Math.cos(i), Math.sin(i), 0]);
+    expect(fitSphere(ring)).toBeNull();
+  });
+
+  it("keys every motion of a mate together, and settleLoops stores the solved loop", () => {
+    const S = FLICKS_PER_SECOND;
+    const conn = (o: Vec3) => ({ origin: o, z: [0, 0, 1] as Vec3, x: [1, 0, 0] as Vec3 });
+    const asm = newAssembly("Linkage");
+    const m = newMate(asm, "cylindrical", { instance: "a", connector: conn([0, 0, 0]) }, { instance: "b", connector: conn([0, 0, 0]) });
+    toggleMateKey(m, { rz: 10, tz: 2 }, 0); setMateDof(m, "tz", 8, S);
+    expect(m.value!.keyframes!.map((k) => k.v)).toEqual([10]);
+    expect(m.dofs!.tz!.keyframes!.map((k) => [k.t, k.v])).toEqual([[0, 2], [S, 8]]);
+    toggleMateKey(m, {}, 0); expect(m.value!.keyframes).toBeUndefined();
+    // Four-bar (40/120/80 over 100) with the crank driven at 60°: the stored coupler and rocker angles become the closed pose.
+    const inst = (id: string, fixed?: boolean) => ({ id, partId: "p", name: id, pose: { p: [0, 0, 0] as Vec3, q: [0, 0, 0, 1] as [number, number, number, number] }, ...(fixed ? { fixed } : {}) });
+    const rev = (ia: string, oa: Vec3, ib: string, ob: Vec3, v = 0) => { const x = newMate(asm, "revolute", { instance: ia, connector: conn(oa) }, { instance: ib, connector: conn(ob) }); x.flip = undefined; x.value = { value: v }; return x; };
+    const four: AssemblyDoc = { ...asm, instances: [inst("g", true), inst("c"), inst("k"), inst("r")],
+      mates: [{ ...rev("g", [0, 0, 0], "c", [0, 0, 0], 60), drive: true }, rev("c", [40, 0, 0], "k", [0, 0, 0], 30), rev("k", [120, 0, 0], "r", [0, 0, 0], -150), rev("r", [80, 0, 0], "g", [100, 0, 0])] };
+    const before = solveAssembly(four);
+    settleLoops(four);
+    expect(four.mates[0]!.value!.value).toBe(60);
+    expect(four.mates[1]!.value!.value).toBeCloseTo(before.values[four.mates[1]!.id]!, 6);
+    expect(four.mates[1]!.value!.value).not.toBe(30);
+    // Stored values now close the loop on their own.
+    const after = solveAssembly(four);
+    expect(after.status[four.mates[3]!.id]).toBe("ok");
+    near(transformPoint(after.poses.k!, [120, 0, 0]), transformPoint(before.poses.k!, [120, 0, 0]), 1e-6);
+  });
+});
+

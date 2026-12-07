@@ -1,14 +1,15 @@
 /**
  * CAD Assembly (Onshape-style): instances of Part Studios on the left with their mates, the
  * assembly in the middle, a mate dialog on the right and an animation strip along the bottom.
- * Mates are fastened, revolute or slider; revolute and slider values can be keyframed, and the
- * assembly can be sent to a 3D scene where the same mates animate on the timeline.
+ * Mates are fastened, revolute, slider, cylindrical, planar or ball; every motion can be
+ * keyframed, closed loops (linkages) solve live, and the assembly can be sent to a 3D scene where
+ * the same mates animate on the timeline.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import {
-  assemblyDof, constant, evaluate, FLICKS_PER_SECOND, flicksToSeconds, secondsToFlicks, solveAssembly,
-  type AssemblyDoc, type AssemblyMate, type CadAssemblyItem, type CadBuildResult, type Flicks, type Id, type MateSide, type MateType, type PartDoc, type Vec3,
+  assemblyDof, evaluate, FLICKS_PER_SECOND, flicksToSeconds, isAngleDof, MATE_DOFS, secondsToFlicks, solveAssembly,
+  type AssemblyDoc, type AssemblyMate, type CadAssemblyItem, type CadBuildResult, type Flicks, type Id, type MateDof, type MateSide, type MateType, type PartDoc, type Vec3,
 } from "@apex/contract";
 import { useEditor } from "../../state/store";
 import { engine } from "../../engine";
@@ -19,7 +20,10 @@ import { useCad } from "./cad-state";
 import { fmtAngle, fmtLen } from "./cad-model";
 import { AsmView, type AsmPick } from "./asm-view";
 import { COLORS } from "./cad-view";
-import { connectorFromEdge, connectorFromFace, makeInstance, MATE_NAMES, newAssembly, newMate, setMateValue, toggleMateKey, uniqueName } from "./assembly-model";
+import {
+  clearMateKeys, connectorFromEdge, connectorFromFace, defaultLimits, dofLabel, dofLimit, dofTrack, ensureDofs, makeInstance, MATE_NAMES, MATE_TYPES, mateKeyed, mateKeyTimes,
+  newAssembly, newMate, setDofLimit, setMateDof, settleLoops, toggleMateKey, uniqueName,
+} from "./assembly-model";
 import { AngleField, LenField, PartTabs } from "./PartStudio";
 
 const ed = () => useEditor.getState();
@@ -106,7 +110,7 @@ function draftComplete(d: MateDraft | null): d is MateDraft & { mate: AssemblyMa
 export function commitMate(): boolean {
   const d = asmUi().draft; if (!draftComplete(d)) return false;
   const m = d.mate;
-  editAssembly(d.isNew ? `Add ${m.name}` : `Edit ${m.name}`, (a) => { if (d.isNew) a.mates.push(m); else a.mates[d.index] = m; });
+  editAssembly(d.isNew ? `Add ${m.name}` : `Edit ${m.name}`, (a) => { if (d.isNew) a.mates.push(m); else a.mates[d.index] = m; settleLoops(a); });
   asmUi().set({ draft: null, picking: null, mateSel: m.id });
   return true;
 }
@@ -117,7 +121,7 @@ export function pickSide(p: AsmPick): string | null {
   const other = side === "a" ? d.mate.b : d.mate.a;
   if (other && other.instance === p.instance) return "Pick a face or edge on a different part";
   const c = p.kind === "edge" ? connectorFromEdge(p.body, p.index) : connectorFromFace(p.body, p.index, p.local);
-  if (!c) return "Pick a flat face, a cylinder, or a round edge";
+  if (!c) return "Pick a flat face, a cylinder, a sphere, or a round edge";
   const mate = { ...d.mate, [side]: { instance: p.instance, connector: c } };
   const next = side === "a" && !mate.b ? "b" : null;
   s.set({ draft: { ...d, mate }, picking: next });
@@ -192,17 +196,22 @@ export async function sendAssemblyTo3D(): Promise<boolean> {
     // Names in the file follow assemblyItems' order (one per instance with a part).
     let k = 0;
     for (const i of asm.instances) { if (!partOf(i.partId)) continue; nodes[i.id] = items[k++]!.name; rest[i.id] = sol.poses[i.id]!; }
-    // Every revolute/slider mate gets a value so it can be keyed in the 3D inspector.
-    const mates = asm.mates.map((m) => (m.type === "fastened" || m.value ? m : { ...m, value: constant(0) }));
+    // Every motion gets a value so it can be keyed in the 3D inspector.
+    const mates = asm.mates.map((m) => ensureDofs(structuredClone(m)));
     const sent = { path, at: new Date().toISOString(), instances: asm.instances, mates, nodes, rest };
     ed().apply(`Send ${asm.name} to 3D`, (d) => {
       const a = d.assemblies?.find((x) => x.id === asm.id); if (a) a.sent = structuredClone(sent);
       // Objects made from an earlier send follow the new file; their own mate keys are kept.
       for (const sc of d.scenes) for (const o of sc.objects) {
         if (o.kind !== "model" || o.assembly?.sourceId !== asm.id) continue;
-        const own = new Map(o.assembly.mates.map((m) => [m.id, m.value]));
+        const own = new Map(o.assembly.mates.map((m) => [m.id, m]));
         o.mediaId = asset.id;
-        o.assembly = { sourceId: asm.id, instances: structuredClone(sent.instances), mates: structuredClone(sent.mates).map((m) => (own.get(m.id) ? { ...m, value: own.get(m.id) } : m)), nodes: { ...nodes }, rest: structuredClone(rest) };
+        // Keep the object's own values for mates whose type didn't change.
+        const keep = (m: AssemblyMate): AssemblyMate => {
+          const x = own.get(m.id); if (!x || x.type !== m.type) return m;
+          return { ...m, ...(x.value ? { value: x.value } : {}), ...(x.dofs ? { dofs: { ...m.dofs, ...x.dofs } } : {}) };
+        };
+        o.assembly = { sourceId: asm.id, instances: structuredClone(sent.instances), mates: structuredClone(sent.mates).map(keep), nodes: { ...nodes }, rest: structuredClone(rest) };
       }
     });
     asmUi().set({ lastSend: Date.now() });
@@ -243,7 +252,7 @@ export function AssemblyStudio({ asm }: { asm: AssemblyDoc }) {
           <AsmViewport asm={preview} sol={sol} />
           <AnimStrip asm={asm} />
         </div>
-        {draft && <MateDialog asm={asm} />}
+        {draft && <MateDialog asm={asm} sol={sol} />}
       </div>
     </div>
   );
@@ -257,7 +266,7 @@ function AsmToolbar({ asm, parts }: { asm: AssemblyDoc; parts: PartDoc[] }) {
       <button className="cad-tool" data-testid="asm-insert" title="Insert an instance of a Part Studio (I)" onClick={(e) => showContextMenu(e,
         parts.length ? parts.map((p) => ({ label: p.name, onClick: () => insertPart(p.id) })) : [{ label: "Make a Part Studio first", disabled: true, onClick: () => undefined }])}>Insert ▾</button>
       <span className="cad-sep" />
-      {(["fastened", "revolute", "slider"] as const).map((t) => (
+      {MATE_TYPES.map((t) => (
         <button key={t} className="cad-tool" data-testid={`asm-mate-${t}`} title={`${MATE_NAMES[t]} mate (${MATE_KEYS[t]})`} onClick={() => openMate(t)}>{MATE_NAMES[t]}</button>
       ))}
       <span className="cad-sep" />
@@ -276,8 +285,20 @@ function AsmToolbar({ asm, parts }: { asm: AssemblyDoc; parts: PartDoc[] }) {
     </div>
   );
 }
-const MATE_KEYS: Record<MateType, string> = { fastened: "Shift+F", revolute: "Shift+R", slider: "Shift+D" };
-const MATE_ICONS: Record<MateType, string> = { fastened: "⊞", revolute: "↻", slider: "⇕" };
+const MATE_KEYS: Record<MateType, string> = { fastened: "Shift+F", revolute: "Shift+R", slider: "Shift+D", cylindrical: "Shift+C", planar: "Shift+P", ball: "Shift+B" };
+const MATE_ICONS: Record<MateType, string> = { fastened: "⊞", revolute: "↻", slider: "⇕", cylindrical: "◎", planar: "▭", ball: "◉" };
+const MATE_HINTS: Record<MateType, string> = {
+  fastened: "Locks the second part to the first.",
+  revolute: "Turns about the shared axis (blue).",
+  slider: "Slides along the shared axis (blue).",
+  cylindrical: "Turns about and slides along the shared axis (blue), like a pin in a hole.",
+  planar: "Slides across the shared plane and turns in it, like a part resting on a table.",
+  ball: "Turns any way about the shared point. Pick a sphere or a round edge.",
+};
+/** A mate's motion values for display, e.g. "30° · 12 mm". */
+function fmtMate(m: AssemblyMate, v: Partial<Record<MateDof, number>> | undefined, units: AssemblyDoc["units"]): string {
+  return MATE_DOFS[m.type].map((d) => (isAngleDof(d) ? fmtAngle(v?.[d] ?? 0) : fmtLen(v?.[d] ?? 0, units))).join(" · ");
+}
 
 /* ---------------- lists ---------------- */
 
@@ -326,31 +347,34 @@ function MateList({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
   return (
     <div className="cad-features asm-list" data-testid="asm-mates">
       <div className="asm-head">Mates</div>
-      {!asm.mates.length && <div className="cad-hint asm-empty">Join two parts with Fastened, Revolute or Slider.</div>}
+      {!asm.mates.length && <div className="cad-hint asm-empty">Join two parts with a mate: Fastened, Revolute, Slider, Cylindrical, Planar or Ball.</div>}
       {asm.mates.map((m) => {
         const st = sol.status[m.id];
-        const keyed = !!m.value?.keyframes?.length;
-        const onKey = keyed && m.value!.keyframes!.some((k) => Math.abs(k.t - time) < FLICKS_PER_SECOND / 1000);
+        const keyed = mateKeyed(m);
+        const onKey = keyed && mateKeyTimes(m).some((k) => Math.abs(k - time) < FLICKS_PER_SECOND / 1000);
+        const drives = m.drive || keyed;
         return (
           <div key={m.id} className={`cad-feat asm-row ${mateSel === m.id ? "editing" : ""} ${m.suppressed ? "suppressed" : ""} ${st === "conflict" || st === "invalid" ? "error" : ""}`} data-testid="asm-mate-row"
-            title={st === "conflict" ? "Can't be satisfied together with the other mates" : st === "redundant" ? "Already held by the other mates" : `${name(m.a.instance)} ↔ ${name(m.b.instance)}`}
+            title={st === "conflict" ? "Can't be satisfied together with the other mates" : st === "redundant" ? "Already held by the other mates" : `${name(m.a.instance)} ↔ ${name(m.b.instance)}${drives && m.type !== "fastened" ? " · drives" : ""}`}
             onClick={() => asmUi().set({ mateSel: m.id, selected: [] })}
             onDoubleClick={() => openMate(m.type, m.id)}
             onContextMenu={(e) => showContextMenu(e, [
               { label: "Edit", onClick: () => openMate(m.type, m.id) },
               { label: "Rename…", onClick: () => { const n = window.prompt("Mate name", m.name); if (n?.trim()) editAssembly("Rename mate", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) x.name = n.trim(); }); } },
               { label: m.suppressed ? "Unsuppress" : "Suppress", onClick: () => editAssembly(m.suppressed ? "Unsuppress" : "Suppress", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) x.suppressed = !m.suppressed || undefined; }) },
-              ...(keyed ? [{ label: "Remove animation", onClick: () => editAssembly("Remove mate animation", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x?.value) { x.value = { value: sol.values[m.id] ?? x.value.value }; } }) }] : []),
+              ...(m.type !== "fastened" ? [{ label: m.drive ? "Stop driving" : "Drive (keep this value in loops)", onClick: () => editAssembly(m.drive ? "Stop driving" : "Drive mate", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) { x.drive = !m.drive || undefined; settleLoops(a); } }) }] : []),
+              ...(keyed ? [{ label: "Remove animation", onClick: () => editAssembly("Remove mate animation", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) { clearMateKeys(x, sol.dofValues?.[m.id] ?? {}); settleLoops(a); } }) }] : []),
               { separator: true },
               { label: "Delete", onClick: () => { asmUi().set({ mateSel: m.id, selected: [] }); deleteSelection(); } },
             ])}>
             <span className="cad-feat-ico">{MATE_ICONS[m.type]}</span>{m.name}
+            {m.drive && m.type !== "fastened" && <span className="asm-tag" title="Keeps its value when it closes a loop with other mates">drive</span>}
             {(st === "conflict" || st === "invalid") && <span className="cad-feat-err">!</span>}
             <span className="spacer" />
             {m.type !== "fastened" && <>
-              <span className="asm-val">{m.type === "revolute" ? fmtAngle(sol.values[m.id] ?? 0) : fmtLen(sol.values[m.id] ?? 0, asm.units)}</span>
-              <button className={`asm-key ${keyed ? "keyed" : ""} ${onKey ? "on" : ""}`} data-testid="asm-mate-key" title={onKey ? "Remove the key here" : "Key this value at the current time"}
-                onClick={(e) => { e.stopPropagation(); editAssembly("Key mate", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) toggleMateKey(x, sol.values[m.id] ?? 0, time); }); }}>◆</button>
+              <span className="asm-val" data-testid="asm-mate-val">{fmtMate(m, sol.dofValues?.[m.id], asm.units)}</span>
+              <button className={`asm-key ${keyed ? "keyed" : ""} ${onKey ? "on" : ""}`} data-testid="asm-mate-key" title={onKey ? "Remove the key here" : "Key this mate's values at the current time"}
+                onClick={(e) => { e.stopPropagation(); editAssembly("Key mate", (a) => { const x = a.mates.find((q) => q.id === m.id); if (x) toggleMateKey(x, sol.dofValues?.[m.id] ?? {}, time); }); }}>◆</button>
             </>}
           </div>
         );
@@ -372,7 +396,7 @@ function AsmStatus({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
 
 /* ---------------- mate dialog ---------------- */
 
-function MateDialog({ asm }: { asm: AssemblyDoc }) {
+function MateDialog({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
   const draft = useAsm((s) => s.draft)!;
   const picking = useAsm((s) => s.picking);
   const time = useAsm((s) => s.time);
@@ -388,29 +412,45 @@ function MateDialog({ asm }: { asm: AssemblyDoc }) {
       </button>
     );
   };
-  const value = m.value ? evaluate(m.value, time) : 0;
-  const setValue = (v: number) => { const next = structuredClone(m) as AssemblyMate; setMateValue(next, v, time); set({ value: next.value }); };
+  const dofs = MATE_DOFS[m.type];
+  const valueOf = (d: MateDof) => { const tr = dofTrack(m, d); return tr ? evaluate(tr, time) : 0; };
+  const setDof = (d: MateDof, v: number) => { const next = structuredClone(m) as AssemblyMate; setMateDof(next, d, v, time); set({ value: next.value, ...(next.dofs ? { dofs: next.dofs } : {}) }); };
+  const setLimit = (d: MateDof, l: { min: number; max: number } | undefined) => { const next = structuredClone(m) as AssemblyMate; setDofLimit(next, d, l); set({ limits: next.limits, dofLimits: next.dofLimits }); };
+  const field = (d: MateDof, label: string, v: number, on: (v: number) => void, testid?: string) => isAngleDof(d)
+    ? <AngleField key={label} label={label} deg={v} onChange={on} {...(testid ? { testid } : {})} />
+    : <LenField key={label} label={label} mm={v} units={asm.units} onChange={on} {...(testid ? { testid } : {})} allowNegative />;
+  const hasLimits = dofs.some((d) => !!dofLimit(m, d));
+  const keyed = dofs.some((d) => !!dofTrack(m, d)?.keyframes?.length);
+  const closesLoop = !!sol.closing?.includes(m.id);
   return (
     <div className="cad-dialog" data-testid="asm-dialog" onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "SELECT") commitMate(); }}>
       <div className="cad-dialog-head">
         <span className="cad-feat-ico">{MATE_ICONS[m.type]}</span>
         <input className="cad-dialog-name" value={m.name} onChange={(e) => set({ name: e.target.value })} />
       </div>
-      <div className="cad-seg">{(["fastened", "revolute", "slider"] as const).map((t) => (
-        <button key={t} className={m.type === t ? "active" : ""} onClick={() => set({ type: t, ...(t !== "fastened" && !m.value ? { value: constant(0) } : {}) })}>{MATE_NAMES[t]}</button>
+      <div className="cad-seg asm-types">{MATE_TYPES.map((t) => (
+        <button key={t} className={m.type === t ? "active" : ""} data-testid={`asm-type-${t}`} title={MATE_HINTS[t]}
+          onClick={() => { const next = ensureDofs({ ...structuredClone(m), type: t } as AssemblyMate); set({ type: t, value: next.value, ...(next.dofs ? { dofs: next.dofs } : {}) }); }}>{MATE_NAMES[t]}</button>
       ))}</div>
       {slot("a", "First")}
       {slot("b", "Second")}
-      <p className="cad-hint">{m.type === "fastened" ? "Locks the second part to the first." : m.type === "revolute" ? "Turns about the shared axis (blue)." : "Slides along the shared axis (blue)."} Round edges and cylinders give their axis; flat faces their normal.</p>
+      <p className="cad-hint">{MATE_HINTS[m.type]} Round edges and cylinders give their axis; flat faces their normal.</p>
       <label className="cad-check"><input type="checkbox" data-testid="asm-flip" checked={!!m.flip} onChange={(e) => set({ flip: e.target.checked || undefined })} />Flip (faces meet)</label>
-      {m.type === "revolute" && <AngleField label="Angle" deg={value} onChange={setValue} testid="asm-value" />}
-      {m.type === "slider" && <LenField label="Offset" mm={value} units={asm.units} onChange={setValue} testid="asm-value" allowNegative />}
-      {m.type !== "fastened" && (<>
-        <label className="cad-check"><input type="checkbox" checked={!!m.limits} onChange={(e) => set({ limits: e.target.checked ? (m.type === "revolute" ? { min: -90, max: 90 } : { min: 0, max: 50 }) : undefined })} />Limits</label>
-        {m.limits && (m.type === "revolute"
-          ? <><AngleField label="Min" deg={m.limits.min} onChange={(min) => set({ limits: { ...m.limits!, min } })} /><AngleField label="Max" deg={m.limits.max} onChange={(max) => set({ limits: { ...m.limits!, max } })} /></>
-          : <><LenField label="Min" mm={m.limits.min} units={asm.units} onChange={(min) => set({ limits: { ...m.limits!, min } })} allowNegative /><LenField label="Max" mm={m.limits.max} units={asm.units} onChange={(max) => set({ limits: { ...m.limits!, max } })} allowNegative /></>)}
-        {(m.value?.keyframes?.length ?? 0) > 0 && <p className="cad-hint">Animated: changing the value keys it at {flicksToSeconds(time).toFixed(2)} s.</p>}
+      {dofs.map((d, i) => field(d, dofLabel(m.type, d), valueOf(d), (v) => setDof(d, v), i === 0 ? "asm-value" : `asm-value-${d}`))}
+      {dofs.length > 0 && (<>
+        <label className="cad-check" title="Keep these values when this mate is part of a closed loop; the other mates in the loop move to follow">
+          <input type="checkbox" data-testid="asm-drive" checked={!!m.drive} onChange={(e) => set({ drive: e.target.checked || undefined })} />Drive (keep in loops)
+        </label>
+        <label className="cad-check"><input type="checkbox" checked={hasLimits} onChange={(e) => { const next = structuredClone(m) as AssemblyMate; for (const d of dofs) setDofLimit(next, d, e.target.checked ? defaultLimits(d) : undefined); set({ limits: next.limits, dofLimits: next.dofLimits }); }} />Limits</label>
+        {hasLimits && dofs.map((d) => {
+          const l = dofLimit(m, d) ?? defaultLimits(d); const n = dofs.length > 1 ? `${dofLabel(m.type, d)} ` : "";
+          return <div key={d} className="asm-limits">
+            {field(d, `${n}min`, l.min, (min) => setLimit(d, { ...l, min }))}
+            {field(d, `${n}max`, l.max, (max) => setLimit(d, { ...l, max }))}
+          </div>;
+        })}
+        {closesLoop && !m.drive && <p className="cad-hint" data-testid="asm-loop-hint">This mate closes a loop, so its values follow the other mates. Tick Drive to set them here instead.</p>}
+        {keyed && <p className="cad-hint">Animated: changing a value keys it at {flicksToSeconds(time).toFixed(2)} s.</p>}
       </>)}
       <div className="cad-dialog-foot">
         <button className="btn" onClick={() => asmUi().set({ draft: null, picking: null })}>Cancel</button>
@@ -515,7 +555,7 @@ function AnimStrip({ asm }: { asm: AssemblyDoc }) {
   const time = useAsm((s) => s.time);
   const playing = useAsm((s) => s.playing);
   const dur = asm.duration ?? 5 * FLICKS_PER_SECOND;
-  const keys = useMemo(() => [...new Set(asm.mates.flatMap((m) => (m.suppressed ? [] : m.value?.keyframes?.map((k) => k.t) ?? [])))].sort((a, b) => a - b), [asm]);
+  const keys = useMemo(() => [...new Set(asm.mates.flatMap((m) => (m.suppressed ? [] : mateKeyTimes(m))))].sort((a, b) => a - b), [asm]);
   const seek = (t: number) => asmUi().set({ time: Math.max(0, Math.min(dur, Math.round(t))) });
   const prevKey = () => { const k = [...keys].reverse().find((x) => x < time - 1); if (k !== undefined) seek(k); };
   const nextKey = () => { const k = keys.find((x) => x > time + 1); if (k !== undefined) seek(k); };
@@ -566,6 +606,9 @@ function useAsmKeys() {
     if (combo === "shift+f") { openMate("fastened"); return true; }
     if (combo === "shift+r") { openMate("revolute"); return true; }
     if (combo === "shift+d") { openMate("slider"); return true; }
+    if (combo === "shift+c") { openMate("cylindrical"); return true; }
+    if (combo === "shift+p") { openMate("planar"); return true; }
+    if (combo === "shift+b") { openMate("ball"); return true; }
     if (combo === "f") { s.set({ fitNonce: Date.now() }); return true; }
     if (combo === "shift+7") { s.set({ view: { nonce: Date.now(), dir: "iso" } }); return true; }
     if (combo === "space") { s.set({ playing: !s.playing }); return true; }
