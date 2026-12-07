@@ -10,6 +10,7 @@ import { modelInfo } from "../../src/scene/model-loader";
 import { loadModelFile } from "../../src/scene/scene-module";
 import { SceneGraph, applyRenderSettings, prepareCamera } from "../../src/scene/scene-graph";
 import { applyTalkMotion, speechEnvelope, talkBones } from "../../../../apps/desktop/src/renderer/model/posing";
+import { evaluate } from "@apex/contract";
 
 const F = 705_600_000, SR = 16000, BPS = 100;
 const out: Record<string, unknown> = {};
@@ -95,11 +96,15 @@ function syllable(f1: number, f2: number, sec: number, amp: number): Float32Arra
     const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
     g.update(0); root.updateMatrixWorld(true);
     const hp = headObj.getWorldPosition(new THREE.Vector3());
-    const frame = (c: THREE.PerspectiveCamera) => { c.position.set(hp.x + 0.9, hp.y + 0.05, hp.z + 1.5); c.lookAt(hp.x, hp.y - 0.12, hp.z); };
+    const frame = (c: THREE.PerspectiveCamera) => { c.position.set(hp.x + 1.1, hp.y + 0.05, hp.z + 0.25); c.lookAt(hp.x, hp.y - 0.05, hp.z); };
     for (const [i, [label, s]] of times.entries()) {
       g.update(Math.round(s * F)); applyRenderSettings(r, scene, Math.round(s * F)); frame(cam); prepareCamera(cam, W, H);
       r.render(g.scene, cam); sg.drawImage(canvas, (i % 4) * W, Math.floor(i / 4) * H);
       sg.fillStyle = "#fff"; sg.font = "bold 20px sans-serif"; sg.fillText(label, (i % 4) * W + 10, Math.floor(i / 4) * H + 26);
+      // Head rotation at this frame, degrees from rest (nod X · turn Y · tilt Z).
+      const hr = evaluate(obj.poses[tb.head].rotation, Math.round(s * F)) as number[];
+      sg.fillStyle = "rgba(0,0,0,0.55)"; sg.fillRect((i % 4) * W, Math.floor(i / 4) * H + H - 34, W, 34);
+      sg.fillStyle = "#fff"; sg.font = "16px monospace"; sg.fillText(`nod ${hr[0]!.toFixed(1)}° turn ${hr[1]!.toFixed(1)}° tilt ${hr[2]!.toFixed(1)}°`, (i % 4) * W + 8, Math.floor(i / 4) * H + H - 12);
     }
     await fetch("/upload/talk-sheet.png", { method: "POST", body: await sheet.convertToBlob({ type: "image/png" }) });
 

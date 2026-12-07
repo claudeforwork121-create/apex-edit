@@ -38,7 +38,7 @@ const SIDE_PAIRS: [RegExp, string][] = [
   [/left/g, "right"], [/right/g, "left"], [/Left/g, "Right"], [/Right/g, "Left"], [/LEFT/g, "RIGHT"], [/RIGHT/g, "LEFT"],
 ];
 /** Bone name without rig prefixes and exporter suffixes ("mixamorig_LeftHand_013" → "LeftHand"). */
-export const canonicalBone = (name: string): string => name.replace(/^(mixamorig\d*[:_]|armature[|:]|bip0?1[ _])/i, "").replace(/(_\d+)+$/, "");
+export const canonicalBone = (name: string): string => name.replace(/^(mixamorig\d*[:_]?|armature[|:]|bip0?1[ _])/i, "").replace(/(_\d+)+$/, "");
 
 /** Name of the bone on the other side (Left↔Right, _L↔_R, .L↔.R, L_↔R_), or null. */
 export function mirrorName(name: string, all: string[]): string | null {

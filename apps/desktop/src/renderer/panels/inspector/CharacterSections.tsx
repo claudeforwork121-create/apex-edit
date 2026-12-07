@@ -14,6 +14,7 @@ import {
   usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
   lipSyncTarget, speechEnvelope, applyLipSync, talkBones, applyTalkMotion, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
+import { applyFullBody, applySpeechGestures, FULL_BODY } from "../../model/body-motion";
 import { analyzeVisemes, applyVisemes, gateCurves, morphCurves, speakerGate, visemeRig } from "../../model/visemes";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
@@ -100,6 +101,7 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
 export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObject; scene: Scene3D; asset: MediaAsset | undefined; ctx: PropContext; apply: Apply }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gestures, setGestures] = useState(0);
   const seq = useEditor((s) => activeSequence(s));
   const projectMedia = useEditor((s) => s.project.media);
   const tol = frameDuration(seq.settings.fps) / 2;
@@ -134,7 +136,7 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
         return sc ? Math.round(sc.sceneIn + tl - sc.start) : null;
       };
       const rig = visemeRig(morphs);
-      let n = 0;
+      let n = 0; let gestureErr: string | null = null;
       // Only this character's lines, when speakers were detected and one is chosen for them.
       const segs = obj.speaker !== undefined ? projectMedia.find((m) => m.id === ac.mediaId)?.speakers?.segments : undefined;
       const who = obj.speaker !== undefined ? projectMedia.find((m) => m.id === ac.mediaId)?.speakers?.names[obj.speaker] ?? `Speaker ${obj.speaker + 1}` : null;
@@ -151,9 +153,11 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           const o = objIn(d, scene.id, obj.id);
           if (o?.kind !== "model") return;
           n = applyVisemes(o, curves, (i) => sceneTimeOf(frameSrc(i)));
+          const env = new Float32Array(curves.values().next().value?.length ?? 0);
+          for (const c of curves.values()) for (let i = 0; i < env.length; i++) env[i] = Math.max(env[i]!, c[i]!);
+          if (gestures > 0) { const g = applySpeechGestures(o, asset?.model?.bones ?? [], env, BPS, (i) => sceneTimeOf(frameSrc(i)), gestures); if (typeof g === "number") n += g; else gestureErr = g.error; }
           if (hardFace) {
-            const tb = talkBones(bones); const env = new Float32Array(curves.values().next().value?.length ?? 0);
-            for (const c of curves.values()) for (let i = 0; i < env.length; i++) env[i] = Math.max(env[i]!, c[i]!);
+            const tb = talkBones(bones);
             let seed = 7; for (const ch of obj.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
             if (tb) n += applyTalkMotion(o, tb, env, BPS, (i) => sceneTimeOf(frameSrc(i)), seed);
           }
@@ -171,10 +175,12 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           if (o?.kind !== "model") return;
           // No face to move (helmet, mask, robot): perform the line with the head, neck and chest instead.
           n = tb ? applyTalkMotion(o, tb, env, BPS, (i) => sceneTimeOf((i / BPS) * F), seed) : applyLipSync(o, target, env, (i) => sceneTimeOf((i / BPS) * F));
+          if (gestures > 0) { const g = applySpeechGestures(o, asset?.model?.bones ?? [], env, BPS, (i) => sceneTimeOf((i / BPS) * F), gestures); if (typeof g === "number") n += g; else gestureErr = g.error; }
         });
         st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes` : "No speech found in that clip",
           target.kind === "head" ? "No face to animate, so the head nods on stressed words and turns per phrase, with the neck and chest following." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""} (it has no separate vowel shapes, so the mouth follows loudness).`);
       }
+      if (gestureErr) st.toast("warning", "Hand gestures", gestureErr);
     } catch (e) {
       st.toast("error", "Lip-sync failed", e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -208,6 +214,13 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           </Row>
         );
       })()}
+      {(asset?.model?.bones?.length ?? 0) > 0 && (
+        <Row label="Hand gestures">
+          <select className="input" style={{ flex: 1 }} value={gestures} onChange={(e) => setGestures(Number(e.target.value))} title="Arms and hands move with the speech when you lip-sync">
+            <option value={0}>Off</option><option value={1}>Natural</option><option value={2}>Animated</option><option value={3}>Theatrical</option>
+          </select>
+        </Row>
+      )}
       <Row label="Lip-sync to">
         <select className="input" style={{ flex: 1 }} value="" disabled={busy || !audioClips.length} onChange={(e) => { if (e.target.value) void lipSync(e.target.value); }}>
           <option value="">{busy ? "Analysing…" : audioClips.length ? "Choose a voice clip…" : "No audio under this scene"}</option>
@@ -261,6 +274,16 @@ export function BodyLanguageSection({ asset, ctx, apply }: { obj: ModelObject; a
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {BODY_PRESETS.map((p) => (
           <button key={p.id} className="btn" onClick={() => apply(p.label, (o) => { applyBodyPreset(o, bones, p.id, ctx.local); })}>{p.label}</button>
+        ))}
+      </div>
+      <div className="muted" style={{ fontSize: 11, margin: "8px 0 6px" }}>Full-body motions (whole skeleton, feet kept on the floor):</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {FULL_BODY.map((p) => (
+          <button key={p.id} className="btn" data-testid={`fullbody-${p.id}`} onClick={() => {
+            let err: string | null = null;
+            apply(p.label, (o) => { const r = applyFullBody(o, asset?.model?.bones ?? [], p.id, ctx.local); if (typeof r !== "number") err = r.error; });
+            if (err) useEditor.getState().toast("warning", p.label, err);
+          }}>{p.label}</button>
         ))}
       </div>
     </Section>

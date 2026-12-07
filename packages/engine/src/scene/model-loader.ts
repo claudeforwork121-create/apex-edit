@@ -40,10 +40,10 @@ export function modelInfo(format: Model3DFormat, m: LoadedModel): Model3DInfo {
     const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const mat of mats) materials.add(mat.uuid);
   });
-  const bones: { name: string; parent?: string }[] = [];
+  const bones: { name: string; parent?: string; pos?: [number, number, number]; rot?: [number, number, number, number] }[] = [];
   const morphs = new Set<string>();
   m.root.traverse((o) => {
-    if ((o as THREE.Bone).isBone && o.name) bones.push({ name: o.name, ...((o.parent as THREE.Bone | null)?.isBone && o.parent!.name ? { parent: o.parent!.name } : {}) });
+    if ((o as THREE.Bone).isBone && o.name) bones.push({ name: o.name, ...((o.parent as THREE.Bone | null)?.isBone && o.parent!.name ? { parent: o.parent!.name } : {}), pos: [o.position.x, o.position.y, o.position.z], rot: [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w] });
     const dict = (o as THREE.Mesh).morphTargetDictionary;
     if (dict) for (const k of Object.keys(dict)) morphs.add(k);
   });

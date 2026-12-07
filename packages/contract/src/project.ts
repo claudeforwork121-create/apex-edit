@@ -81,7 +81,8 @@ export interface Model3DInfo {
   animations: { name: string; duration: Flicks }[];
   hasSkeleton: boolean;
   /** Bone names (skinned rigs), parents first. */
-  bones?: { name: string; parent?: string }[];
+  /** `pos`/`rot`: rest position and rotation (quaternion x, y, z, w) in the parent's space, so motions can aim limbs on any rig. */
+  bones?: { name: string; parent?: string; pos?: Vec3; rot?: [number, number, number, number] }[];
   /** Blend-shape / morph-target names (face expressions, visemes). */
   morphTargets?: string[];
   /** CAD formats: parts in the assembly tree (STEP/IGES), else empty. */
