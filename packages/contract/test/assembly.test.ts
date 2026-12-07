@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assemblyDof, composePose, connectorPose, eulerFromQuat, invertPose, poseDistance, quatFromAxisAngle, quatFromEuler, rotateVec,
-  solveAssembly, transformPoint, FLICKS_PER_SECOND, jointPose, measureJoint, MATE_DOFS,
+  solveAssembly, transformPoint, dragAssembly, FLICKS_PER_SECOND, jointPose, measureJoint, MATE_DOFS,
   type AssemblyDoc, type AssemblyInstance, type AssemblyMate, type MateConnector, type RigidPose, type Vec3,
 } from "../src";
 
@@ -259,3 +259,100 @@ describe("closed loops", () => {
   });
 });
 
+
+describe("dragAssembly (drag a mated part)", () => {
+  const rev = (id: string, ia: string, oa: Vec3, ib: string, ob: Vec3, value = 0, extra: Partial<AssemblyMate> = {}): AssemblyMate =>
+    ({ id, name: id, type: "revolute", a: { instance: ia, connector: conn(oa) }, b: { instance: ib, connector: conn(ob) }, value: { value }, ...extra });
+  /** Write a drag's values back as plain values (what the UI does without keyframes). */
+  const apply = <T extends { instances: AssemblyInstance[]; mates: AssemblyMate[] }>(asm: T, values: Record<string, Partial<Record<string, number>>>): T => ({
+    ...asm,
+    mates: asm.mates.map((m) => {
+      const v = values[m.id]; if (!v) return m;
+      const first = MATE_DOFS[m.type][0]!; const out = { ...m, dofs: { ...m.dofs } };
+      for (const [d, x] of Object.entries(v)) { if (d === first) out.value = { value: x! }; else (out.dofs as Record<string, { value: number }>)[d] = { value: x! }; }
+      return out;
+    }),
+  });
+
+  it("a hinged arm turns so its tip lands on the target (or as near as the circle allows)", () => {
+    const asm = { instances: [inst("base", I, true), inst("arm")], mates: [rev("h", "base", [0, 0, 0], "arm", [0, 0, 0])] };
+    const th = (40 * Math.PI) / 180;
+    const r = dragAssembly(asm, 0, "arm", [50, 0, 0], [50 * Math.cos(th), 50 * Math.sin(th), 0])!;
+    expect(r.values.h!.rz).toBeCloseTo(40, 3);
+    expect(r.error).toBeLessThan(1e-3);
+    // Off the circle (and off its plane): the nearest angle, 90° here.
+    const far = dragAssembly(asm, 0, "arm", [50, 0, 0], [0, 200, 30])!;
+    expect(far.values.h!.rz).toBeCloseTo(90, 3);
+    expect(far.error).toBeCloseTo(Math.hypot(150, 30), 2);
+    // Limits hold.
+    const lim = dragAssembly({ ...asm, mates: [{ ...asm.mates[0]!, limits: { min: -20, max: 25 } }] }, 0, "arm", [50, 0, 0], [0, 50, 0])!;
+    expect(lim.values.h!.rz).toBeCloseTo(25, 9);
+  });
+
+  it("a slider moves by the drag's component along its axis", () => {
+    const slide: AssemblyMate = { id: "s", name: "s", type: "slider", a: { instance: "g", connector: conn([0, 0, 0], [1, 0, 0], [0, 1, 0]) }, b: { instance: "car", connector: conn([0, 0, 0], [1, 0, 0], [0, 1, 0]) }, value: { value: 10 } };
+    const r = dragAssembly({ instances: [inst("g", I, true), inst("car")], mates: [slide] }, 0, "car", [5, 0, 0], [42, 17, -3])!;
+    expect(r.values.s!.tz).toBeCloseTo(37, 3);
+    expect(r.error).toBeCloseTo(Math.hypot(17, 3), 3);
+  });
+
+  it("a two-link chain reaches a point (elbow and shoulder both turn) and stays on its elbow side", () => {
+    const asm = { instances: [inst("g", I, true), inst("upper"), inst("fore")], mates: [rev("sh", "g", [0, 0, 0], "upper", [0, 0, 0], 20), rev("el", "upper", [60, 0, 0], "fore", [0, 0, 0], 40)] };
+    let cur = asm;
+    // Drag in small steps along a path, the way pointer moves arrive.
+    for (let k = 1; k <= 10; k++) {
+      const target: Vec3 = [80 - k * 3, 20 + k * 4, 0];
+      const r = dragAssembly(cur, 0, "fore", [40, 0, 0], target)!;
+      expect(r.error).toBeLessThan(1e-3);
+      cur = apply(cur, r.values);
+      expect(evalOf(cur.mates[1]!)).toBeGreaterThan(0); // elbow keeps bending the same way
+    }
+  });
+
+  it("four-bar: dragging the coupler moves the crank and rocker with the loop kept closed", () => {
+    const A = 40, B = 120, C = 80, G = 100;
+    const base = solveAssembly({
+      instances: [inst("ground", I, true), inst("crank"), inst("coupler"), inst("rocker")],
+      mates: [rev("m1", "ground", [0, 0, 0], "crank", [0, 0, 0], 60), rev("m2", "crank", [A, 0, 0], "coupler", [0, 0, 0], 30), rev("m3", "coupler", [B, 0, 0], "rocker", [0, 0, 0], -150), rev("m4", "rocker", [C, 0, 0], "ground", [G, 0, 0])],
+    });
+    // Start from a settled, closed configuration.
+    let asm = apply({
+      instances: [inst("ground", I, true), inst("crank"), inst("coupler"), inst("rocker")],
+      mates: [rev("m1", "ground", [0, 0, 0], "crank", [0, 0, 0], 60), rev("m2", "crank", [A, 0, 0], "coupler", [0, 0, 0], 30), rev("m3", "coupler", [B, 0, 0], "rocker", [0, 0, 0], -150), rev("m4", "rocker", [C, 0, 0], "ground", [G, 0, 0])],
+    }, base.dofValues as Record<string, Partial<Record<string, number>>>);
+    const mid: Vec3 = [B / 2, 0, 0];
+    const start = transformPoint(solveAssembly(asm).poses.coupler!, mid);
+    let crank0 = evalOf(asm.mates[0]!);
+    for (let k = 1; k <= 8; k++) {
+      const target: Vec3 = [start[0] + k * 2, start[1] + k * 1.5, 0];
+      const r = dragAssembly(asm, 0, "coupler", mid, target)!;
+      expect(r.closed).toBe(true);
+      expect(r.values.m1).toBeDefined();
+      asm = apply(asm, r.values);
+      const sol = solveAssembly(asm);
+      for (const id of ["m2", "m3", "m4"]) expect(sol.status[id]).toBe("ok");
+      // The re-solved assembly shows what the drag showed (the stored values are already closed).
+      expect(poseDistance(sol.poses.coupler!, r.poses.coupler!).mm).toBeLessThan(1e-4);
+      // One degree of freedom: the point follows its coupler curve, so it lands on the curve's
+      // nearest point to the target. Turning the crank either way from there only gets further.
+      const got = transformPoint(sol.poses.coupler!, mid);
+      const d0 = Math.hypot(got[0] - target[0], got[1] - target[1]);
+      expect(d0).toBeCloseTo(r.error, 3);
+      for (const dd of [-0.5, 0.5]) {
+        const turned = solveAssembly({ ...asm, mates: asm.mates.map((m) => (m.id === "m1" ? { ...m, value: { value: evalOf(m) + dd }, drive: true } : m)) });
+        const p = transformPoint(turned.poses.coupler!, mid);
+        expect(Math.hypot(p[0] - target[0], p[1] - target[1])).toBeGreaterThan(d0 - 1e-6);
+      }
+      expect(evalOf(asm.mates[0]!)).not.toBe(crank0); crank0 = evalOf(asm.mates[0]!);
+    }
+  });
+
+  it("floating, fixed and fastened-only parts aren't dragged through mates", () => {
+    const fast: AssemblyMate = { id: "f", name: "f", type: "fastened", a: { instance: "g", connector: conn([0, 0, 0]) }, b: { instance: "b", connector: conn([0, 0, 0]) } };
+    expect(dragAssembly({ instances: [inst("g", I, true), inst("b")], mates: [fast] }, 0, "b", [0, 0, 0], [5, 0, 0])).toBeNull();
+    expect(dragAssembly({ instances: [inst("g", I, true), inst("free")], mates: [] }, 0, "free", [0, 0, 0], [5, 0, 0])).toBeNull();
+    const hinge = rev("h", "g", [0, 0, 0], "b", [0, 0, 0]);
+    expect(dragAssembly({ instances: [inst("g", I, true), inst("b")], mates: [hinge] }, 0, "g", [0, 0, 0], [5, 0, 0])).toBeNull();
+  });
+});
+const evalOf = (m: AssemblyMate) => m.value?.value ?? 0;

@@ -51,7 +51,16 @@ Not yet: full solver for complex sketches, sketch trim/offset/splines, lofts, sw
   that file carries `ModelObject.assembly` (instances, mates, node names, the placement each instance was written at); the engine's
   scene graph solves the mates at scene time and moves each instance's node by solved · rest⁻¹. The 3D Inspector's **Mates** section
   keys them on the scene timeline (the dope sheet lists them by mate name). Re-sending updates existing objects and keeps their keys.
-- Not yet: dragging a mated part in the view to change its mate values, subassemblies, gear/rack and screw relations.
+- **Dragging mated parts**: drag any part that's held by mates (not the fixed one) and the grabbed point follows the cursor in
+  the view plane as closely as the mates allow; the mates between it and the ground, and every mate on a loop with them, take the
+  new values. `dragAssembly()` in the contract does it: constrained Gauss–Newton steps where the loop-closing mates' linearised
+  residuals are equality constraints (KKT system) and, within them, the grabbed point moves toward the target; steps are capped
+  (a quarter turn, a quarter of the assembly's size) so a drag can't jump to another branch, and a light pull back to the start
+  values picks the smallest change when several motions can do the same thing (a chain of ball joints). Limits hold. A four-bar's
+  coupler point slides along its coupler curve to the curve's nearest point. Each pointer move starts from the last one's values
+  (~1–2 ms a move for a four-bar or a 20-link chain, worst ~18 ms). Keyed mates get a key at the playhead; the whole drag is one undo
+  step ("Drag mates"). Free groups still drag rigidly; Shift/Ctrl-click on a mated part only adds it to the selection.
+- Not yet: subassemblies, gear/rack and screw relations.
 
 ## Shortcuts
 Part: Shift+S sketch · Shift+E extrude · Shift+W revolve · Shift+F fillet · Shift+C chamfer · Shift+L shell · Shift+H hole · Shift+P pattern · F fit · Shift+7 iso · Esc · Enter applies a dialog.
@@ -73,6 +82,7 @@ View: right-drag orbit, middle-drag pan, wheel zoom.
 - `apps/desktop/test/smoke/cad-assembly.json`: insert, drag, revolute mate picked on a hole rim and a pin cylinder, keys, playback, undo,
   STEP export, Send to 3D, scene object with mates and the Inspector section; then a four-bar on a post (from a straight start):
   1 DOF, Drive + 90° in the dialog, the closing mate's hint, keys to 450°, 41 frames all closed with smooth motion, playback, and
-  the ball/cylindrical/planar dialogs.
+  the ball/cylindrical/planar dialogs. `asm6-drag-mates` grabs the coupler's middle and drags it: the crank turns, the loop stays
+  closed, one undo restores it, a drag on the keyed crank adds a key at the playhead, and the fixed base doesn't move.
 - Academy lesson "A moving linkage" (`cad-linkage`): every step's Show me passes in `test/smoke/academy.json`.
 - In-app UI flows: `apps/desktop/test/smoke/cad-part.json` and `cad-part-2.json` (run with `APEX_SMOKE=<dir> APEX_SMOKE_SCRIPT=<file> xvfb-run -a electron .`). They draw and dimension sketches with real pointer and key events, build features through the dialogs and check volumes against closed-form values and the STEP read-back.

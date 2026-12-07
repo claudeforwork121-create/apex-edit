@@ -1,7 +1,8 @@
 /**
  * Three.js view for assemblies: each instance is a group placed by the solved pose, holding its
  * Part Studio's meshes and B-rep edges. Picks faces and edges per instance (in part space, for
- * mate connectors), draws connector triads, and moves floating instances in the view plane.
+ * mate connectors), draws connector triads, and gives view-plane points for dragging parts
+ * (floating ones rigidly, mated ones through their mates).
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -174,6 +175,11 @@ export class AsmView {
 
   /** Instance under the cursor. */
   pickInstance(cx: number, cy: number): Id | null { return this.rayFace(cx, cy)?.instance ?? null; }
+
+  /** Point under the cursor on an instance: part space (for dragging it through its mates) and world. */
+  pickPoint(cx: number, cy: number): { instance: Id; local: Vec3; world: Vec3 } | null {
+    const f = this.rayFace(cx, cy); return f ? { instance: f.instance, local: f.local, world: [f.world.x, f.world.y, f.world.z] } : null;
+  }
 
   /** Edge within 6 px (unless hidden behind a nearer face) wins over the face under the cursor. */
   pick(cx: number, cy: number): AsmPick | null {

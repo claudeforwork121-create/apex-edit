@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import {
-  assemblyDof, evaluate, FLICKS_PER_SECOND, flicksToSeconds, isAngleDof, MATE_DOFS, secondsToFlicks, solveAssembly,
+  assemblyDof, dragAssembly, evaluate, FLICKS_PER_SECOND, flicksToSeconds, isAngleDof, MATE_DOFS, secondsToFlicks, solveAssembly,
   type AssemblyDoc, type AssemblyMate, type CadAssemblyItem, type CadBuildResult, type Flicks, type Id, type MateDof, type MateSide, type MateType, type PartDoc, type Vec3,
 } from "@apex/contract";
 import { useEditor } from "../../state/store";
@@ -474,7 +474,8 @@ function AsmViewport({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
   const nBuilds = useAsm((s) => s.builds);
   const [hover, setHover] = useState<AsmPick | null>(null);
   const [tick, setTick] = useState(0);
-  const drag = useRef<{ id: Id; start: Vec3; from: Vec3; moved: boolean } | null>(null);
+  /** Floating groups move rigidly; mated parts move through their mates (grab point in part space). */
+  const drag = useRef<{ kind: "free"; id: Id; start: Vec3; from: Vec3; moved: boolean } | { kind: "mates"; id: Id; grab: Vec3; start: Vec3; moved: boolean } | null>(null);
 
   useEffect(() => {
     const v = new AsmView(host.current!); view.current = v;
@@ -512,20 +513,46 @@ function AsmViewport({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
       const err = pickSide(p); if (err) ed().toast("warning", err);
       return;
     }
-    const id = v.pickInstance(e.clientX, e.clientY);
-    if (!id) { asmUi().set({ selected: [], mateSel: null }); return; }
+    const hit0 = v.pickPoint(e.clientX, e.clientY);
+    const id = hit0?.instance ?? null;
+    if (!hit0 || !id) { asmUi().set({ selected: [], mateSel: null }); return; }
     const s = asmUi();
     asmUi().set({ mateSel: null, selected: e.shiftKey || e.ctrlKey || e.metaKey ? (s.selected.includes(id) ? s.selected.filter((x) => x !== id) : [...s.selected, id]) : [id] });
     // Free instances drag in the view plane.
     if (sol.floating.includes(id) && !asm.instances.find((i) => i.id === id)?.fixed) {
       const root = sol.rootOf[id]!; const at = sol.poses[root]!.p;
       const hit = v.viewPlaneHit(e.clientX, e.clientY, at);
-      if (hit) { drag.current = { id: root, start: hit, from: [...asm.instances.find((i) => i.id === root)!.pose.p] as Vec3, moved: false }; ed().beginGesture(); }
+      if (hit) { drag.current = { kind: "free", id: root, start: hit, from: [...asm.instances.find((i) => i.id === root)!.pose.p] as Vec3, moved: false }; ed().beginGesture(); }
+      return;
     }
+    // Mated parts drag through their mates: the grabbed point follows the cursor in the view
+    // plane as closely as the mates allow (Onshape-style), loops stay closed.
+    if (sol.grounded.includes(id) && !asm.instances.find((i) => i.id === id)?.fixed && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      drag.current = { kind: "mates", id, grab: hit0.local, start: hit0.world, moved: false }; ed().beginGesture();
+    }
+  };
+  const dragMates = (d: { id: Id; grab: Vec3 }, target: Vec3): boolean => {
+    const asmId = asm.id; const cur = ed().project.assemblies?.find((x) => x.id === asmId); if (!cur) return false;
+    const t = asmUi().time;
+    const r = dragAssembly(cur, t, d.id, d.grab, target);
+    if (!r || !Object.keys(r.values).length) return false;
+    ed().applyTransient((dd) => {
+      const a = dd.assemblies?.find((x) => x.id === asmId); if (!a) return;
+      for (const [mid, vals] of Object.entries(r.values)) {
+        const m = a.mates.find((x) => x.id === mid); if (!m) continue;
+        for (const [dof, v] of Object.entries(vals)) setMateDof(m, dof as MateDof, v!, t);
+      }
+    });
+    return true;
   };
   const onMove = (e: React.PointerEvent) => {
     const v = view.current; if (!v) return;
     const d = drag.current;
+    if (d?.kind === "mates") {
+      const hit = v.viewPlaneHit(e.clientX, e.clientY, d.start); if (!hit) return;
+      if (dragMates(d, hit)) d.moved = true;
+      return;
+    }
     if (d) {
       const hit = v.viewPlaneHit(e.clientX, e.clientY, d.start); if (!hit) return;
       d.moved = true;
@@ -538,12 +565,15 @@ function AsmViewport({ asm, sol }: { asm: AssemblyDoc; sol: Sol }) {
     const p = asmUi().draft ? v.pick(e.clientX, e.clientY) : null;
     if (p?.instance !== hover?.instance || p?.index !== hover?.index || p?.kind !== hover?.kind) setHover(p);
   };
-  const onUp = () => { const d = drag.current; if (!d) return; drag.current = null; if (d.moved) ed().commitGesture("Move instance"); else ed().cancelGesture(); };
+  const onUp = () => {
+    const d = drag.current; if (!d) return; drag.current = null;
+    if (d.moved) ed().commitGesture(d.kind === "mates" ? "Drag mates" : "Move instance"); else ed().cancelGesture();
+  };
 
   return (
-    <div className="cad-viewport" ref={host} data-testid="asm-viewport" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onContextMenu={(e) => e.preventDefault()}>
+    <div className="cad-viewport" ref={host} data-testid="asm-viewport" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={(e) => e.preventDefault()}>
       <div className="cad-status subtle">
-        {draft ? "Click a flat face, a cylinder or a round edge on each part" : "Click to select · drag free parts to move them · right-drag orbit · middle-drag pan · wheel zoom"}
+        {draft ? "Click a flat face, a cylinder or a round edge on each part" : "Click to select · drag a part to move it (mated parts move along their mates) · right-drag orbit · middle-drag pan · wheel zoom"}
       </div>
     </div>
   );

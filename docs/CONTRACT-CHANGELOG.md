@@ -108,3 +108,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## Dec 7 — collisions between models (engine account)
 - `ModelObject.collision?: ModelCollision` (`{ enabled, shape: CollisionShape }`, shape "auto" | "bones" | "box" | "sphere" | "capsule" | "convex" | "mesh"). Absent = collides, "auto".
 - `Scene3D.physics.modelsCollide?: boolean` (default true): dragged/posed models stop at contact (Alt passes through); in the physics bake every non-simulated model is a moving collider (bone capsules for rigged characters).
+## 2026-12-07 — CAD phase 3: dragging mated parts (check-in)
+- New `dragAssembly(asm, t, instance, grab, target, opts?)` and `AssemblyDragResult` (`values` per mate and motion, `poses`, `error` in mm, `closed`): the mate values that bring a point on a part as close as the mates allow to a target, with loops kept closed and limits held. Returns null for fixed, floating or fastened-only parts.
+- Internal only: `solveAssembly()` now wraps a `solveCore()` that also returns the mate tree; its results are unchanged.

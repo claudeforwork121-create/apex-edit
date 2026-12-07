@@ -11,6 +11,8 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Done
 - Dec 7 (engine account, live): collisions between all models — viewport drags stop at contact and slide (Alt passes through), pose pulls stop limbs at other models and the floor, physics bake treats every plain model as a moving collider (skin-sized capsules on bones). Inspector: Collides + shape per model, Models collide per scene. Tests: collisions.test.ts, e2e-collide. Next: soft bodies + property brush.
+- CAD phase 3, part 2 (Dec 7, check-in): drag mated parts in the assembly view. The grabbed point follows the cursor as closely as the mates allow; the mates from the part to the ground and every mate on a loop with them take new values (contract `dragAssembly`: constrained Gauss–Newton with the loop residuals as KKT equality constraints, capped steps so a drag stays on its branch, a light pull to the start values for redundant chains, limits held; ~1–2 ms a pointer move). Keyed mates get a key at the playhead; one undo step. Tests: 5 contract cases (hinge incl. off-circle and limits, slider projection, two-link reach along a path keeping the elbow side, four-bar coupler drag lands on the nearest coupler-curve point with the loop closed, null cases) and smoke step `asm6-drag-mates`. Ask Apex and docs/CAD.md updated.
+- Installers (Dec 7, check-in): the macOS job moved to the Intel runner pool (`macos-15-intel`; the arm64 pool failed to pick it up for builds 82–92, so no build since 81 has a dmg). It still builds both arm64 and x64 apps (no native node modules). Re-runs now publish as `build-<n>.<attempt>` instead of failing on the first attempt's tag (that's what made build 91's re-run red). Check the next run's macOS job.
 - Dec 7 (engine account, live): natural joint limits for posing (swing/twist ranges per joint; knees and elbows fold one way; the solver picks the natural bend plane) and pin/unpin any joint (P, Inspector, red diamonds). Tests: ik.test.ts, e2e-ik (fuzz: 120 random pulls, 0° over range). Next: toggleable collisions between models; paintable soft-body stiffness (plan first).
 - Dec 7 (engine account, live): talk motion for faceless characters; face coverings (rigid helmets/visors, soft balaclavas with transferred blend shapes); full-body motions (stand up / sit down cross-legged) and speech-driven hand gestures via an FK aim solver; pull/push IK posing (Move on a joint, feet pinned or free). Next: per-joint angle limits for IK.
 - Installers (Dec 7, check-in): builds 82 and 83 published nothing because GitHub's macOS arm64 runners were too busy to pick up the macOS job ("not acquired by Runner … capacity constraints"), which blocked the release job. The release now publishes whatever built as long as the Windows installer is there, and the notes name the missing platform.
@@ -122,7 +124,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 6. CAD phase 3: drag a mated part to change its mate values by check-in 2026-12-07T21:00Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -131,7 +132,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-6. CAD phase 3 (more mates, closed loops and the Academy lesson done, see Done). Left: drag a mated part in the view to change its mate values (solve for the drag target through the same loop solver), subassemblies (an assembly inserted as an instance), gear/rack and screw relations between mates.
+6. CAD phase 3 (more mates, closed loops, the Academy lesson and dragging mated parts done, see Done). Left: subassemblies (an assembly inserted as an instance), gear/rack and screw relations between mates.
 7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
 5c. Badger-style compositing (from docs/research/badger-analysis.md, Dec 7): text behind the subject (matte from 3D character alpha or person segmentation on footage); sticker/glow outline around a subject with a tracked name label; "Screen" 3D prop that shows any image/clip (signs in hands, TVs, phones, whiteboards), attachable to a bone; list-card, GOOD/BAD NEWS split-card, strike-through and date-label templates; PIP-with-border preset; "pose per beat" (stepped whole-pose keys on markers).
 
