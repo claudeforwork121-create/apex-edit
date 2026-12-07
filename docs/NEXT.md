@@ -103,6 +103,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 CLAIMED 4 (map physics colliders) by check-in 2026-12-06 23:20 UTC
+- CLAIMED 4b (military asset browser) by live session (UI account) 2026-12-07T02:45Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -112,6 +113,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 4. Map library, part 3: physics. Map geometry as static trimesh colliders in the Rapier bake (today ragdolls and props fall through map floors; the smoke test strips physics from its figure for this reason). Skip `userData.lodLevel > 0` meshes (see REQUESTS.md). Engine account (owns physics).
+4b. Asset browser (Charles, Dec 6): an Assets tab in the 3D editor that searches Sketchfab for downloadable CC0/CC-BY military models (weapons, vehicles, aircraft, gear, props, soldiers), downloads them with Charles's own API token, imports them into an asset library with author/licence/link, filters age-restricted and game-ripped uploads, and builds a credits list for CC-BY attribution. Nothing is bundled in the installer.
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
