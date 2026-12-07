@@ -134,7 +134,8 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
     for (const [k, c] of Object.entries(cases)) {
       if (c.stretchMm > 0.5) fails.push(`${k}: bones stretched`);
       // With both feet planted a target out of reach can't be touched: it should lean and crouch and point at it.
-      if (c.reachErrMm > (k === "pullFar" ? 700 : k === "reachDown" ? 10 : 2)) fails.push(`${k}: missed the target`);
+      // pullFar: the target is out of reach with both feet planted; the body leans only as far as balance allows.
+      if (c.reachErrMm > (k === "pullFar" ? 900 : k === "reachDown" ? 10 : 2)) fails.push(`${k}: missed the target`);
       if (c.pinnedFeetMovedMm > 2) fails.push(`${k}: pinned feet moved`);
       if (Math.abs(c.roundTripErrMm - c.reachErrMm) > 2) fails.push(`${k}: pose doesn't survive saving as overrides`);
     }

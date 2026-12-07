@@ -28,6 +28,8 @@ export interface DragState {
   hipsStart: THREE.Vector3;
   /** Natural joint ranges (null = free posing). */
   limits: JointLimits | null;
+  /** Internal: solve the dragged limb only (no leaning, no pulling the body). */
+  limbOnly?: boolean;
 }
 
 /** Topmost bone of the skeleton that `b` belongs to. */
@@ -218,6 +220,69 @@ function pullHips(st: DragState, want: THREE.Vector3, score?: (delta: THREE.Vect
  * pinned feet allow. Returns the bones whose rotation changed and whether the hips moved.
  */
 export function dragJoint(bone: THREE.Bone, target: THREE.Vector3, st: DragState): { changed: Set<THREE.Bone>; hipsMoved: boolean } {
+  // With both feet planted the body can't lean past its balance: if the pull would put the centre
+  // of mass outside the feet, go only as far as balance allows (as if the person stops reaching).
+  const feet = [...st.pins.keys()].filter((b) => isFoot(b.name));
+  if (feet.length < 2 || bone === st.hips) return dragJointRaw(bone, target, st);
+  const bones: THREE.Bone[] = []; st.hips.traverse((o) => { if (isBone(o)) bones.push(o); });
+  const save = () => ({ q: bones.map((b) => b.quaternion.clone()), p: st.hips.position.clone() });
+  const load = (x: { q: THREE.Quaternion[]; p: THREE.Vector3 }) => { bones.forEach((b, i) => b.quaternion.copy(x.q[i]!)); st.hips.position.copy(x.p); st.hips.updateMatrixWorld(true); };
+  const before = save(); const balancedBefore = balanced(st, feet);
+  const from = wp(bone);
+  let r = dragJointRaw(bone, target, st);
+  if (!balancedBefore || balanced(st, feet)) return r;
+  let lo = 0, hi = 1; const changed = new Set(r.changed); let hipsMoved = r.hipsMoved; let good = before;
+  for (let i = 0; i < 10; i++) {
+    const m = (lo + hi) / 2; load(before); r = dragJointRaw(bone, from.clone().lerp(target, m), st);
+    r.changed.forEach((b) => changed.add(b)); hipsMoved ||= r.hipsMoved;
+    if (balanced(st, feet)) { lo = m; good = save(); } else hi = m;
+  }
+  load(good);
+  // From the furthest balanced lean, the limb alone still reaches toward the target (an arm can
+  // point anywhere without tipping the body over).
+  const leaned = save(); const dGood = wp(bone).distanceTo(target);
+  st.limbOnly = true; r = dragJointRaw(bone, target, st); st.limbOnly = false;
+  if (balanced(st, feet) && wp(bone).distanceTo(target) < dGood) r.changed.forEach((b) => changed.add(b)); else load(leaned);
+  return { changed, hipsMoved };
+}
+
+/** Rough share of body mass at each joint (Dempster-style segment masses, by bone name). */
+const MASS: [RegExp, number][] = [
+  [/(finger|thumb|index|middle|ring|pinky|little|toe|end|nub|eye|jaw|tongue|hair)/i, 0],
+  [/hips|pelvis/i, 0.14], [/spine|chest/i, 0.1], [/neck/i, 0.02], [/head/i, 0.07], [/shoulder|clavicle/i, 0.01],
+  [/forearm|lowerarm/i, 0.016], [/hand/i, 0.006], [/arm/i, 0.028], [/upleg|thigh|upperleg/i, 0.1], [/leg|calf|shin/i, 0.046], [/foot/i, 0.015],
+];
+const massOf = (name: string) => { for (const [re, m] of MASS) if (re.test(name)) return m; return 0.01; };
+/** Centre of mass (bones weighted by body mass) over the area between the feet. */
+function balanced(st: DragState, feet: THREE.Bone[]): boolean {
+  const c = new THREE.Vector3(); let n = 0;
+  st.hips.traverse((o) => { if (isBone(o)) { const m = massOf(o.name); if (m > 0) { c.addScaledVector(wp(o), m); n += m; } } });
+  if (!n) return true; c.divideScalar(n);
+  // Support area: the feet (and toes) plus a margin, as a convex region in the ground plane.
+  const pts: THREE.Vector2[] = [];
+  for (const f of feet) { f.traverse((o) => { if (isBone(o)) { const p = wp(o); pts.push(new THREE.Vector2(p.x, p.z)); } }); }
+  return insideHull(new THREE.Vector2(c.x, c.z), pts, 0.06);
+}
+
+function insideHull(p: THREE.Vector2, pts: THREE.Vector2[], margin: number): boolean {
+  if (pts.length < 3) return pts.some((q) => q.distanceTo(p) < margin);
+  // Convex hull (monotone chain), then the point's distance outside it.
+  const s = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: THREE.Vector2[] = []; for (const q of s) { while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop(); lower.push(q); }
+  const upper: THREE.Vector2[] = []; for (const q of [...s].reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop(); upper.push(q); }
+  const hull = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  let inside = true, dist = Infinity;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!, b = hull[(i + 1) % hull.length]!;
+    if (cross(a, b, p) < 0) inside = false;
+    const ab = b.clone().sub(a); const t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-12), 0, 1);
+    dist = Math.min(dist, a.clone().addScaledVector(ab, t).distanceTo(p));
+  }
+  return inside || dist < margin;
+}
+
+function dragJointRaw(bone: THREE.Bone, target: THREE.Vector3, st: DragState): { changed: Set<THREE.Bone>; hipsMoved: boolean } {
   const changed = new Set<THREE.Bone>(); let hipsMoved = false;
   const hips = st.hips; const hipsFrom = wp(hips);
   if (bone === hips) {
@@ -240,8 +305,8 @@ export function dragJoint(bone: THREE.Bone, target: THREE.Vector3, st: DragState
     };
     const reach = () => { const J = [...limb.map(wp), wp(bone)]; return { d: J[0]!.distanceTo(target), L: J.slice(1).reduce((a, p, i) => a + p.distanceTo(J[i]!), 0) }; };
     let r = reach();
-    if (r.d > r.L * 0.99995 && support.length) { bendSupport(support, bone, target, st, changed); r = reach(); }
-    if (r.d > r.L * 0.999 && limb.length) {
+    if (r.d > r.L * 0.99995 && support.length && !st.limbOnly) { bendSupport(support, bone, target, st, changed); r = reach(); }
+    if (r.d > r.L * 0.999 && limb.length && !st.limbOnly) {
       // Pull the body along so the limb root comes within reach.
       const root = wp(limb[0]!); const dir = target.clone().sub(root); const need = dir.length() - r.L * 0.98;
       if (need > 0) hipsMoved = pullHips(st, dir.normalize().multiplyScalar(need), (d) => Math.max(0, root.clone().add(d).distanceTo(target) - r.L * 0.98));
@@ -258,7 +323,7 @@ export function dragJoint(bone: THREE.Bone, target: THREE.Vector3, st: DragState
       }
       // A joint stopped at its limit: let the supporting bones (spine, wrist…) make up the rest.
       const far = (() => { const q = reach(); return q.d > q.L * 0.995; })();
-      for (let k = 0; k < 8 && miss > 1e-3 && far && support.length; k++) {
+      for (let k = 0; k < 8 && miss > 1e-3 && far && support.length && !st.limbOnly; k++) {
         bendSupport(support, bone, target, st, changed, 2); const m = solveLimb(); if (m > miss - 1e-5) { miss = m; break; } miss = m;
       }
     }
