@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./smoke/sketchfab-fixture.json";
-import { ASSET_CATEGORIES, assetFolderName, creditsText, filterAssets, looksRipped, manifestFor, mergeResults, parseSketchfabModel, type AssetEntry } from "../src/renderer/model/assets";
+import { ASSET_CATEGORIES, assetFolderName, looksStylized, minFacesFor, creditsText, filterAssets, looksRipped, manifestFor, mergeResults, parseSketchfabModel, type AssetEntry } from "../src/renderer/model/assets";
 
 describe("asset browser", () => {
   it("keeps only downloadable CC0 / CC-BY models that aren't age-restricted or game rips", () => {
     const kept = fixture.results.map((r) => parseSketchfabModel(r)).filter(Boolean);
-    expect(kept.map((r) => r!.name)).toEqual(["Test rifle", "Public domain crate"]);
+    expect(kept.map((r) => r!.name)).toEqual(["Test rifle", "Public domain crate", "Low poly rifle", "Plasma blaster"]);
     const rifle = kept[0]!;
     expect(rifle).toMatchObject({ license: "by", author: "Smoke Author", staffPick: true, faces: 21000 });
     // A licence hint from the search query fills in when the result has no licence object.
     expect(parseSketchfabModel({ uid: "u1", name: "Crate", user: { username: "bob" } }, "cc0")?.license).toBe("cc0");
     expect(parseSketchfabModel({ uid: "u1", name: "Crate", user: { username: "bob" } })).toBeNull();
+  });
+
+  it("realistic mode drops stylised, sci-fi and too-crude models", () => {
+    const real = { minFaces: 8000 };
+    const names = fixture.results.map((r) => parseSketchfabModel(r, undefined, real)?.name).filter(Boolean);
+    // The CC0 crate has 800 triangles, the low-poly rifle and plasma blaster are filtered by name.
+    expect(names).toEqual(["Test rifle"]);
+    expect(fixture.results.map((r) => parseSketchfabModel(r)?.name).filter(Boolean)).toContain("Low poly rifle");
+    for (const t of ["Low-poly AK", "Stylized tank", "Toy soldier", "Sci-fi rifle", "Lego Humvee", "Voxel M4", "WIP helmet", "Cartoon jeep"]) expect(looksStylized(t), t).toBe(true);
+    for (const t of ["M4A1 carbine", "T-72B3 main battle tank", "Ops-Core FAST helmet", "AN/PVS-31", "HMMWV M1151", "Cybernetic"]) expect(looksStylized(t), t).toBe(false);
+    expect(minFacesFor(ASSET_CATEGORIES.find((c) => c.id === "tanks")!)).toBe(40000);
+    expect(minFacesFor(ASSET_CATEGORIES.find((c) => c.id === "grenades")!)).toBe(2000);
   });
 
   it("spots game rips but not ordinary military names", () => {

@@ -76,6 +76,32 @@
    },
    "faceCount": 800,
    "likeCount": 40
+  },
+  {
+   "uid": "5555444433332222",
+   "name": "Low poly rifle",
+   "isDownloadable": true,
+   "user": {
+    "displayName": "w"
+   },
+   "license": {
+    "slug": "by"
+   },
+   "faceCount": 900,
+   "likeCount": 5000
+  },
+  {
+   "uid": "7777666655554444",
+   "name": "Plasma blaster",
+   "isDownloadable": true,
+   "user": {
+    "displayName": "v"
+   },
+   "license": {
+    "slug": "by"
+   },
+   "faceCount": 40000,
+   "likeCount": 3000
   }
  ],
  "cursors": {

@@ -10,7 +10,7 @@ import { addModelToScene } from "../../commands";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
 import {
-  ALLOWED_LICENSES, ASSET_CATEGORIES, assetFolderName, creditsText, filterAssets, manifestFor, mergeResults, parseSketchfabModel,
+  ALLOWED_LICENSES, ASSET_CATEGORIES, assetFolderName, minFacesFor, creditsText, filterAssets, manifestFor, mergeResults, parseSketchfabModel,
   type AssetEntry, type AssetManifest, type SketchfabResult,
 } from "../../model/assets";
 
@@ -142,6 +142,9 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"likes" | "staff" | "newest">("likes");
   const [licences, setLicences] = useState<("by" | "cc0")[]>(["by", "cc0"]);
+  // Realistic only (default on): hides stylised, low-poly, toy and sci-fi/fantasy models and anything too crude for its category.
+  const [realistic, setRealistic] = useState(() => localStorage.getItem("assetsRealistic") !== "off");
+  useEffect(() => { try { localStorage.setItem("assetsRealistic", realistic ? "on" : "off"); } catch { /* storage off */ } }, [realistic]);
   const [results, setResults] = useState<SketchfabResult[]>([]);
   const [cursors, setCursors] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(false);
@@ -164,8 +167,9 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
     try {
       const query = q.trim() ? q.trim() : category.q;
       const pages = await Promise.all(licences.filter((l) => !more || cursors[l]).map(async (license) => {
-        const r = await window.apex.sketchfabSearch!({ q: query, category: q.trim() ? undefined : category.sketchfabCategory, license, sort, cursor: more ? cursors[license] : null });
-        const parsed = r.results.map((x) => parseSketchfabModel(x, license));
+        const minFaces = realistic ? minFacesFor(category) : undefined;
+        const r = await window.apex.sketchfabSearch!({ q: query, category: q.trim() ? undefined : category.sketchfabCategory, license, sort, cursor: more ? cursors[license] : null, minFaces });
+        const parsed = r.results.map((x) => parseSketchfabModel(x, license, minFaces ? { minFaces } : undefined));
         return { license, next: r.next, list: parsed.filter((x): x is SketchfabResult => !!x), dropped: parsed.filter((x) => !x).length };
       }));
       if (id !== reqId.current) return;
@@ -176,10 +180,10 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
     } catch (e) {
       if (id === reqId.current) setError(`Couldn't reach Sketchfab: ${(e as Error).message ?? e}`);
     } finally { if (id === reqId.current) setLoading(false); }
-  }, [q, category, sort, licences, cursors]);
+  }, [q, category, sort, licences, cursors, realistic]);
 
   // New search when the category, sort or licences change.
-  useEffect(() => { setResults([]); setCursors({}); void run(false); }, [cat, sort, licences.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setResults([]); setCursors({}); void run(false); }, [cat, sort, licences.join(), realistic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveToken = async () => {
     const ok = await window.apex.setSketchfabToken?.(tokenDraft.trim() || null);
@@ -225,6 +229,9 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
         <select className="input" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} title="Order">
           <option value="likes">Most liked</option><option value="staff">Staff picks</option><option value="newest">Newest</option>
         </select>
+        <label className="assets-lic" title="Hide stylised, low-poly, toy and sci-fi/fantasy models, and models with too little detail to look real" data-testid="assets-realistic">
+          <input type="checkbox" checked={realistic} onChange={(e) => setRealistic(e.target.checked)} />Realistic
+        </label>
         {(["by", "cc0"] as const).map((l) => (
           <label key={l} className="assets-lic" title={ALLOWED_LICENSES[l]!.credit ? "Free to use with a credit to the author" : "Public domain, no credit needed"}>
             <input type="checkbox" checked={licences.includes(l)} onChange={(e) => setLicences(e.target.checked ? [...licences, l] : licences.filter((x) => x !== l).length ? licences.filter((x) => x !== l) : licences)} />
@@ -257,7 +264,7 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
         {!loading && results.length > 0 && Object.values(cursors).some(Boolean) && (
           <button className="btn" style={{ width: "100%", marginTop: 6 }} onClick={() => void run(true)}>Load more</button>
         )}
-        {hidden > 0 && <div className="muted assets-note">{hidden} hidden: age-restricted, not CC0/CC-BY, or likely taken from a commercial game.</div>}
+        {hidden > 0 && <div className="muted assets-note">{hidden} hidden: age-restricted, not CC0/CC-BY, likely taken from a commercial game{realistic ? ", or not realistic (stylised, low-poly, toy, sci-fi or too little detail)" : ""}.</div>}
       </div>
       {selected && (
         <div className="maps-detail">

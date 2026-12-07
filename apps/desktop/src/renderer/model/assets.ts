@@ -4,7 +4,15 @@
  * Network calls happen in the main process (src/main/sketchfab.ts); this file is pure.
  */
 
-export interface AssetCategory { id: string; label: string; group: string; q: string; sketchfabCategory?: string }
+export interface AssetCategory {
+  id: string; label: string; group: string; q: string; sketchfabCategory?: string;
+  /** Realistic mode: fewer triangles than this is too crude to pass as real. */
+  minFaces?: number;
+}
+
+/** Minimum triangles for realistic models by group (vehicles and aircraft need much more detail than a grenade). */
+export const REALISTIC_MIN_FACES: Record<string, number> = { Weapons: 8_000, Vehicles: 40_000, Aircraft: 40_000, Gear: 6_000, Props: 1_500, Characters: 15_000 };
+export const minFacesFor = (c: AssetCategory) => c.minFaces ?? REALISTIC_MIN_FACES[c.group] ?? 5_000;
 
 /** Military categories: one Sketchfab query each. */
 export const ASSET_CATEGORIES: AssetCategory[] = [
@@ -15,9 +23,9 @@ export const ASSET_CATEGORIES: AssetCategory[] = [
   { id: "shotguns", label: "Shotguns", group: "Weapons", q: "shotgun", sketchfabCategory: "weapons-military" },
   { id: "snipers", label: "Sniper rifles", group: "Weapons", q: "sniper rifle", sketchfabCategory: "weapons-military" },
   { id: "launchers", label: "Launchers", group: "Weapons", q: "rocket launcher", sketchfabCategory: "weapons-military" },
-  { id: "grenades", label: "Grenades", group: "Weapons", q: "grenade", sketchfabCategory: "weapons-military" },
-  { id: "knives", label: "Knives", group: "Weapons", q: "combat knife", sketchfabCategory: "weapons-military" },
-  { id: "attachments", label: "Optics and attachments", group: "Weapons", q: "scope sight suppressor", sketchfabCategory: "weapons-military" },
+  { id: "grenades", label: "Grenades", group: "Weapons", q: "grenade", sketchfabCategory: "weapons-military", minFaces: 2_000 },
+  { id: "knives", label: "Knives", group: "Weapons", q: "combat knife", sketchfabCategory: "weapons-military", minFaces: 2_000 },
+  { id: "attachments", label: "Optics and attachments", group: "Weapons", q: "scope sight suppressor", sketchfabCategory: "weapons-military", minFaces: 3_000 },
   { id: "tanks", label: "Tanks", group: "Vehicles", q: "military tank" },
   { id: "armoured", label: "Armoured vehicles", group: "Vehicles", q: "armored vehicle apc" },
   { id: "trucks", label: "Military trucks and jeeps", group: "Vehicles", q: "military truck humvee" },
@@ -25,7 +33,7 @@ export const ASSET_CATEGORIES: AssetCategory[] = [
   { id: "helicopters", label: "Helicopters", group: "Aircraft", q: "military helicopter" },
   { id: "jets", label: "Jets", group: "Aircraft", q: "fighter jet" },
   { id: "planes", label: "Transport and other aircraft", group: "Aircraft", q: "military aircraft transport plane" },
-  { id: "drones", label: "Drones", group: "Aircraft", q: "military drone" },
+  { id: "drones", label: "Drones", group: "Aircraft", q: "military drone", minFaces: 15_000 },
   { id: "boats", label: "Boats and ships", group: "Vehicles", q: "military boat warship" },
   { id: "helmets", label: "Helmets", group: "Gear", q: "military helmet" },
   { id: "vests", label: "Vests and plate carriers", group: "Gear", q: "plate carrier tactical vest" },
@@ -59,6 +67,20 @@ const RIP_PATTERNS: RegExp[] = [
   /\bmgs\b/i, /metal\s*gear/i, /\bdoom\b/i, /half[\s-]*life/i, /\bl4d2?\b/i, /left\s*4\s*dead/i, /borderlands/i, /cyberpunk/i, /fallout/i,
 ];
 
+/** Words that mark a model as stylised rather than realistic. */
+const STYLIZED_PATTERNS: RegExp[] = [
+  /low[\s-]*poly/i, /\blp\b/i, /stylized|stylised/i, /cartoon|toon\b|cel[\s-]*shad/i, /\bchibi\b/i, /\banime\b/i, /\bkawaii\b/i, /\bcute\b/i,
+  /\btoy\b|\btoys\b|nerf/i, /\blego\b|\bbrick[\s-]*built\b/i, /voxel|minecraft|blocky/i, /pixel[\s-]*art/i, /\bpsx\b|ps1[\s-]*style|retro\s*3d/i,
+  /sci[\s-]*fi|futuristic|cyber(?!netic)|plasma|laser\s*(gun|rifle|blaster)|blaster|ray\s*gun|space\s*marine|mech\b|mecha\b/i,
+  /fantasy|steampunk|magic|wizard|elf|orc|dwarf|zombie|alien/i, /\bmeme\b|\bfunny\b|joke/i, /hand[\s-]*painted/i, /\bkitbash\b/i,
+  /\bwip\b|work\s*in\s*progress|unfinished|\bconcept\b|practice|my\s*first|beginner|\bblockout\b|\bgreybox\b/i,
+  /\bpaper\s*(model|craft)\b|origami|\bclay\b|plasticine|\bplush\b/i, /\bminiature\b|tabletop|wargaming\s*mini/i, /\bwater\s*gun\b|squirt/i,
+];
+
+export function looksStylized(text: string): boolean {
+  return STYLIZED_PATTERNS.some((r) => r.test(text));
+}
+
 export function looksRipped(text: string): boolean {
   return RIP_PATTERNS.some((r) => r.test(text));
 }
@@ -79,7 +101,7 @@ export interface SketchfabResult {
 }
 
 /** Raw search/model JSON → a result we show, or null if it should be hidden. */
-export function parseSketchfabModel(raw: unknown, licenseHint?: string): SketchfabResult | null {
+export function parseSketchfabModel(raw: unknown, licenseHint?: string, realistic?: { minFaces: number }): SketchfabResult | null {
   const m = raw as {
     uid?: string; name?: string; viewerUrl?: string; isAgeRestricted?: boolean; isDownloadable?: boolean; description?: string;
     user?: { displayName?: string; username?: string; profileUrl?: string };
@@ -94,7 +116,10 @@ export function parseSketchfabModel(raw: unknown, licenseHint?: string): Sketchf
   const lic = typeof m.license === "string" ? m.license : m.license?.slug ?? licenseSlugFromLabel(m.license?.label) ?? licenseHint;
   if (!lic || !ALLOWED_LICENSES[lic]) return null;
   const tags = (m.tags ?? []).map((t) => (typeof t === "string" ? t : t.name ?? t.slug ?? "")).join(" ");
-  if (looksRipped(`${m.name} ${tags} ${(m.description ?? "").slice(0, 600)}`)) return null;
+  const text = `${m.name} ${tags} ${(m.description ?? "").slice(0, 600)}`;
+  if (looksRipped(text)) return null;
+  // Realistic mode: no stylised/toy/sci-fi models, and enough geometry to hold up on camera.
+  if (realistic && (looksStylized(text) || (m.faceCount ?? 0) < realistic.minFaces)) return null;
   const imgs = [...(m.thumbnails?.images ?? [])].sort((a, b) => a.width - b.width);
   const thumb = imgs.find((i) => i.width >= 400) ?? imgs[imgs.length - 1];
   return {

@@ -394,6 +394,7 @@ function registerIpc(settings: Settings) {
   ipcMain.handle("apex:sketchfab-search", async (_e, p: sketchfab.SearchParams) => sketchfab.search({
     q: String(p?.q ?? ""), category: p?.category ? String(p.category) : undefined, license: p?.license === "cc0" ? "cc0" : "by",
     sort: p?.sort === "staff" || p?.sort === "newest" ? p.sort : "likes", cursor: p?.cursor ? String(p.cursor) : null,
+    minFaces: Number(p?.minFaces) > 0 ? Math.round(Number(p.minFaces)) : undefined,
   }));
   ipcMain.handle("apex:sketchfab-token-set", (_e, t: unknown) => { sketchfab.setToken(settings, typeof t === "string" && t.trim() ? t : null); return sketchfab.hasToken(settings); });
   ipcMain.handle("apex:open-external", async (_e, url: string) => {

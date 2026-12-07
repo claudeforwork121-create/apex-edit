@@ -14,7 +14,7 @@ const API = "https://api.sketchfab.com/v3";
 const TOKEN_KEY = "sketchfabTokenEnc";
 const MODEL_EXTS = ["glb", "gltf", "fbx", "obj", "dae", "usdz", "stl", "ply", "3mf"];
 
-export interface SearchParams { q: string; category?: string; license: "by" | "cc0"; sort?: "likes" | "staff" | "newest"; cursor?: string | null; count?: number }
+export interface SearchParams { q: string; category?: string; license: "by" | "cc0"; sort?: "likes" | "staff" | "newest"; cursor?: string | null; count?: number; minFaces?: number }
 
 /**
  * Smoke-test mode (APEX_SKETCHFAB_MOCK = fixture JSON path): search returns the fixture and
@@ -34,6 +34,7 @@ export async function search(p: SearchParams): Promise<{ results: unknown[]; nex
   u.searchParams.set("license", p.license);
   u.searchParams.set("count", String(Math.min(24, p.count ?? 24)));
   if (p.category) u.searchParams.set("categories", p.category);
+  if (p.minFaces) u.searchParams.set("min_face_count", String(p.minFaces));
   if (p.sort === "staff") u.searchParams.set("staffpicked", "true");
   u.searchParams.set("sort_by", p.sort === "newest" ? "-publishedAt" : "-likeCount");
   if (p.cursor) u.searchParams.set("cursor", p.cursor);

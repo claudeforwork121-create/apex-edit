@@ -55,7 +55,7 @@ export interface ApexBridge {
   /** Asset library (Documents/Apex Edit/Asset Library) and the Sketchfab browser; see apps/desktop/src/main/sketchfab.ts. */
   assetLibraryDir?(): Promise<string>;
   scanAssets?(): Promise<{ dir: string; manifest: string; modelPath: string | null; thumbnail: string | null }[]>;
-  sketchfabSearch?(p: { q: string; category?: string; license: "by" | "cc0"; sort?: "likes" | "staff" | "newest"; cursor?: string | null }): Promise<{ results: unknown[]; next: string | null }>;
+  sketchfabSearch?(p: { q: string; category?: string; license: "by" | "cc0"; sort?: "likes" | "staff" | "newest"; cursor?: string | null; minFaces?: number }): Promise<{ results: unknown[]; next: string | null }>;
   /** Saves (encrypted) or clears the user's Sketchfab API token; resolves to whether one is stored. The token is never sent back. */
   setSketchfabToken?(token: string | null): Promise<boolean>;
   hasSketchfabToken?(): Promise<boolean>;
