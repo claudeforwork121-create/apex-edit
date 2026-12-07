@@ -29,9 +29,9 @@ export function physicsSignature(scene: Scene3D): string | null {
   const hit = sigCache.get(scene);
   if (hit !== undefined) return hit;
   const models = scene.objects.filter((o) => o.kind === "model");
-  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody || m.softBody?.enabled || m.flesh?.enabled)));
+  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody || m.softBody?.enabled || m.flesh?.enabled || m.springs?.some((c) => c.enabled))));
   const sig = any ? JSON.stringify({
-    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible, m.softBody ?? null, m.flesh ?? null, m.flesh?.enabled ? m.morphs ?? null : null] : null),
+    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible, m.softBody ?? null, m.flesh ?? null, m.flesh?.enabled ? m.morphs ?? null : null, m.springs ?? null] : null),
     p: scene.physics ?? null, g: scene.environment.groundPlane.height, ge: scene.environment.groundPlane.enabled, u: scene.unitScale, d: scene.duration,
   }) : null;
   sigCache.set(scene, sig);
@@ -224,6 +224,18 @@ export class PhysicsBakery implements PhysicsApplier {
         for (let v = 0; v < pos.count; v++) { tmp.fromArray(world, v * 3).applyMatrix4(inv); pos.setXYZ(v, tmp.x, tmp.y, tmp.z); }
         pos.needsUpdate = true; own.computeVertexNormals(); own.computeBoundingSphere(); own.computeBoundingBox();
         mesh.frustumCulled = false;
+      }
+      moved = true;
+    }
+    for (const [id, tr] of r.springs) {
+      const rt = roots(id); if (!rt?.model) continue;
+      const nb = tr.bones.length; const q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion();
+      for (let j = 0; j < nb; j++) {
+        const bone = this.bone(rt.model, tr.bones[j]!); if (!bone) continue;
+        const o0 = (i0 * nb + j) * 4, o1 = (i1 * nb + j) * 4;
+        q0.set(tr.data[o0]!, tr.data[o0 + 1]!, tr.data[o0 + 2]!, tr.data[o0 + 3]!); q1.set(tr.data[o1]!, tr.data[o1 + 1]!, tr.data[o1 + 2]!, tr.data[o1 + 3]!);
+        if (q0.lengthSq() < 0.5) continue;
+        bone.quaternion.copy(q0.slerp(q1, a)); bone.updateMatrixWorld(true);
       }
       moved = true;
     }

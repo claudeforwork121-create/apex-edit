@@ -10,7 +10,7 @@ import { constant, evaluate, flicksToSeconds, secondsToFlicks } from "@apex/cont
 import { useEditor } from "../../state/store";
 import { newId } from "../../model/factory";
 import { Section, NumberProp, Row, type PropContext, type Locator } from "./props";
-import { FleshSection, SoftBodySection } from "./SoftBodySection";
+import { FleshSection, SoftBodySection, SpringsSection } from "./SoftBodySection";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 
@@ -105,7 +105,7 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
   const rdLoc: Locator<number> = (p) => { const o = sceneIn(p, scene.id)?.objects.find((x) => x.id === obj.id); return o?.kind === "model" ? o.ragdoll?.strength : undefined; };
 
   return (
-    <Section title="Physics" defaultOpen={!!(rd?.enabled || rb || obj.softBody?.enabled || obj.flesh?.enabled)} remember={`physics:${obj.id}`}>
+    <Section title="Physics" defaultOpen={!!(rd?.enabled || rb || obj.softBody?.enabled || obj.flesh?.enabled || obj.springs?.some((c) => c.enabled))} remember={`physics:${obj.id}`}>
       {humanoid && (
         <Row label="Ragdoll">
           <input type="checkbox" checked={!!rd?.enabled} title="Simulate the character as an active ragdoll (muscles, balance, hit reactions)"
@@ -131,6 +131,7 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
         </Row>
       )}
       {humanoid && <FleshSection obj={obj} apply={apply} />}
+      {!rd?.enabled && <SpringsSection obj={obj} asset={asset} apply={apply} />}
       {!rd?.enabled && !rb && <SoftBodySection obj={obj} scene={scene} asset={asset} sceneTime={sceneTime} apply={apply} />}
       {!rd?.enabled && !obj.softBody?.enabled && (
         <Row label="Rigid body">

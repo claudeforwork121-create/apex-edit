@@ -27,6 +27,7 @@ import { buildSoftEntities, driveSoft, hitSoft, type SoftTrack } from "./soft-si
 import { stepSoft } from "./softbody";
 import { buildFlesh, stepFlesh, updateAnchors, type FleshBinding } from "./flesh";
 import { paintMaps } from "./soft-sim";
+import { buildSpring, ignoreStartingContacts, springRotations, stepSpring } from "./springs";
 
 export const SIM_HZ = 240;
 export const BAKE_HZ = 120;
@@ -54,6 +55,8 @@ export interface PhysicsBake {
   softs: Map<Id, SoftTrack>;
   /** Soft flesh on characters: each flesh point's offset from the skin per sample, and how vertices follow. */
   flesh: Map<Id, { n: number; data: Float32Array; bindings: FleshBinding[] }>;
+  /** Spring chains: local rotations (x, y, z, w) of every chain bone per sample. */
+  springs: Map<Id, { bones: string[]; data: Float32Array }>;
   warnings: string[];
 }
 
@@ -227,7 +230,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const propObjs = models.filter((m) => m.rigidBody && !m.ragdoll?.enabled);
   const softObjs = models.filter((m) => m.softBody?.enabled && !m.ragdoll?.enabled && !m.rigidBody);
   const fleshObjs = models.filter((m) => m.flesh?.enabled && !m.ragdoll?.enabled);
-  if (!ragdollObjs.length && !propObjs.length && !softObjs.length && !fleshObjs.length) return null;
+  const springObjs = models.filter((m) => m.springs?.some((c) => c.enabled) && !m.ragdoll?.enabled);
+  if (!ragdollObjs.length && !propObjs.length && !softObjs.length && !fleshObjs.length && !springObjs.length) return null;
   // Level geometry collides as fixed triangle meshes (unless it was made a physics object itself).
   const mapObjs = models.filter((m) => m.isMap && !m.rigidBody && !m.ragdoll?.enabled && evaluate(m.visible, 0) !== false);
   const warnings: string[] = [];
@@ -244,7 +248,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     ...ragdollObjs.map((m) => Math.min(m.ragdoll!.start, firstHit(m.id))),
     ...propObjs.filter((m) => m.rigidBody!.type === "dynamic").map((m) => Math.min(m.rigidBody!.start, firstHit(m.id))),
     ...softObjs.map((m) => Math.min(m.softBody!.start, firstHit(m.id))),
-    ...(fleshObjs.length ? [0] : []), // flesh wobbles from the start
+    ...(fleshObjs.length || springObjs.length ? [0] : []), // flesh and loose chains move from the start
   ];
   const t0 = Math.max(0, Math.floor(Math.min(...starts, scene.duration) / STEP_FLICKS) * STEP_FLICKS);
   const t1 = Math.max(t0 + STEP_FLICKS, scene.duration);
@@ -329,6 +333,22 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     // Tracks.
     const ragTracks = new Map<Id, RagdollTrack>();
     for (const c of characters) ragTracks.set(c.id, { start: c.start, bones: c.segs.map((s) => s.boneName), segments: c.segs.map((s) => s.spec.id), data: new Float32Array(count * c.segs.length * 7) });
+    // Loose chains (hair, straps, tails).
+    const springsByObj = new Map<Id, ReturnType<typeof buildSpring>[]>();
+    for (const m of springObjs) {
+      const root = graph.modelRootOf(m.id); if (!root) continue;
+      const sims = m.springs!.filter((c) => c.enabled).map((c) => {
+        const sp = buildSpring(m.id, root, c); if (!sp) { warnings.push(`${m.name}: spring chain "${c.root}" not found`); return null; }
+        const names = new Set(sp.bones.map((b) => b.name));
+        for (const bl of blockers) if (bl.id === m.id) for (const part of bl.parts) if (names.has(part.node.name)) for (let k = 0; k < part.body.numColliders(); k++) sp.own.add(part.body.collider(k).handle);
+        return sp;
+      }).filter((x) => !!x);
+      springsByObj.set(m.id, sims);
+    }
+    world.propagateModifiedBodyPositionsToColliders(); (world as unknown as { updateSceneQueries?: () => void }).updateSceneQueries?.(); // colliders at the start pose, to see what the chains already touch
+    for (const sims of springsByObj.values()) for (const sp of sims) if (sp) ignoreStartingContacts(sp, world);
+    const springTracks = new Map<Id, { bones: string[]; data: Float32Array }>();
+    for (const [id, sims] of springsByObj) { const bones = sims.flatMap((sp) => sp!.bones.map((b) => b.name)); springTracks.set(id, { bones, data: new Float32Array(count * bones.length * 4) }); }
     const fleshTracks = new Map<Id, { n: number; data: Float32Array; bindings: FleshBinding[] }>();
     for (const b of fleshes) fleshTracks.set(b.id, { n: b.n, data: new Float32Array(count * b.n * 3), bindings: b.bindings });
     const softTracks = new Map<Id, SoftTrack>();
@@ -342,7 +362,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const propByCollider = new Map<number, Prop>();
     for (const p of props) for (let k = 0; k < p.body.numColliders(); k++) propByCollider.set(p.body.collider(k).handle, p);
     const lastImpact = new Map<string, number>();
-    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0 || softs.some((e) => !e.dynamic) || fleshes.length > 0;
+    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0 || softs.some((e) => !e.dynamic) || fleshes.length > 0 || springObjs.length > 0;
     let ev = 0;
     for (let i = 0; i <= steps; i++) {
       const t = t0 + i * STEP_FLICKS;
@@ -388,6 +408,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       for (const e of softs) driveSoft(e, t, softObjById.get(e.id)!, DT);
       if (i % every === 0) {
         const k = i / every;
+        for (const [id, sims] of springsByObj) { const tr = springTracks.get(id)!; let off = k * tr.bones.length * 4; for (const sp of sims) { springRotations(sp!, tr.data, off); off += sp!.bones.length * 4; } }
         for (const b of fleshes) { const d = fleshTracks.get(b.id)!.data; const o = k * b.n * 3; for (let j = 0; j < b.n * 3; j++) d[o + j] = b.u[j]!; }
         for (const e of softs) { const d = softTracks.get(e.id)!.data; const o = k * e.L.n * 3; for (let j = 0; j < e.L.n * 3; j++) d[o + j] = e.L.x[j]!; }
         for (const c of characters) {
@@ -415,6 +436,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       const live = softs.filter((e) => e.dynamic).map((e) => e.L);
       if (live.length) stepSoft(live, softWorld, DT, 6);
       for (const b of fleshes) { const acc = updateAnchors(b, DT, i === 0); stepFlesh(b, acc, DT, { R, world }); }
+      for (const sims of springsByObj.values()) for (const sp of sims) { stepSpring(sp!, softWorld.gravity, DT, { world }); springRotations(sp!, new Float32Array(sp!.bones.length * 4), 0); }
       queue.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;
         const pa = propByCollider.get(h1) ?? propByCollider.get(h2);
@@ -439,7 +461,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
         await opts.yieldNow();
       }
     }
-    return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, softs: softTracks, flesh: fleshTracks, warnings };
+    return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, softs: softTracks, flesh: fleshTracks, springs: springTracks, warnings };
   } finally {
     queue.free();
     world.free();

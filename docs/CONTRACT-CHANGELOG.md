@@ -121,3 +121,7 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## Dec 7 — soft flesh on characters (engine account)
 - `ModelObject.flesh?: FleshPhysics` (`enabled`, `stiffness`, `jiggle`, `depth`, `paint` for stiffness/jiggle). New `FLESH_DEFAULTS`.
 - `PhysicsBake.flesh` (per-point offsets from the skin per sample + vertex bindings); shown as an extra blend shape "apexFlesh" on each skinned mesh.
+
+## Dec 7 — spring chains (engine account)
+- `ModelObject.springs?: SpringChain[]` (`root`, `enabled`, `stiffness`, `droop`, `damping`, optional `radius`).
+- `PhysicsBake.springs` (local rotations of every chain bone per sample).

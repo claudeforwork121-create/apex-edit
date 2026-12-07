@@ -2,7 +2,8 @@
  * Soft-body physics in the Inspector: solid or surface, the material settings, a throw, and the
  * property brush that paints stiffness, jiggle and memory onto the model.
  */
-import type { FleshPhysics, MediaAsset, ModelObject, Scene3D, SoftBodyPhysics, SoftPaintChannel } from "@apex/contract";
+import type { FleshPhysics, MediaAsset, ModelObject, Scene3D, SoftBodyPhysics, SoftPaintChannel, SpringChain } from "@apex/contract";
+import { usePosing } from "../../model/posing";
 import { FLESH_DEFAULTS, SOFT_DEFAULTS } from "@apex/contract";
 import { Row } from "./props";
 import { SecondsInput, VecInput } from "./PhysicsSections";
@@ -114,5 +115,44 @@ export function FleshSection({ obj, apply }: { obj: ModelObject; apply: Apply })
         <BrushPanel obj={obj} channels={["stiffness", "jiggle"]} paint={f.paint} clear={(ch) => set(`Clear ${ch}`, (x) => { if (x.paint) delete x.paint[ch]; })} />
       </>}
     </>
+  );
+}
+
+const LOOSE = /(hair|pony|braid|bang|fringe|tail|strap|cloth|skirt|cape|scarf|tie|tassel|earring|ear_?ring|antenna|chain|rope|ribbon|bust|breast|jiggle|spring|dangle|phys)/i;
+
+/** Loose bone chains that swing on their own (hair, ponytails, straps, tails). */
+export function SpringsSection({ obj, asset, apply }: { obj: ModelObject; asset: MediaAsset | undefined; apply: Apply }) {
+  const bones = asset?.model?.bones ?? [];
+  const parentOf = new Map(bones.map((b) => [b.name, b.parent]));
+  const detected = bones.filter((b) => LOOSE.test(b.name) && !(b.parent && LOOSE.test(b.parent)) && bones.some((c) => c.parent === b.name)).map((b) => b.name);
+  const chains = obj.springs ?? [];
+  const selBone = usePosing((s) => (s.objectId === obj.id ? s.bone : null));
+  const set = (root: string, label: string, fn: (c: SpringChain) => void) => apply(label, (o) => { const c = o.springs?.find((x) => x.root === root); if (c) fn(c); });
+  const add = (root: string) => apply("Add spring chain", (o) => { o.springs ??= []; if (!o.springs.some((c) => c.root === root)) o.springs.push({ root, enabled: true, stiffness: 0.3, droop: 0.8, damping: 0.3 }); });
+  if (!bones.length) return null;
+  const candidates = detected.filter((n) => !chains.some((c) => c.root === n));
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="muted" style={{ fontSize: 11, margin: "4px 0" }}>Spring chains: hair, ponytails, straps and tails swing, droop and settle on their own, and collide with the body.</div>
+      {chains.map((c) => (
+        <div key={c.root} style={{ border: "1px solid var(--line-soft)", borderRadius: 6, padding: "4px 6px", margin: "4px 0" }}>
+          <Row label={c.root.replace(/^mixamorig\d*[:_]?/i, "")}>
+            <input type="checkbox" checked={c.enabled} title="Simulate this chain" onChange={(e) => set(c.root, "Spring chain", (x) => { x.enabled = e.target.checked; })} />
+            <span className="muted" style={{ flex: 1 }}>{parentOf.get(c.root) ? `on ${parentOf.get(c.root)!.replace(/^mixamorig\d*[:_]?/i, "")}` : ""}</span>
+            <button className="icon-btn small" title="Remove" onClick={() => apply("Remove spring chain", (o) => { o.springs = (o.springs ?? []).filter((x) => x.root !== c.root); })}>×</button>
+          </Row>
+          {c.enabled && <>
+            <Slider label="Stiffness" value={c.stiffness} title="0 = limp, 1 = holds its modelled shape" onChange={(v) => set(c.root, "Chain stiffness", (x) => { x.stiffness = v; })} />
+            <Slider label="Droop" value={c.droop} title="How much gravity pulls it down" onChange={(v) => set(c.root, "Chain droop", (x) => { x.droop = v; })} />
+            <Slider label="Damping" value={c.damping} title="How fast swinging dies away" onChange={(v) => set(c.root, "Chain damping", (x) => { x.damping = v; })} />
+          </>}
+        </div>
+      ))}
+      <Row label="Add chain">
+        {candidates.slice(0, 6).map((n) => <button key={n} className="btn ghost" title={`Make ${n} and the bones below it swing`} onClick={() => add(n)}>+ {n.replace(/^mixamorig\d*[:_]?/i, "")}</button>)}
+        {selBone && !chains.some((c) => c.root === selBone) && <button className="btn ghost" title="Make the selected bone and the bones below it swing" onClick={() => add(selBone)}>+ selected bone ({selBone.replace(/^mixamorig\d*[:_]?/i, "")})</button>}
+        {!candidates.length && !selBone && <span className="muted" style={{ fontSize: 11 }}>Pose bones, select the first bone of a loose chain, then add it here.</span>}
+      </Row>
+    </div>
   );
 }

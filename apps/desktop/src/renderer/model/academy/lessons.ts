@@ -353,6 +353,21 @@ export const LESSONS: Lesson[] = [
     outro: "Speaker detection can tell each character which voice is theirs.",
     articles: ["3d-posing", "3d-physics", "3d-face"],
   },
+  {
+    id: "touch-physics", track: "threeD", title: "Things that touch, squish and swing", minutes: 6, practice: "none",
+    goal: "Pose with real joints, make models collide, throw something soft, and give a character flesh and hair that move.",
+    intro: "Needs a scene with a rigged character and any other model (a prop, a slice of pizza, a cushion).",
+    steps: [
+      { text: "Select the character, click **Pose bones**, press **W** and pull a hand: knees and elbows only bend their natural way. Press **P** on a hand to pin it (red diamond), then pull the hips.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && Object.keys(o.poses).length > 0)) },
+      { text: "Drag another model into the character: it stops at contact and slides along. Hold **Alt** to pass through. (**Models collide** is in the scene's Physics section.)", optional: true, check: () => true },
+      { text: "Select the prop and turn on **Physics → Soft body**. Click **Paint properties**, pick **Stiffness**, and paint the parts that should stay firm red.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && !!o.softBody?.enabled)) },
+      { text: "Click **Drag to throw** and drag from the prop (Shift-drag for spin), then play: it flies, lands and flops.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && !!o.softBody?.velocity)) },
+      { text: "On the character, turn on **Soft flesh**; paint cheeks and belly soft and jiggly. Keyframe a fist (any prop with Rigid body → Kinematic) into the face: it dents and springs back.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && !!o.flesh?.enabled)) },
+      { text: "Under **Spring chains**, add a hair, ponytail or strap chain (or select any bone and add it): it droops and swings when the body moves.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && !!o.springs?.length)) },
+    ],
+    outro: "Everything here bakes with the rest of the physics, so renders and exports show exactly what you saw. Memory (soft bodies) decides whether dents stay: 0 springs back like flesh, 1 keeps them like clay.",
+    articles: ["3d-posing", "3d-collide", "3d-soft", "3d-flesh"],
+  },
 
   /* ===== CAD ===== */
   {

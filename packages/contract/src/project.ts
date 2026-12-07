@@ -450,8 +450,26 @@ export interface ModelObject extends SceneObjectBase {
    * face), always springing back to the skin's own shape.
    */
   flesh?: FleshPhysics;
+  /**
+   * Spring chains: loose bone chains (hair, ponytails, braids, straps, tails, earrings) that
+   * swing, droop and settle on their own, colliding with the body and other models.
+   */
+  springs?: SpringChain[];
 }
 
+export interface SpringChain {
+  /** First bone of the chain; every bone below it swings (a branching chain follows its longest branch). */
+  root: string;
+  enabled: boolean;
+  /** 0 = limp … 1 = holds its modelled shape. */
+  stiffness: number;
+  /** 0..1: how much gravity pulls it down. */
+  droop: number;
+  /** 0..1: how fast swinging dies away. */
+  damping: number;
+  /** Thickness for collisions, metres (default from the skin). */
+  radius?: number;
+}
 export interface FleshPhysics {
   enabled: boolean;
   /** 0 = very soft … 1 = firm (unpainted areas). Firm flesh dents less and settles faster. */

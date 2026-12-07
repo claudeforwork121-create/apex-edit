@@ -272,6 +272,21 @@ Needs a rigged character model in a scene (Mixamo, VRM, or any glTF/FBX with bon
 
 Speaker detection can tell each character which voice is theirs.
 
+### Things that touch, squish and swing · 6 min
+
+*Pose with real joints, make models collide, throw something soft, and give a character flesh and hair that move.*
+
+Needs a scene with a rigged character and any other model (a prop, a slice of pizza, a cushion).
+
+1. Select the character, click **Pose bones**, press **W** and pull a hand: knees and elbows only bend their natural way. Press **P** on a hand to pin it (red diamond), then pull the hips. *(optional)*
+2. Drag another model into the character: it stops at contact and slides along. Hold **Alt** to pass through. (**Models collide** is in the scene's Physics section.) *(optional)*
+3. Select the prop and turn on **Physics → Soft body**. Click **Paint properties**, pick **Stiffness**, and paint the parts that should stay firm red. *(optional)*
+4. Click **Drag to throw** and drag from the prop (Shift-drag for spin), then play: it flies, lands and flops. *(optional)*
+5. On the character, turn on **Soft flesh**; paint cheeks and belly soft and jiggly. Keyframe a fist (any prop with Rigid body → Kinematic) into the face: it dents and springs back. *(optional)*
+6. Under **Spring chains**, add a hair, ponytail or strap chain (or select any bone and add it): it droops and swings when the body moves. *(optional)*
+
+Everything here bakes with the rest of the physics, so renders and exports show exactly what you saw. Memory (soft bodies) decides whether dents stay: 0 springs back like flesh, 1 keeps them like clay.
+
 ## CAD parts and assemblies (Advanced)
 
 ### Your first part · 5 min
