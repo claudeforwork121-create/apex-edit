@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { beginDrag, dragJoint, fabrik } from "../src/scene/ik";
+import { beginDrag, dragJoint, fabrik, isPinned } from "../src/scene/ik";
+import { JointLimits, limitFor } from "../src/scene/joint-limits";
 
 /** Hips with a spine/arm chain and two legs (metres, Y up). */
 function rig() {
@@ -45,5 +46,26 @@ describe("pull/push posing (IK)", () => {
     const r = dragJoint(foot, t, st);
     expect(wp(foot).distanceTo(t)).toBeLessThan(1e-3); expect(r.hipsMoved).toBe(false); expect(wp(by("RightFoot")).distanceTo(other)).toBeLessThan(1e-9);
     expect([...r.changed].map((b) => b.name).sort()).toEqual(["LeftLeg", "LeftUpLeg"]);
+  });
+
+  it("knows which joints are limited, and keeps a knee from bending forwards", () => {
+    expect(limitFor("mixamorig:LeftLeg")).toBeTruthy(); expect(limitFor("J_Bip_L_LowerLeg")).toBeTruthy(); expect(limitFor("Tail3")).toBeNull(); expect(limitFor("HeadTop_End")).toBeNull();
+    const { by, wp } = rig(); const hips = by("Hips"); const rest = new Map<THREE.Bone, THREE.Quaternion>(); hips.traverse((o) => { if ((o as THREE.Bone).isBone) rest.set(o as THREE.Bone, o.quaternion.clone()); });
+    const jl = new JointLimits(hips, rest); const knee = by("LeftLeg"); const foot = by("LeftFoot");
+    // Fold the shin forward (foot toward the front): a knee can't do that.
+    knee.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.2); knee.updateMatrixWorld(true);
+    expect(jl.excess(knee)).toBeGreaterThan(30); jl.clamp(knee); expect(jl.excess(knee)).toBeLessThan(0.5);
+    expect(wp(foot).z - wp(knee).z).toBeLessThan(0.02);
+    // The natural way (foot toward the back) is fine.
+    knee.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.2); knee.updateMatrixWorld(true); expect(jl.excess(knee)).toBe(0);
+  });
+
+  it("holds any pinned joint while another is pulled, and lets go when unpinned", () => {
+    expect(isPinned("LeftFoot", true)).toBe(true); expect(isPinned("LeftFoot", true, { LeftFoot: false })).toBe(false); expect(isPinned("RightHand", false, { RightHand: true })).toBe(true);
+    const { by, wp } = rig(); const hand = by("RightHand"); const was = wp(hand);
+    const st = beginDrag(by("Hips"), { pins: { RightHand: true } }); expect(st.pins.has(hand)).toBe(true);
+    dragJoint(by("Hips"), wp(by("Hips")).add(new THREE.Vector3(0, -0.1, 0.05)), st);
+    expect(wp(hand).distanceTo(was)).toBeLessThan(1e-3);
+    const st2 = beginDrag(by("Neck"), { pins: { LeftFoot: false, RightFoot: false } }); expect(st2.pins.size).toBe(0);
   });
 });

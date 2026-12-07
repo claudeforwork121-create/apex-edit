@@ -102,6 +102,9 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `jointPose(type, value, dofs?)` and `placeOther(..., dofs?)` take the extra motions (optional argument); new `mateDofValues()` and `measureJoint()`.
 - `solveAssembly()` now satisfies loop-closing mates by moving the free motions on the loop (status "ok"); before, they were only checked. Assemblies without loops solve exactly as before. `assemblyDof()` counts every motion and subtracts the loop constraints.
 
+## Dec 7 — natural joint limits and pins (engine account)
+- `Engine.setIkOptions?` takes optional `limits` (keep joints within natural human ranges, default on) and `pins` (per-bone pin choices by name: true = held while pulling, false = free; others follow `pinFeet`).
+
 ## 2026-12-07 — CAD phase 3: dragging mated parts (check-in)
 - New `dragAssembly(asm, t, instance, grab, target, opts?)` and `AssemblyDragResult` (`values` per mate and motion, `poses`, `error` in mm, `closed`): the mate values that bring a point on a part as close as the mates allow to a target, with loops kept closed and limits held. Returns null for fixed, floating or fastened-only parts.
 - Internal only: `solveAssembly()` now wraps a `solveCore()` that also returns the mate tree; its results are unchanged.

@@ -18,9 +18,24 @@ interface PosingState {
   clipboard: Record<string, Vec3> | null;
   /** Pull/push posing keeps the feet planted. */
   pinFeet: boolean;
+  /** Keep joints within natural human ranges while posing. */
+  limits: boolean;
+  /** Per model: joints the user pinned (true) or unpinned (false); others follow `pinFeet`. */
+  pins: Record<string, Record<string, boolean>>;
   set: (p: Partial<PosingState>) => void;
 }
-export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, pinFeet: true, set: (p) => set(p) }));
+export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, pinFeet: true, limits: true, pins: {}, set: (p) => set(p) }));
+
+const isFootBone = (name: string) => /(foot|ankle)/i.test(name) && !/(toe|end|ball|nub|tip|finger|index|thumb)/i.test(name);
+/** Whether a joint of a model stays put while pulling (same rule as the engine's IK). */
+export function jointPinned(s: Pick<PosingState, "pinFeet" | "pins">, objectId: string, bone: string): boolean {
+  return s.pins[objectId]?.[bone] ?? (s.pinFeet && isFootBone(bone));
+}
+/** Pin or unpin one joint of a model. */
+export function setJointPinned(objectId: string, bone: string, on: boolean): void {
+  const s = usePosing.getState();
+  s.set({ pins: { ...s.pins, [objectId]: { ...(s.pins[objectId] ?? {}), [bone]: on } } });
+}
 
 /* ------------------------------- bones ------------------------------- */
 

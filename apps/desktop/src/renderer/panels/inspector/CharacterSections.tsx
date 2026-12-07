@@ -11,7 +11,7 @@ import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { Section, NumberProp, VecProp, Row, type PropContext, type Locator } from "./props";
 import {
-  usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
+  usePosing, jointPinned, setJointPinned, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
   lipSyncTarget, speechEnvelope, applyLipSync, talkBones, applyTalkMotion, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
 import { applyFullBody, applySpeechGestures, FULL_BODY } from "../../model/body-motion";
@@ -60,13 +60,15 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
         </button>
         <input className="input" placeholder="Find bone" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} onKeyDown={(e) => e.stopPropagation()} />
       </div>
-      {active && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Click a joint in the 3D view or a bone below. <b>Move (W)</b> pulls or pushes it: the bones above it turn to follow without stretching, the torso leans when the limb can't reach, and the body comes along last. <b>Rotate (E)</b> turns just that bone. Turn on auto-key to keyframe as you pose.</div>}
-      {active && <label className="check" style={{ fontSize: 12, marginBottom: 6, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={posing.pinFeet} onChange={(e) => posing.set({ pinFeet: e.target.checked })} />Keep feet planted while pulling (off: the whole body follows)</label>}
+      {active && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Click a joint in the 3D view or a bone below. <b>Move (W)</b> pulls or pushes it: the bones above it turn to follow without stretching, the torso leans when the limb can't reach, and the body comes along last. <b>Rotate (E)</b> turns just that bone. <b>Pin (P)</b> holds a joint in place (red diamond) while you pull others — pin a hand on a table, then pull the hips. Turn on auto-key to keyframe as you pose.</div>}
+      {active && <label className="check" style={{ fontSize: 12, marginBottom: 4, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={posing.pinFeet} onChange={(e) => posing.set({ pinFeet: e.target.checked })} />Keep feet planted while pulling (off: the whole body follows)</label>}
+      {active && <label className="check" style={{ fontSize: 12, marginBottom: 4, display: "flex", gap: 6, alignItems: "center" }} title="Knees and elbows bend one way, shoulders, hips, spine, neck and fingers stay within real human ranges. Turn off for cartoon or non-human rigs."><input type="checkbox" checked={posing.limits} onChange={(e) => posing.set({ limits: e.target.checked })} />Natural joint limits</label>}
+      {active && Object.keys(posing.pins[obj.id] ?? {}).length > 0 && <button className="btn" style={{ fontSize: 11, marginBottom: 6 }} onClick={() => { const { [obj.id]: _drop, ...rest } = posing.pins; posing.set({ pins: rest }); }}>Clear pins (back to feet only)</button>}
       <div className="bone-tree">
         {shown.map((b) => (
           <div key={b.name} className={`bone-row ${sel === b.name ? "sel" : ""}`} style={{ paddingLeft: 6 + (q ? 0 : b.depth * 10) }}
             onClick={() => posing.set({ objectId: obj.id, bone: b.name })} title={b.name}>
-            <span className={`bone-dot ${obj.poses[b.name] ? "posed" : ""}`} />{b.name}
+            <span className={`bone-dot ${obj.poses[b.name] ? "posed" : ""}`} />{b.name}{active && jointPinned(posing, obj.id, b.name) && <span className="muted" title="Pinned: stays put while pulling" style={{ marginLeft: 4, color: "#ff4d5e" }}>◆</span>}
           </div>
         ))}
       </div>
@@ -76,6 +78,7 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
           <VecProp label="Rotation" a={pose?.rotation ?? constant<Vec3>([0, 0, 0])} locate={L((o) => poseOf(o as ModelObject, sel).rotation) as Locator<Vec3>} ctx={ctx} step={0.5} decimals={1} unit="°" />
           <VecProp label="Offset" a={pose?.position ?? constant<Vec3>([0, 0, 0])} locate={L((o) => poseOf(o as ModelObject, sel).position) as Locator<Vec3>} ctx={ctx} step={0.01} decimals={3} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+            <button className={`btn ${jointPinned(posing, obj.id, sel) ? "primary" : ""}`} title="A pinned joint stays where it is while you pull other joints; its two parent bones bend to hold it (P)" onClick={() => setJointPinned(obj.id, sel, !jointPinned(posing, obj.id, sel))}>{jointPinned(posing, obj.id, sel) ? "Unpin joint" : "Pin joint"}</button>
             <button className="btn" onClick={() => apply(`Reset ${sel}`, (o) => { delete o.poses[sel]; })}>Reset bone</button>
             {other && <button className="btn" title={`Copy this rotation, mirrored, to ${other}`} onClick={() => apply(`Mirror to ${other}`, (o) => {
               const r = evaluate(poseOf(o, sel).rotation, t) as Vec3;

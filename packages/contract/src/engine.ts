@@ -231,7 +231,7 @@ export interface SceneViewport {
    */
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
   /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
-  setIkOptions?(o: { pinFeet?: boolean }): void;
+  setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean> }): void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
   /**
