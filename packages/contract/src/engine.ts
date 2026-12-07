@@ -273,6 +273,8 @@ export interface Engine {
    * source times. For analysis such as lip-sync visemes. Default 16 kHz.
    */
   getAudioSamples?(mediaId: Id, start: Flicks, end: Flicks, opts?: { sampleRate?: number }): Promise<Float32Array>;
+  /** CAD Part Studio kernel (OpenCascade in a worker). */
+  cad?: import("./cad").CadService;
   generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void>;
   setUseProxies(on: boolean): void;
 

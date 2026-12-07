@@ -610,4 +610,6 @@ export interface Project {
   sequences: Sequence[];
   scenes: Scene3D[];
   activeSequenceId: Id;
+  /** CAD Part Studios (see cad.ts). */
+  parts?: import("./cad").PartDoc[];
 }

@@ -3,6 +3,7 @@
  * on top of the media manager, compositor, program player, offline renderer,
  * audio engine, exporter and 3D scene renderer.
  */
+import { createCadService } from "../cad/client";
 import {
   type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
@@ -80,6 +81,8 @@ export class RealEngine implements Engine {
   private readonly media = new MediaManager(this.bridge, this.emitPublic);
   private readonly luts = new LutStore((path) => this.readText(path));
   private readonly text = new TextRasterizer();
+  /** CAD Part Studio kernel (worker starts on first use). */
+  readonly cad = createCadService();
   private comp: Compositor | null = null;
   private player: ProgramPlayer | null = null;
   private offline: OfflineRenderer | null = null;
