@@ -4,13 +4,45 @@
  * the part's own space (mm) on the kernel's mesh data, so it's pure and unit-tested.
  */
 import {
-  anyPerp, constant, FLICKS_PER_SECOND, solveAssembly, transformPoint,
-  type AssemblyDoc, type AssemblyInstance, type AssemblyMate, type CadMeshBody, type Flicks, type Id, type Keyframe,
-  type MateConnector, type MateType, type PartDoc, type RigidPose, type Vec3,
+  anyPerp, constant, evaluate, FLICKS_PER_SECOND, MATE_DOFS, solveAssembly, transformPoint,
+  type Animatable, type AssemblyDoc, type AssemblyInstance, type AssemblyMate, type CadMeshBody, type Flicks, type Id, type Keyframe,
+  type MateConnector, type MateDof, type MateType, type PartDoc, type RigidPose, type Vec3,
 } from "@apex/contract";
 import { uid } from "./cad-model";
 
-export const MATE_NAMES: Record<MateType, string> = { fastened: "Fastened", revolute: "Revolute", slider: "Slider" };
+export const MATE_NAMES: Record<MateType, string> = { fastened: "Fastened", revolute: "Revolute", slider: "Slider", cylindrical: "Cylindrical", planar: "Planar", ball: "Ball" };
+export const MATE_TYPES: MateType[] = ["fastened", "revolute", "slider", "cylindrical", "planar", "ball"];
+/** What each motion is called in the mate dialog and lists. */
+export const DOF_LABELS: Record<MateDof, string> = { rz: "Angle", tz: "Offset", tx: "X offset", ty: "Y offset", ry: "Tilt", rx: "Roll" };
+export function dofLabel(type: MateType, d: MateDof): string { return type === "ball" && d === "rz" ? "Turn" : DOF_LABELS[d]; }
+/** Default limits when Limits is ticked. */
+export const defaultLimits = (d: MateDof) => (d[0] === "r" ? { min: -90, max: 90 } : { min: 0, max: 50 });
+
+/** The animatable behind one motion of a mate (the first motion is `value`). */
+export function dofTrack(m: Pick<AssemblyMate, "type" | "value" | "dofs">, d: MateDof): Animatable<number> | undefined {
+  return MATE_DOFS[m.type][0] === d ? m.value : m.dofs?.[d];
+}
+export function dofLimit(m: Pick<AssemblyMate, "type" | "limits" | "dofLimits">, d: MateDof) {
+  return MATE_DOFS[m.type][0] === d ? m.limits : m.dofLimits?.[d];
+}
+export function setDofLimit(m: AssemblyMate, d: MateDof, l: { min: number; max: number } | undefined): void {
+  if (MATE_DOFS[m.type][0] === d) { if (l) m.limits = l; else delete m.limits; return; }
+  if (l) (m.dofLimits ??= {})[d] = l;
+  else if (m.dofLimits) { delete m.dofLimits[d]; if (!Object.keys(m.dofLimits).length) delete m.dofLimits; }
+}
+/** Whether any motion of the mate has keyframes. */
+export const mateKeyed = (m: AssemblyMate) => MATE_DOFS[m.type].some((d) => !!dofTrack(m, d)?.keyframes?.length);
+/** Every key time on the mate's motions. */
+export const mateKeyTimes = (m: AssemblyMate): Flicks[] => MATE_DOFS[m.type].flatMap((d) => dofTrack(m, d)?.keyframes?.map((k) => k.t) ?? []);
+
+/** Give a mate a value track for every motion its type has (so each can be keyed). */
+export function ensureDofs(m: AssemblyMate): AssemblyMate {
+  const dofs = MATE_DOFS[m.type];
+  if (!dofs.length) return m;
+  m.value ??= constant(0);
+  for (const d of dofs.slice(1)) (m.dofs ??= {})[d] ??= constant(0);
+  return m;
+}
 
 export function newAssembly(name: string): AssemblyDoc {
   return { id: uid("asm"), name, units: "mm", instances: [], mates: [], duration: 5 * FLICKS_PER_SECOND };
@@ -56,25 +88,81 @@ export function makeInstance(asm: AssemblyDoc, part: PartDoc, bodiesOf: (partId:
 
 export function newMate(asm: AssemblyDoc, type: MateType, a: AssemblyMate["a"], b: AssemblyMate["b"]): AssemblyMate {
   const n = asm.mates.filter((m) => m.type === type).length + 1;
-  return { id: uid("mate"), name: `${MATE_NAMES[type]} ${n}`, type, a, b, flip: true, ...(type === "fastened" ? {} : { value: constant(0) }) };
+  return ensureDofs({ id: uid("mate"), name: `${MATE_NAMES[type]} ${n}`, type, a, b, flip: true });
 }
 
-/** Set a mate's value; with keyframes, set (or add) the key at `t` instead. */
-export function setMateValue(m: AssemblyMate, v: number, t: Flicks): void {
-  const keys = m.value?.keyframes;
-  if (!keys?.length) { m.value = { value: v }; return; }
+function setTrack(a: Animatable<number> | undefined, v: number, t: Flicks): Animatable<number> {
+  const keys = a?.keyframes;
+  if (!a || !keys?.length) return { value: v };
   const k = keys.find((x) => Math.abs(x.t - t) < FLICKS_PER_SECOND / 1000);
   if (k) k.v = v;
   else { keys.push({ id: uid("k"), t, v, interp: "bezier" } as Keyframe<number>); keys.sort((x, y) => x.t - y.t); }
-  m.value!.value = v;
+  a.value = v;
+  return a;
 }
-/** Add a key at `t` (current value), or remove the key that's there. */
-export function toggleMateKey(m: AssemblyMate, v: number, t: Flicks): void {
-  m.value ??= { value: v };
-  const keys = (m.value.keyframes ??= []);
-  const i = keys.findIndex((x) => Math.abs(x.t - t) < FLICKS_PER_SECOND / 1000);
-  if (i >= 0) { keys.splice(i, 1); if (!keys.length) { delete m.value.keyframes; m.value.value = v; } }
-  else { keys.push({ id: uid("k"), t, v, interp: "bezier" } as Keyframe<number>); keys.sort((x, y) => x.t - y.t); }
+/** Set one motion of a mate; with keyframes, set (or add) the key at `t` instead. */
+export function setMateDof(m: AssemblyMate, d: MateDof, v: number, t: Flicks): void {
+  if (MATE_DOFS[m.type][0] === d) m.value = setTrack(m.value, v, t);
+  else (m.dofs ??= {})[d] = setTrack(m.dofs?.[d], v, t);
+}
+/** Set a mate's first motion (its `value`). */
+export function setMateValue(m: AssemblyMate, v: number, t: Flicks): void {
+  const d = MATE_DOFS[m.type][0]; if (d) setMateDof(m, d, v, t);
+}
+/**
+ * Key every motion of the mate at `t` (at the values given, e.g. the solved ones), or remove
+ * the keys that are there when the first motion already has one.
+ */
+export function toggleMateKey(m: AssemblyMate, v: number | Partial<Record<MateDof, number>>, t: Flicks): void {
+  const dofs = MATE_DOFS[m.type]; if (!dofs.length) return;
+  const at = (d: MateDof) => (typeof v === "number" ? (d === dofs[0] ? v : evaluateOr(dofTrack(m, d), t)) : v[d] ?? evaluateOr(dofTrack(m, d), t));
+  const near = (x: Keyframe<number>) => Math.abs(x.t - t) < FLICKS_PER_SECOND / 1000;
+  const removing = !!dofTrack(m, dofs[0]!)?.keyframes?.some(near);
+  for (const d of dofs) {
+    const val = at(d);
+    const tr = dofTrack(m, d) ?? { value: val };
+    const keys = (tr.keyframes ??= []);
+    const i = keys.findIndex(near);
+    if (removing) { if (i >= 0) keys.splice(i, 1); if (!keys.length) { delete tr.keyframes; tr.value = val; } }
+    else if (i < 0) { keys.push({ id: uid("k"), t, v: val, interp: "bezier" } as Keyframe<number>); keys.sort((x, y) => x.t - y.t); }
+    if (d === dofs[0]) m.value = tr; else (m.dofs ??= {})[d] = tr;
+  }
+}
+const evaluateOr = (a: Animatable<number> | undefined, t: Flicks) => (a ? evaluate(a, t) : 0);
+/** Drop every keyframe on the mate, keeping the values at `t`. */
+export function clearMateKeys(m: AssemblyMate, v: Partial<Record<MateDof, number>>): void {
+  for (const d of MATE_DOFS[m.type]) {
+    const tr = dofTrack(m, d); if (!tr?.keyframes) continue;
+    const next = { value: v[d] ?? tr.value };
+    if (d === MATE_DOFS[m.type][0]) m.value = next; else m.dofs![d] = next;
+  }
+}
+
+/**
+ * After an edit, store the loop-solved values of free motions on the mates themselves, so the
+ * document holds the configuration on screen and later solves start from it. Drivers (keyed or
+ * `drive`) are taken at their rest value, so the stored values match the un-animated pose.
+ */
+export function settleLoops(asm: AssemblyDoc): void {
+  const rest: AssemblyDoc = {
+    ...asm,
+    mates: asm.mates.map((m) => {
+      if (!mateKeyed(m)) return m;
+      const dofs = m.dofs ? Object.fromEntries(Object.entries(m.dofs).map(([k, a]) => [k, { value: a!.value }])) : undefined;
+      return { ...m, ...(m.value ? { value: { value: m.value.value } } : {}), ...(dofs ? { dofs } : {}), drive: true };
+    }),
+  };
+  const sol = solveAssembly(rest, 0);
+  if (!sol.loopRank) return; // no loop moved anything
+  for (const m of asm.mates) {
+    if (m.drive || mateKeyed(m) || sol.status[m.id] !== "ok") continue;
+    const v = sol.dofValues?.[m.id]; if (!v) continue;
+    for (const d of MATE_DOFS[m.type]) {
+      const tr = dofTrack(m, d); const nv = v[d]; if (nv === undefined) continue;
+      if (Math.abs((tr?.value ?? 0) - nv) < 1e-9) continue;
+      if (d === MATE_DOFS[m.type][0]) m.value = { value: nv }; else (m.dofs ??= {})[d] = { value: nv };
+    }
+  }
 }
 
 /* ---------------- connector inference ---------------- */
@@ -171,7 +259,41 @@ export function connectorFromFace(body: CadMeshBody, faceIndex: number, hit: Vec
       }
     }
   }
+  const sphere = verts.length >= 8 ? fitSphere(verts) : null;
+  if (sphere && sphere.rms < 1e-3 * Math.max(1, sphere.r)) {
+    // A ball: the centre, Z pointing out through where it was clicked.
+    const z = norm(sub(hit, sphere.c));
+    return { origin: sphere.c, z, x: anyPerp(z), label: `Sphere Ø${round(sphere.r * 2)}` };
+  }
   return { origin: [...hit] as Vec3, z: norm(f.normal), x: anyPerp(norm(f.normal)), label: "Face" };
+}
+
+/** Least-squares sphere through 3D points (algebraic fit, centred). */
+export function fitSphere(pts: Vec3[]): { c: Vec3; r: number; rms: number } | null {
+  const m = mean(pts);
+  // |p|² + D·x + E·y + F·z + G = 0 on centred points: 4×4 normal equations.
+  const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; const b = [0, 0, 0, 0];
+  for (const p0 of pts) {
+    const p = sub(p0, m); const row = [p[0], p[1], p[2], 1]; const z = -dot(p, p);
+    for (let i = 0; i < 4; i++) { b[i]! += row[i]! * z; for (let j = 0; j < 4; j++) A[i]![j]! += row[i]! * row[j]!; }
+  }
+  const x = solve4(A, b); if (!x) return null;
+  const c: Vec3 = [-x[0]! / 2, -x[1]! / 2, -x[2]! / 2]; const r2 = dot(c, c) - x[3]!; if (!(r2 > 0)) return null;
+  const r = Math.sqrt(r2);
+  const rms = Math.sqrt(pts.reduce((s, p) => s + (len(sub(sub(p, m), c)) - r) ** 2, 0) / pts.length);
+  // Points must cover the sphere in more than one plane (a circle fits infinitely many spheres).
+  const e = symEigen3(covariance(pts, m)); if (e.values[0]! / pts.length < 1e-6 * r * r) return null;
+  return { c: addV(c, m), r, rms };
+}
+function solve4(A: number[][], b: number[]): number[] | null {
+  const M = A.map((r, i) => [...r, b[i]!]); const n = 4;
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r]![c]!) > Math.abs(M[p]![c]!)) p = r;
+    if (Math.abs(M[p]![c]!) < 1e-12) return null;
+    [M[c], M[p]] = [M[p]!, M[c]!];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r]![c]! / M[c]![c]!; for (let k = c; k <= n; k++) M[r]![k]! -= f * M[c]![k]!; }
+  }
+  return M.map((r, i) => r[n]! / M[i]![i]!);
 }
 
 /**

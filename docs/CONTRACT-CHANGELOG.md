@@ -94,3 +94,11 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `Project.assemblies?: AssemblyDoc[]`.
 - `ModelObject.assembly?`: a sent assembly's snapshot (`instances`, `mates` keyed in scene time, `nodes` instance → node name, `rest` placements written to the file, `sourceId`). The engine moves each node with the solved mates at scene time.
 - `CadService.exportAssembly?(items: CadAssemblyItem[], format, opts)` and `CadAssemblyItem` (`part`, `name`, `color`, `pose`).
+
+## 2026-12-07 — CAD phase 3: more mates and closed loops (check-in)
+- `MateType` adds `"cylindrical" | "planar" | "ball"`. New `MateDof` (`"rz" | "tz" | "tx" | "ty" | "ry" | "rx"`), `MATE_DOFS` (each type's motions; the first is `value`) and `isAngleDof`.
+- `AssemblyMate` adds optional `dofs` (the other motions' values, animatable), `dofLimits` and `drive` (keep this mate's values when a loop is solved).
+- `AssemblySolution` adds optional `dofValues` (every motion per mate), `loopRank`, `dof` and `closing` (mates that close a loop).
+- `jointPose(type, value, dofs?)` and `placeOther(..., dofs?)` take the extra motions (optional argument); new `mateDofValues()` and `measureJoint()`.
+- `solveAssembly()` now satisfies loop-closing mates by moving the free motions on the loop (status "ok"); before, they were only checked. Assemblies without loops solve exactly as before. `assemblyDof()` counts every motion and subtracts the loop constraints.
+

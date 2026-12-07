@@ -15,6 +15,8 @@ interface Channel { id: string; objId: string; objName: string; path: PathSeg[];
 
 const COMP_COLORS = ["#ff5c6c", "#3ecf8e", "#4c8dff", "#e8e8e8"];
 
+const DOF_WORDS: Record<string, string> = { tz: "offset", tx: "X", ty: "Y", rz: "angle", ry: "tilt", rx: "roll" };
+
 /** Every Animatable inside an object, keyed by path. */
 function collectChannels(o: SceneObject): Channel[] {
   const out: Channel[] = [];
@@ -25,7 +27,7 @@ function collectChannels(o: SceneObject): Channel[] {
       const comps = typeof a.value === "number" ? 1 : Array.isArray(a.value) ? a.value.length : 0;
       // Assembly mates read by their name ("Hinge"), not "assembly › mates › #2 › value".
       const mate = path[0] === "assembly" && path[1] === "mates" && typeof path[2] === "number" ? (o.kind === "model" ? o.assembly?.mates[path[2]] : undefined) : undefined;
-      out.push({ id: `${o.id}:${path.join(".")}`, objId: o.id, objName: o.name, path, label: mate ? `mate › ${mate.name}` : prettyPath(path), anim: a as Animatable, components: comps });
+      out.push({ id: `${o.id}:${path.join(".")}`, objId: o.id, objName: o.name, path, label: mate ? `mate › ${mate.name}${path[3] === "dofs" && typeof path[4] === "string" ? ` › ${DOF_WORDS[path[4]] ?? path[4]}` : ""}` : prettyPath(path), anim: a as Animatable, components: comps });
       return;
     }
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit(x, [...path, Array.isArray(v) ? Number(k) : k]);

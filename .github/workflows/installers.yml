@@ -71,9 +71,12 @@ jobs:
 
   # Every push to main publishes a numbered pre-release with all installers,
   # so each build stays downloadable. Tags (v*) publish a normal release.
+  # It still publishes when a platform's job didn't run (GitHub's macOS runners are
+  # sometimes too busy to pick a job up), as long as the Windows installer built;
+  # the notes then say which platform is missing.
   release:
     needs: build
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,6 +85,15 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Check what built
+        id: got
+        run: |
+          ls -la dist || true
+          if ! ls dist/*.exe >/dev/null 2>&1; then echo "No Windows installer, so nothing is published."; exit 1; fi
+          missing=""
+          ls dist/*.dmg >/dev/null 2>&1 || missing="macOS"
+          ls dist/*.AppImage >/dev/null 2>&1 || missing="${missing:+$missing and }Linux"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
       - name: Publish
         # The repo has immutable releases, so files must be attached before the release is
         # published. gh creates a draft, uploads everything, then publishes it.
@@ -90,6 +102,7 @@ jobs:
           TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           TITLE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Apex Edit build {0}', github.run_number) }}
           PRE: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          MISSING: ${{ steps.got.outputs.missing }}
         run: |
           cat > notes.md <<'NOTES'
           Automatic build of `${{ github.sha }}` from `${{ github.ref_name }}`.
@@ -98,5 +111,6 @@ jobs:
           - **macOS:** `*-mac-arm64.dmg` (Apple Silicon) or `*-mac-x64.dmg` (Intel). First launch: right-click the app, then Open.
           - **Linux:** `.AppImage` (any distro) or `.deb` (Ubuntu/Debian)
           NOTES
+          if [ -n "$MISSING" ]; then printf '\n**Not in this build:** %s (its build job did not run this time; an earlier build has it).\n' "$MISSING" >> notes.md; fi
           if [ "$PRE" = "true" ]; then flags="--prerelease"; else flags="--latest"; fi
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md $flags $(find dist -type f)

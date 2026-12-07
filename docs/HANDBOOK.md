@@ -272,7 +272,7 @@ Needs a rigged character model in a scene (Mixamo, VRM, or any glTF/FBX with bon
 
 Speaker detection can tell each character which voice is theirs.
 
-## CAD Part Studio (Advanced)
+## CAD parts and assemblies (Advanced)
 
 ### Your first part · 5 min
 
@@ -301,6 +301,22 @@ Continues with your block from the previous lesson.
 4. Click **Export STEP** and save it. Apex Edit reads the file back to check it matches.
 
 STEP keeps exact geometry for CNC and CAD; Export STL is for slicers; Send to 3D drops the part into a scene.
+
+### A moving linkage · 8 min
+
+*Assemble a four-bar linkage, drive its crank and animate it.*
+
+Assemblies join Part Studios with mates. This lesson adds four practice links to your project (a base with a post, a crank, a coupler and a rocker) and turns them into a working mechanism.
+
+1. Click **Show me** to add the four practice links as Part Studios (Link base, Crank, Coupler, Rocker).
+2. Click **+ Assembly**, then **Insert** (**I**) each link: **Link base** first (it becomes the fixed anchor), then Crank, Coupler and Rocker.
+3. Click **Revolute** (**Shift+R**), click the hole rim at the base's left end, then a hole rim on the Crank and click **Add**. Join Crank to Coupler and Coupler to Rocker the same way.  
+   Tip: Flip (on by default) stacks each link on top of the last.
+4. Close the loop: a **Revolute** from the Rocker's free hole to the top of the base's post. The chain folds to fit and the status reads **1 degree of freedom**.
+5. Double-click the crank's mate, tick **Drive**, set the angle to **90** and click **Apply**. The other links follow.
+6. Click ◆ on the crank's mate, drag the time slider to **2 s**, set the angle **360°** higher and press **Play**.
+
+Swap the rocker for a Slider mate and you have a slider-crank (an engine's piston). Send to 3D keeps the mates, so the linkage animates in a scene too.
 
 ## Delivery (Advanced)
 
