@@ -75,6 +75,16 @@
   "waitMs": 600
  },
  {
+  "name": "06e-ask",
+  "js": "const a = window.__apex; const st = () => a.store.getState();\nconst wait = (ms) => new Promise(r => setTimeout(r, ms));\nconst until = (fn, ms, what) => new Promise((res, rej) => { const t0 = Date.now(); const p = () => { let v; try { v = fn(); } catch (e) { return rej(e); } if (v) return res(v); if (Date.now() - t0 > ms) return rej(new Error('timed out waiting for ' + what)); setTimeout(p, 150); }; p(); });\nconst type = (text) => { const el = document.querySelector('[data-testid=ask-input]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); };\n// Mute the first audio track so \"no sound\" has something to find and fix.\nconst seq = st().project.sequences.find(q => q.id === st().project.activeSequenceId);\nconst at = seq.audioTracks.find(t => t.clips.length);\nif (at) st().apply('mute for smoke', (d) => { d.sequences.find(q => q.id === seq.id).audioTracks.find(t => t.id === at.id).muted = true; });\ndocument.querySelector('[data-testid=ask-open]').click();\nreturn until(() => document.querySelector('[data-testid=ask-input]'), 5000, 'ask window')\n.then(() => { type('how do i add subtitles'); return until(() => { const t = document.querySelector('[data-testid=ask-article] .ask-article-title'); return t && /caption/i.test(t.textContent); }, 5000, 'captions answer'); })\n.then(() => { type('add a gausian blur'); return until(() => [...document.querySelectorAll('[data-testid=ask-do]')].some(b => /blur/i.test(b.textContent)), 5000, 'blur do-item'); })\n.then(() => { type('why is there no sound'); return until(() => document.querySelector('[data-testid=ask-findings]'), 5000, 'findings'); })\n.then(() => {\n  if (at) {\n    const fixBtn = [...document.querySelectorAll('[data-testid=ask-fix]')].find(b => /unmute/i.test(b.textContent));\n    if (!fixBtn) throw new Error('no unmute fix offered');\n    fixBtn.click();\n    return until(() => !st().project.sequences.find(q => q.id === seq.id).audioTracks.find(t => t.id === at.id).muted, 5000, 'track unmuted');\n  }\n}).then(() => wait(500));",
+  "waitMs": 700
+ },
+ {
+  "name": "06f-ask-done",
+  "js": "const ok = document.querySelector('[data-testid=ask-findings]'); window.__apex.store.getState().openDialog('ask', false);",
+  "waitMs": 300
+ },
+ {
   "name": "07-scene",
   "js": "window.__apex.run('scene.new')",
   "waitMs": 1500

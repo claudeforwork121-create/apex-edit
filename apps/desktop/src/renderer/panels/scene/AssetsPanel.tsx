@@ -22,6 +22,13 @@ export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
   const [mode, setMode] = useState<"library" | "find">(() => (localStorage.getItem("assetsMode") === "find" ? "find" : "library"));
   useEffect(() => { try { localStorage.setItem("assetsMode", mode); } catch { /* storage off */ } }, [mode]);
   const [library, setLibrary] = useState<AssetEntry[]>([]);
+  // Ask Apex "Find helicopters" etc.: jump to the Find view on that category.
+  const [findKey, setFindKey] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ panel: string; tab: string; sub?: string }>).detail; if (d.panel === "scene" && d.tab === "assets" && d.sub) { setMode("find"); setFindKey((k) => k + 1); } };
+    window.addEventListener("apex:open-tab", on);
+    return () => window.removeEventListener("apex:open-tab", on);
+  }, []);
   const [libDir, setLibDir] = useState<string | null>(null);
 
   const rescan = useCallback(async () => {
@@ -71,7 +78,7 @@ export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
       </div>
       {mode === "library"
         ? <LibraryView library={library} canAdd={!!scene} onAdd={addToScene} onFind={() => setMode("find")} />
-        : <FindView library={library} onDownloaded={async (dir) => { await rescan(); const fresh = (await window.apex.scanAssets?.())?.find((x) => x.dir === dir); if (fresh?.modelPath && scene) { try { await addToScene({ ...(JSON.parse(fresh.manifest) as AssetManifest), dir, modelPath: fresh.modelPath, thumbnail: fresh.thumbnail }); } catch { /* reported */ } } }} />}
+        : <FindView key={findKey} library={library} onDownloaded={async (dir) => { await rescan(); const fresh = (await window.apex.scanAssets?.())?.find((x) => x.dir === dir); if (fresh?.modelPath && scene) { try { await addToScene({ ...(JSON.parse(fresh.manifest) as AssetManifest), dir, modelPath: fresh.modelPath, thumbnail: fresh.thumbnail }); } catch { /* reported */ } } }} />}
     </div>
   );
 }

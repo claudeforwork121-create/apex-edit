@@ -610,6 +610,7 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "tool.hand": { label: "Hand Tool", run: () => ed().set({ tool: "hand" }) },
 
   "help.about": { label: "About", run: () => ed().openDialog("about") },
+  "help.ask": { label: "Ask Apex (help and troubleshooting)", run: () => ed().openDialog("ask", !ed().dialogs.ask) },
 };
 
 async function exportFrameCmd() {

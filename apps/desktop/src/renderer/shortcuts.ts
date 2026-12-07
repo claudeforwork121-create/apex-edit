@@ -16,7 +16,7 @@ export const SHORTCUTS: Record<string, string> = {
   "ctrl+z": "edit.undo", "ctrl+shift+z": "edit.redo", "ctrl+y": "edit.redo",
   "ctrl+x": "edit.cut", "ctrl+c": "edit.copy", "ctrl+v": "edit.paste", "ctrl+d": "edit.duplicate",
   "ctrl+a": "edit.selectAll", "ctrl+shift+a": "edit.deselectAll", "escape": "edit.deselectAll",
-  "ctrl+alt+k": "edit.shortcuts", "ctrl+,": "edit.preferences",
+  "ctrl+alt+k": "edit.shortcuts", "ctrl+,": "edit.preferences", "f1": "help.ask", "ctrl+/": "help.ask",
 
   "ctrl+n": "file.new", "ctrl+o": "file.open", "ctrl+s": "file.save", "ctrl+shift+s": "file.saveAs",
   "ctrl+i": "file.import", "ctrl+shift+i": "file.import3d", "ctrl+m": "file.export", "ctrl+shift+e": "file.exportFrame",

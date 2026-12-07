@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AskApexDialog } from "./AskApex";
 import type { ExportJob, ExportProgress, ExportHandle, SequenceSettings, EncoderInfo } from "@apex/contract";
 import { COMMON_FRAME_RATES, formatTimecode, rationalToNumber, flicksToSeconds } from "@apex/contract";
 import { useEditor, activeSequence } from "../state/store";
@@ -383,6 +384,7 @@ export function Dialogs() {
       {d.shortcuts && <ShortcutsDialog />}
       {d.about && <AboutDialog />}
       {d.preferences && <PreferencesDialog />}
+      {d.ask && <AskApexDialog />}
     </>
   );
 }

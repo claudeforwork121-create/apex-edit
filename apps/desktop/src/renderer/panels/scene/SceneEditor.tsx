@@ -330,6 +330,16 @@ function SceneTransport({ scene }: { scene: Scene3D }) {
 function SceneSidebar({ scene }: { scene: Scene3D }) {
   type SideTab = "outliner" | "maps" | "assets";
   const [tab, setTab] = useState<SideTab>(() => { const v = localStorage.getItem("sceneSideTab"); return v === "maps" || v === "assets" ? v : "outliner"; });
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ panel: string; tab: string; sub?: string }>).detail;
+      if (d.panel !== "scene" || !["outliner", "maps", "assets"].includes(d.tab)) return;
+      if (d.tab === "assets" && d.sub) { try { localStorage.setItem("assetsMode", "find"); localStorage.setItem("assetsCategory", d.sub); } catch { /* storage off */ } }
+      pick(d.tab as SideTab);
+    };
+    window.addEventListener("apex:open-tab", on);
+    return () => window.removeEventListener("apex:open-tab", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (t: SideTab) => { setTab(t); try { localStorage.setItem("sceneSideTab", t); } catch { /* storage off */ } };
   const tabs = (
     <div className="panel-tabs">

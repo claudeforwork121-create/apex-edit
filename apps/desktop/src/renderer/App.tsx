@@ -39,6 +39,7 @@ function TopBar() {
       <span className="spacer" />
       <button className="icon-btn" disabled={!canUndo} title={undoLabel ? `Undo ${undoLabel} (Ctrl+Z)` : "Undo"} onClick={() => run("edit.undo")}><Icon name="undo" /></button>
       <button className="icon-btn" disabled={!canRedo} title={redoLabel ? `Redo ${redoLabel} (Ctrl+Shift+Z)` : "Redo"} onClick={() => run("edit.redo")}><Icon name="redo" /></button>
+      <button className="btn ghost ask-btn" data-testid="ask-open" title="Ask Apex: how to do something, or what's wrong (F1)" onClick={() => run("help.ask")}><Icon name="search" /> Ask</button>
       <button className="icon-btn" title="Keyboard shortcuts" onClick={() => run("edit.shortcuts")}><Icon name="settings" /></button>
       <button className="btn primary" onClick={() => run("file.export")}><Icon name="export" /> Export</button>
     </div>

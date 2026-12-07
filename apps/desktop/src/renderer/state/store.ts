@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { recordError } from "../model/help/error-log";
 import { produce, setAutoFreeze } from "immer";
 import type { Project, Sequence, Flicks, Scene3D, Id } from "@apex/contract";
 import { frameDuration } from "@apex/contract";
@@ -47,7 +48,7 @@ export interface EditorState {
   monitorTab: "program" | "source";
 
   toasts: Toast[];
-  dialogs: { export: boolean; projectSettings: boolean; sequenceSettings: boolean; shortcuts: boolean; speed: boolean; about: boolean; preferences: boolean };
+  dialogs: { export: boolean; projectSettings: boolean; sequenceSettings: boolean; shortcuts: boolean; speed: boolean; about: boolean; preferences: boolean; ask: boolean };
 
   /** Apply an undoable edit. `mergeKey` coalesces consecutive edits (slider drags) into one undo step. */
   apply: (label: string, recipe: (draft: Project) => void, mergeKey?: string) => void;
@@ -101,7 +102,7 @@ export const useEditor = create<EditorState>()((set, get) => ({
   monitorTab: "program",
 
   toasts: [],
-  dialogs: { export: false, projectSettings: false, sequenceSettings: false, shortcuts: false, speed: false, about: false, preferences: false },
+  dialogs: { export: false, projectSettings: false, sequenceSettings: false, shortcuts: false, speed: false, about: false, preferences: false, ask: false },
 
   apply: (label, recipe, mergeKey) => {
     const { project, past, lastMergeKey } = get();
@@ -164,6 +165,7 @@ export const useEditor = create<EditorState>()((set, get) => ({
 
   toast: (kind, message, detail) => {
     const id = toastId++;
+    if (kind === "error") recordError(detail ? `${message}: ${detail}` : message);
     set((s) => ({ toasts: [...s.toasts.slice(-4), { id, kind, message, ...(detail ? { detail } : {}) }] }));
     const ttl = kind === "error" ? 9000 : kind === "warning" ? 6000 : 2600;
     setTimeout(() => get().dismissToast(id), ttl);

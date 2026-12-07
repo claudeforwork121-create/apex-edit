@@ -5,6 +5,8 @@ import { App } from "./App";
 import { useEditor } from "./state/store";
 import { run, importPaths, addAssetToTimeline } from "./commands";
 import "./styles.css";
+import { installErrorLog } from "./model/help/error-log";
+installErrorLog();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
