@@ -47,6 +47,7 @@ describe("Apex Academy", () => {
     const file = path.resolve(__dirname, "../../../docs/HANDBOOK.md");
     const md = handbook();
     if (process.env.UPDATE_HANDBOOK) fs.writeFileSync(file, md);
-    expect(fs.readFileSync(file, "utf8")).toBe(md);
+    // Git may check the file out with CRLF line endings on Windows.
+    expect(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n")).toBe(md);
   });
 });
