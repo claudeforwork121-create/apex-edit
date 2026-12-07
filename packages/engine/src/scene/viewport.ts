@@ -6,7 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { beginDrag, dragJoint, isPinned, skeletonRoot, type DragState } from "./ik";
 import { JointLimits } from "./joint-limits";
-import { DragContact, capsuleHitsSolid, snapshotSolid, type Solid } from "./collide";
+import { DragContact, capsuleHitsSolid, segmentDistance, snapshotSolid, type Solid } from "./collide";
 import { boneRadii, boneSegment } from "./physics/blockers";
 import { SoftPainter, type BrushSettings } from "./paint-brush";
 import type { SoftPaintChannel } from "@apex/contract";
@@ -265,6 +265,7 @@ export class SceneViewportImpl implements SceneViewport {
 
   /* ---------------- pull/push posing (IK) ---------------- */
 
+
   private readonly ikHandle = new THREE.Object3D();
   private pinFeet = true;
   private useLimits = true;
@@ -304,7 +305,7 @@ export class SceneViewportImpl implements SceneViewport {
   }
 
   /** Other models (and the floor) a pose drag must not push this character's limbs into. */
-  private ikContact: { radii: Map<THREE.Bone, number>; others: Solid[]; ground: number | null; skip: Set<THREE.Bone>; last: THREE.Vector3 } | null = null;
+  private ikContact: { radii: Map<THREE.Bone, number>; others: Solid[]; ground: number | null; skip: Set<THREE.Bone>; last: THREE.Vector3; limb: Set<THREE.Bone>; body: THREE.Bone[]; selfSkip: Set<string> } | null = null;
   private poseContact(bone: THREE.Bone): typeof this.ikContact {
     const scene = this.project()?.scenes.find((s) => s.id === this.sceneId);
     if (!scene || scene.physics?.modelsCollide === false || !this.bone) return null;
@@ -319,9 +320,22 @@ export class SceneViewportImpl implements SceneViewport {
       const sd = snapshotSolid(o.id, n, vis); if (sd) others.push(sd);
     }
     const gp = scene.environment.groundPlane;
-    const c = { radii, others, ground: gp.enabled ? gp.height : null, skip: new Set<THREE.Bone>(), last: bone.getWorldPosition(new THREE.Vector3()) };
-    // Limbs already touching something when the drag starts (feet on the floor) are left alone.
+    // The limb being pulled: the dragged bone, everything below it, and its parents up to the
+    // first branch (the chest for an arm, the hips for a leg). It mustn't pass through the rest
+    // of the body either.
+    const limb = new Set<THREE.Bone>(); bone.traverse((o) => { if ((o as THREE.Bone).isBone) limb.add(o as THREE.Bone); });
+    for (let x: THREE.Object3D | null = bone.parent; x && (x as THREE.Bone).isBone; x = x.parent) { if (x.children.filter((k) => (k as THREE.Bone).isBone).length > 1) break; limb.add(x as THREE.Bone); }
+    const body = [...radii.keys()].filter((b) => !limb.has(b));
+    // The first two bones of the limb (shoulder and upper arm, or thigh) are joined to the body and
+    // always close to it; only the bones further out (forearm, hand, fingers; shin, foot) are tested.
+    let top: THREE.Bone = bone; while (top.parent && limb.has(top.parent as THREE.Bone)) top = top.parent as THREE.Bone;
+    const nearBody = new Set<THREE.Bone>([top]); for (const k of top.children) if ((k as THREE.Bone).isBone && limb.has(k as THREE.Bone)) nearBody.add(k as THREE.Bone);
+    for (const b of nearBody) limb.delete(b);
+    const c = { radii, others, ground: gp.enabled ? gp.height : null, skip: new Set<THREE.Bone>(), last: bone.getWorldPosition(new THREE.Vector3()), limb, body, selfSkip: new Set<string>() };
+    if (skeletonRoot(bone) === bone) { c.limb.clear(); c.body = []; } // pulling the hips: the whole body moves together
+    // Limbs already touching something when the drag starts (feet on the floor, an arm at the side) are left alone.
     for (const b of radii.keys()) if (this.boneTouches(b, c)) c.skip.add(b);
+    for (const a of limb) if (radii.has(a)) for (const b of body) if (this.selfPair(a, b, c)) c.selfSkip.add(a.uuid + b.uuid);
     return c;
   }
   private boneTouches(b: THREE.Bone, c: NonNullable<typeof this.ikContact>): boolean {
@@ -331,7 +345,14 @@ export class SceneViewportImpl implements SceneViewport {
   }
   private poseTouches(c: NonNullable<typeof this.ikContact>): boolean {
     for (const b of c.radii.keys()) if (!c.skip.has(b) && this.boneTouches(b, c)) return true;
+    for (const a of c.limb) if (c.radii.has(a)) for (const b of c.body) if (!c.selfSkip.has(a.uuid + b.uuid) && this.selfPair(a, b, c)) return true;
     return false;
+  }
+  /** Limb bone `a` touches body bone `b` (capsule vs capsule; parent and child never count). */
+  private selfPair(a: THREE.Bone, b: THREE.Bone, c: NonNullable<typeof this.ikContact>): boolean {
+    if (a.parent === b || b.parent === a) return false;
+    const [a0, a1] = boneSegment(a), [b0, b1] = boneSegment(b);
+    return segmentDistance(a0, a1, b0, b1) < c.radii.get(a)! + c.radii.get(b)!;
   }
 
   private emitIk(final: boolean): void {

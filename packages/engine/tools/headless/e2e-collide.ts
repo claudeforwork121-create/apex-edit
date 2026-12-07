@@ -71,8 +71,26 @@ const z = (v: unknown) => ({ value: v });
     for (let k = 1; k <= 12; k++) { handle.position.copy(from.clone().lerp(to, k / 12)); handle.updateMatrixWorld(true); gizmo.dispatchEvent({ type: "objectChange" }); }
     const hp = hand.getWorldPosition(new THREE.Vector3()); out.handStopped = hp.toArray().map((v) => +v.toFixed(3));
     gizmo.dispatchEvent({ type: "dragging-changed", value: false }); await shot();
+    // 3. Pull the left hand into the chest: it stops at the body instead of passing through.
+    vp.setBoneSelection(null, null); vp.setTime(1); vp.setTime(0);
+    const lh = vp.graph.boneNode("bot", "mixamorigLeftHand") as THREE.Object3D; const chest = vp.graph.boneNode("bot", "mixamorigSpine2") as THREE.Object3D;
+    vp.setBoneSelection("bot", "mixamorigLeftHand"); vp.setGizmo("translate", "world");
+    const h2 = gizmo.object as THREE.Object3D; const lFrom = lh.getWorldPosition(new THREE.Vector3()); const cp = chest.getWorldPosition(new THREE.Vector3());
+    gizmo.dispatchEvent({ type: "dragging-changed", value: true });
+    for (let k = 1; k <= 16; k++) { h2.position.copy(lFrom.clone().lerp(cp, k / 16)); h2.updateMatrixWorld(true); gizmo.dispatchEvent({ type: "objectChange" }); }
+    gizmo.dispatchEvent({ type: "dragging-changed", value: false }); await shot();
+    const lp = lh.getWorldPosition(new THREE.Vector3()); out.handToChestMm = Math.round(lp.distanceTo(cp) * 1000);
+    if ((out.handToChestMm as number) < 90) fails.push("hand went into its own chest");
+    // In front of the chest is free space: the hand gets there.
+    vp.setBoneSelection(null, null); vp.setTime(1); vp.setTime(0); vp.setBoneSelection("bot", "mixamorigLeftHand"); vp.setGizmo("translate", "world");
+    const h3 = gizmo.object as THREE.Object3D; const front = cp.clone().add(new THREE.Vector3(0.05, 0, 0.3)); const f0 = lh.getWorldPosition(new THREE.Vector3());
+    gizmo.dispatchEvent({ type: "dragging-changed", value: true });
+    for (let k = 1; k <= 16; k++) { h3.position.copy(f0.clone().lerp(front, k / 16)); h3.updateMatrixWorld(true); gizmo.dispatchEvent({ type: "objectChange" }); }
+    gizmo.dispatchEvent({ type: "dragging-changed", value: false });
+    out.frontMissMm = Math.round(lh.getWorldPosition(new THREE.Vector3()).distanceTo(front) * 1000);
+    if ((out.frontMissMm as number) > 20) fails.push("hand couldn't reach the free space in front of the chest");
     const sheet = new OffscreenCanvas(800 * shots.length, 600); const sg = sheet.getContext("2d")!; shots.forEach((b, i) => sg.drawImage(b, i * 800, 0));
-    sg.fillStyle = "#fff"; sg.font = "22px sans-serif"; ["table dragged into the character: stops at the toes", "Alt held: passes through", "hand pulled down into the table: stops on top"].forEach((t, i) => sg.fillText(t, i * 800 + 14, 30));
+    sg.fillStyle = "#fff"; sg.font = "22px sans-serif"; ["table dragged into the character: stops at the toes", "Alt held: passes through", "hand pulled down into the table: stops on top", "hand pulled into its own chest: stops at the body"].forEach((t, i) => sg.fillText(t, i * 800 + 14, 30));
     await fetch("/upload/collide-sheet.png", { method: "POST", body: await sheet.convertToBlob({ type: "image/png" }) });
     if (!out.gizmoOnTable) fails.push("gizmo not on the table");
     // The table's front edge (z − 0.4) should stop at the character's toes (Xbot's feet reach ~0.15–0.2 m forward).

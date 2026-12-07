@@ -229,8 +229,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const ragdollObjs = models.filter((m) => m.ragdoll?.enabled);
   const propObjs = models.filter((m) => m.rigidBody && !m.ragdoll?.enabled);
   const softObjs = models.filter((m) => m.softBody?.enabled && !m.ragdoll?.enabled && !m.rigidBody);
-  const fleshObjs = models.filter((m) => m.flesh?.enabled && !m.ragdoll?.enabled);
-  const springObjs = models.filter((m) => m.springs?.some((c) => c.enabled) && !m.ragdoll?.enabled);
+  const fleshObjs = models.filter((m) => m.flesh?.enabled);
+  const springObjs = models.filter((m) => m.springs?.some((c) => c.enabled));
   if (!ragdollObjs.length && !propObjs.length && !softObjs.length && !fleshObjs.length && !springObjs.length) return null;
   // Level geometry collides as fixed triangle meshes (unless it was made a physics object itself).
   const mapObjs = models.filter((m) => m.isMap && !m.rigidBody && !m.ragdoll?.enabled && evaluate(m.visible, 0) !== false);
@@ -312,14 +312,15 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const blockers = buildBlockers(R, world, blockerModels(models, scene.physics?.modelsCollide !== false), graph, warnings);
     const softs = buildSoftEntities(softObjs, graph, prevSoft, dtPrev, t0, firstHit, warnings);
     const softObjById = new Map(softObjs.map((m) => [m.id, m]));
-    for (const m of models) if (m.flesh?.enabled && m.ragdoll?.enabled) warnings.push(`${m.name}: soft flesh doesn't follow a ragdoll yet (turn one off)`);
+    const fleshObjIds = new Set(fleshObjs.map((m) => m.id));
     const fleshes = fleshObjs.flatMap((m) => {
       const root = graph.modelRootOf(m.id); if (!root) return [];
       const pm = paintMaps({ ...m, softBody: { paint: m.flesh!.paint } } as ModelObject, root);
       const b = buildFlesh(m.id, root, m.flesh!, { stiffness: pm.stiffness, jiggle: pm.jiggle });
       if (!b) { warnings.push(`${m.name}: soft flesh needs a rigged (skinned) model`); return []; }
-      // Its own bone capsules never dent it.
+      // Its own bone capsules (or ragdoll body parts) never dent it.
       for (const bl of blockers) if (bl.id === m.id) for (const part of bl.parts) for (let k = 0; k < part.body.numColliders(); k++) b.own.add(part.body.collider(k).handle);
+      for (const c of characters) if (c.id === m.id) for (const sg of c.segs) b.own.add(sg.collider);
       updateAnchors(b, DT, true);
       return [b];
     });
@@ -341,6 +342,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
         const sp = buildSpring(m.id, root, c); if (!sp) { warnings.push(`${m.name}: spring chain "${c.root}" not found`); return null; }
         const names = new Set(sp.bones.map((b) => b.name));
         for (const bl of blockers) if (bl.id === m.id) for (const part of bl.parts) if (names.has(part.node.name)) for (let k = 0; k < part.body.numColliders(); k++) sp.own.add(part.body.collider(k).handle);
+        for (const c of characters) if (c.id === m.id) for (const sg of c.segs) if (names.has(sg.boneName)) sp.own.add(sg.collider);
         return sp;
       }).filter((x) => !!x);
       springsByObj.set(m.id, sims);
@@ -435,6 +437,9 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       world.step(queue);
       const live = softs.filter((e) => e.dynamic).map((e) => e.L);
       if (live.length) stepSoft(live, softWorld, DT, 6);
+      // Characters that are ragdolls now: pose their skeleton from the bodies, so flesh and loose
+      // chains ride on the falling body rather than the animation.
+      for (const c of characters) if (c.dynamic && (fleshObjIds.has(c.id) || springsByObj.has(c.id))) poseFromRagdoll(c);
       for (const b of fleshes) { const acc = updateAnchors(b, DT, i === 0); stepFlesh(b, acc, DT, { R, world }); }
       for (const sims of springsByObj.values()) for (const sp of sims) { stepSpring(sp!, softWorld.gravity, DT, { world }); springRotations(sp!, new Float32Array(sp!.bones.length * 4), 0); }
       queue.drainCollisionEvents((h1, h2, started) => {
@@ -653,6 +658,19 @@ function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph:
     }
   }
   return prop;
+}
+
+/** Write a ragdoll's body poses onto its bones (world rotations; the root bone's position too). */
+function poseFromRagdoll(c: Character): void {
+  const pq = new THREE.Quaternion(), ps = v3(), pp = v3();
+  c.segs.forEach((sg, j) => {
+    const bone = c.root.getObjectByName(sg.boneName); if (!bone) return;
+    const p = tv(sg.body.translation()), q = tq(sg.body.rotation());
+    const parent = bone.parent;
+    if (parent) { parent.updateWorldMatrix(true, false); parent.matrixWorld.decompose(pp, pq, ps); bone.quaternion.copy(pq.invert().multiply(q)); if (j === 0) bone.position.copy(parent.worldToLocal(p.clone())); }
+    else { bone.quaternion.copy(q); if (j === 0) bone.position.copy(p); }
+    bone.updateMatrixWorld(true);
+  });
 }
 
 function readStates(chars: Character[]): void {

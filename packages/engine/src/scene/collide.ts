@@ -149,3 +149,25 @@ export function capsuleHitsSolid(a: THREE.Vector3, b: THREE.Vector3, r: number, 
   }
   return false;
 }
+
+/** Shortest distance between segments p0–p1 and q0–q1. */
+export function segmentDistance(p0: THREE.Vector3, p1: THREE.Vector3, q0: THREE.Vector3, q1: THREE.Vector3): number {
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  const d1 = p1.clone().sub(p0), d2 = q1.clone().sub(q0), r = p0.clone().sub(q0);
+  const A = d1.dot(d1), E = d2.dot(d2), F = d2.dot(r);
+  let s = 0, t = 0;
+  if (A <= 1e-12 && E <= 1e-12) return p0.distanceTo(q0);
+  if (A <= 1e-12) t = THREE.MathUtils.clamp(F / E, 0, 1);
+  else {
+    const C = d1.dot(r);
+    if (E <= 1e-12) s = THREE.MathUtils.clamp(-C / A, 0, 1);
+    else {
+      const B = d1.dot(d2), den = A * E - B * B;
+      s = den > 1e-12 ? THREE.MathUtils.clamp((B * F - C * E) / den, 0, 1) : 0;
+      t = (B * s + F) / E;
+      if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-C / A, 0, 1); } else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((B - C) / A, 0, 1); }
+    }
+  }
+  a.copy(p0).addScaledVector(d1, s); b.copy(q0).addScaledVector(d2, t);
+  return a.distanceTo(b);
+}
