@@ -219,7 +219,9 @@ export interface SceneViewport {
    * Fired while the user drags a gizmo (live) and once at release (final=true).
    * The UI writes the final value into the project (+ keyframe if auto-key is on).
    */
-  onTransform(cb: (e: { objectId: Id; bone?: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; final: boolean }) => void): () => void;
+  onTransform(cb: (e: { objectId: Id; bone?: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number]; final: boolean;
+    /** Pull/push posing (move gizmo on a bone): every bone the IK turned, as pose overrides (degrees, XYZ), plus a position override where the body was pulled along (the hips). */
+    bones?: { bone: string; rotation: [number, number, number]; position?: [number, number, number] }[] }) => void): () => void;
   onSelect(cb: (ids: Id[], additive: boolean) => void): () => void;
   /**
    * Bone posing: show the model's joints and put the rotate gizmo on one bone
@@ -228,6 +230,8 @@ export interface SceneViewport {
    * on top of the animation), position/scale unused.
    */
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
+  /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
+  setIkOptions?(o: { pinFeet?: boolean }): void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
   /**

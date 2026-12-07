@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
-import { usePosing, setBoneRotation } from "../../model/posing";
+import { usePosing, setBoneRotation, setBonePosition } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { run, addModelToScene, expandArchives } from "../../commands";
@@ -152,6 +152,11 @@ function Viewport({ scene }: { scene: Scene3D }) {
           const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
           if (!o) return;
           const t = st.sceneTime;
+          if (e.bones) {
+            // Pull/push posing: every bone the IK moved (and the hips when the body was pulled along).
+            if (o.kind === "model") for (const b of e.bones) { setBoneRotation(o, b.bone, t, b.rotation, st.autoKey, tol); if (b.position) setBonePosition(o, b.bone, t, b.position, st.autoKey, tol); }
+            return;
+          }
           if (e.bone) {
             if (o.kind === "model") setBoneRotation(o, e.bone, t, e.rotation, st.autoKey, tol);
             return;
@@ -176,6 +181,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setBoneSelection?.(on, on ? posing.bone : null);
   }, [ready, posing.objectId, posing.bone, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGizmo(gizmo, space); }, [ready, gizmo, space]);
+  useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet }); }, [ready, posing.pinFeet]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);
   useEffect(() => { if (ready) vp.current?.setSnap(snapOn ? { translate: 0.05, rotateDeg: 15, scale: 0.1 } : null); }, [ready, snapOn]);

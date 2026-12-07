@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { beginDrag, dragJoint, type DragState } from "./ik";
 import { evaluate } from "@apex/contract";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
@@ -55,6 +56,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.gizmo.addEventListener("dragging-changed", (e) => {
       const on = Boolean((e as unknown as { value: boolean }).value);
       if (on && this.gizmo.object) { this.gizmo.object.userData.apexDragStart = this.gizmo.object.quaternion.clone(); if (this.bone) this.bone.base = null; }
+      if (on && this.gizmo.object === this.ikHandle) this.startIk();
       this.orbit.enabled = !on;
       if (this.dragging && !on) this.emitTransform(true);
       this.dragging = on;
@@ -64,7 +66,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.grid = new THREE.GridHelper(20, 20, 0x6a6a6a, 0x3a3a3a);
     this.grid.userData.apexHelper = true;
     const s = this.graph.scene;
-    s.add(this.grid, this.helpers, this.joints, this.gizmo.getHelper(), this.selectBox);
+    s.add(this.grid, this.helpers, this.joints, this.gizmo.getHelper(), this.selectBox, this.ikHandle);
     this.editorCam.add(this.headlight);
     this.headlight.position.set(0.5, 1, 0.3);
     s.add(this.editorCam);
@@ -107,11 +109,59 @@ export class SceneViewportImpl implements SceneViewport {
 
   onBoneSelect(cb: (objectId: Id, bone: string) => void): () => void { this.boneSelectCbs.add(cb); return () => { this.boneSelectCbs.delete(cb); }; }
 
+  /* ---------------- pull/push posing (IK) ---------------- */
+
+  private readonly ikHandle = new THREE.Object3D();
+  private pinFeet = true;
+  /** Pull/push posing: keep the feet planted (on) or let the whole body follow freely (off). */
+  setIkOptions(o: { pinFeet?: boolean }): void { if (o.pinFeet !== undefined) this.pinFeet = o.pinFeet; }
+  private ik: { st: DragState; bone: THREE.Bone; base: Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }> } | null = null;
+
+  /** At the start of a move drag: remember every bone's pose without its override, and pin the feet. */
+  private startIk(): void {
+    const n = this.bone ? this.graph.boneNode(this.bone.objectId, this.bone.name) : null;
+    if (!n || !(n as THREE.Bone).isBone) { this.ik = null; return; }
+    const o = this.project()?.scenes.find((sc) => sc.id === this.sceneId)?.objects.find((x) => x.id === this.bone!.objectId);
+    const poses = o?.kind === "model" ? o.poses : {};
+    const st = beginDrag(n as THREE.Bone, { pinFeet: this.pinFeet });
+    const base = new Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+    st.hips.traverse((c) => {
+      if (!(c as THREE.Bone).isBone) return; const b = c as THREE.Bone; const pr = poses[b.name];
+      const r = pr ? evaluate(pr.rotation, this.time) : [0, 0, 0]; const p = pr ? evaluate(pr.position, this.time) : [0, 0, 0];
+      const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0]! * DEG, r[1]! * DEG, r[2]! * DEG, "XYZ"));
+      base.set(b, { q: b.quaternion.clone().multiply(delta.invert()), p: b.position.clone().sub(new THREE.Vector3(p[0], p[1], p[2])) });
+    });
+    this.ik = { st, bone: n as THREE.Bone, base };
+  }
+
+  private emitIk(final: boolean): void {
+    if (!this.ik || !this.bone) { if (final) this.ik = null; return; }
+    const { changed, hipsMoved } = dragJoint(this.ik.bone, this.ikHandle.getWorldPosition(new THREE.Vector3()), this.ik.st);
+    const bones: { bone: string; rotation: [number, number, number]; position?: [number, number, number] }[] = [];
+    const all = new Set<THREE.Bone>(changed); if (hipsMoved) all.add(this.ik.st.hips);
+    for (const b of all) {
+      const base = this.ik.base.get(b); if (!base) continue;
+      const e = new THREE.Euler().setFromQuaternion(base.q.clone().invert().multiply(b.quaternion), "XYZ");
+      const entry: { bone: string; rotation: [number, number, number]; position?: [number, number, number] } = { bone: b.name, rotation: [e.x / DEG, e.y / DEG, e.z / DEG] };
+      if (b === this.ik.st.hips && hipsMoved) { const d = b.position.clone().sub(base.p); entry.position = [d.x, d.y, d.z]; }
+      bones.push(entry);
+    }
+    const ev = { objectId: this.bone.objectId, bone: this.bone.name, position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number], final, bones };
+    for (const cb of [...this.transformCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onTransform listener threw", err); } }
+    this.rebuildJoints();
+    if (final) { this.ik = null; this.attachGizmo(); }
+  }
+
   /** Gizmo on the selected bone (rotate, local) or the selected object. */
   private attachGizmo(): void {
     if (this.dragging) return;
     if (this.bone) {
       const n = this.graph.boneNode(this.bone.objectId, this.bone.name);
+      if (n && this.gizmoMode === "translate") {
+        // Move = pull/push the joint (IK); the handle sits on the joint in world space.
+        n.updateMatrixWorld(true); n.getWorldPosition(this.ikHandle.position); this.ikHandle.updateMatrixWorld(true);
+        this.gizmo.setMode("translate"); this.gizmo.setSpace("world"); this.gizmo.attach(this.ikHandle); return;
+      }
       if (n) { this.gizmo.setMode("rotate"); this.gizmo.setSpace("local"); this.gizmo.attach(n); return; }
     }
     const node = this.selection.length === 1 ? this.graph.objectNode(this.selection[0]!) : null;
@@ -170,7 +220,7 @@ export class SceneViewportImpl implements SceneViewport {
   private gizmoMode: GizmoMode = "translate";
   setGizmo(mode: GizmoMode, space: "local" | "world"): void {
     this.gizmoMode = mode;
-    if (this.bone) { this.requestRender(); return; }
+    if (this.bone) { this.attachGizmo(); this.requestRender(); return; }
     this.gizmo.setSpace(space);
     if (mode === "none") this.gizmo.detach();
     else {
@@ -332,6 +382,7 @@ export class SceneViewportImpl implements SceneViewport {
   private emitTransform(final: boolean): void {
     const node = this.gizmo.object;
     if (!node) return;
+    if (node === this.ikHandle) { this.emitIk(final); return; }
     if (this.bone && node.name === this.bone.name && !(node.userData.apexId)) {
       // Pose override = base⁻¹ · current, where base is the bone without its override.
       if (!this.bone.base) {

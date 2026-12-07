@@ -60,7 +60,8 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
         </button>
         <input className="input" placeholder="Find bone" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} onKeyDown={(e) => e.stopPropagation()} />
       </div>
-      {active && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Click a joint in the 3D view or a bone below, then rotate it with the gizmo. Turn on auto-key to keyframe as you pose.</div>}
+      {active && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Click a joint in the 3D view or a bone below. <b>Move (W)</b> pulls or pushes it: the bones above it turn to follow without stretching, the torso leans when the limb can't reach, and the body comes along last. <b>Rotate (E)</b> turns just that bone. Turn on auto-key to keyframe as you pose.</div>}
+      {active && <label className="check" style={{ fontSize: 12, marginBottom: 6, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={posing.pinFeet} onChange={(e) => posing.set({ pinFeet: e.target.checked })} />Keep feet planted while pulling (off: the whole body follows)</label>}
       <div className="bone-tree">
         {shown.map((b) => (
           <div key={b.name} className={`bone-row ${sel === b.name ? "sel" : ""}`} style={{ paddingLeft: 6 + (q ? 0 : b.depth * 10) }}

@@ -16,9 +16,11 @@ interface PosingState {
   objectId: string | null;
   bone: string | null;
   clipboard: Record<string, Vec3> | null;
+  /** Pull/push posing keeps the feet planted. */
+  pinFeet: boolean;
   set: (p: Partial<PosingState>) => void;
 }
-export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, set: (p) => set(p) }));
+export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, pinFeet: true, set: (p) => set(p) }));
 
 /* ------------------------------- bones ------------------------------- */
 
@@ -32,6 +34,11 @@ export function poseOf(o: ModelObject, bone: string): Transform3D {
 /** Write a bone rotation at time t (keyframes when animated or auto-key). */
 export function setBoneRotation(o: ModelObject, bone: string, t: Flicks, rot: Vec3, autoKey: boolean, tol: Flicks): void {
   setAnimatable(poseOf(o, bone).rotation, t, rot, autoKey, tol);
+}
+
+/** Write a bone position offset at time t (the hips when a pull drags the body along). */
+export function setBonePosition(o: ModelObject, bone: string, t: Flicks, pos: Vec3, autoKey: boolean, tol: Flicks): void {
+  setAnimatable(poseOf(o, bone).position, t, pos, autoKey, tol);
 }
 
 const SIDE_PAIRS: [RegExp, string][] = [
