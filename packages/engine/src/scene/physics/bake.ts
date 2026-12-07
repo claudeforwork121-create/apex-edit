@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { Flicks, Id, Scene3D } from "@apex/contract";
 import { simulate, type PhysicsBake, type SimGraph } from "./simulate";
 import { deformVertices, softMeshes } from "./softbody";
+import { fleshOffsets, toBindSpace } from "./flesh";
 
 export interface PhysicsApplier {
   /** Apply baked physics at t; returns true if anything moved. */
@@ -28,9 +29,9 @@ export function physicsSignature(scene: Scene3D): string | null {
   const hit = sigCache.get(scene);
   if (hit !== undefined) return hit;
   const models = scene.objects.filter((o) => o.kind === "model");
-  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody || m.softBody?.enabled)));
+  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody || m.softBody?.enabled || m.flesh?.enabled)));
   const sig = any ? JSON.stringify({
-    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible, m.softBody ?? null] : null),
+    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible, m.softBody ?? null, m.flesh ?? null, m.flesh?.enabled ? m.morphs ?? null : null] : null),
     p: scene.physics ?? null, g: scene.environment.groundPlane.height, ge: scene.environment.groundPlane.enabled, u: scene.unitScale, d: scene.duration,
   }) : null;
   sigCache.set(scene, sig);
@@ -141,6 +142,10 @@ export class PhysicsBakery implements PhysicsApplier {
       const o = scene.objects.find((x) => x.id === id);
       if (!o || o.kind !== "model" || !o.softBody?.enabled || roots(id)?.model !== model) { this.restoreSoft(model); this.softModels.delete(id); }
     }
+    for (const [id, model] of this.fleshModels) {
+      const o = scene.objects.find((x) => x.id === id);
+      if (!o || o.kind !== "model" || !o.flesh?.enabled || roots(id)?.model !== model) { this.restoreFlesh(model); this.fleshModels.delete(id); }
+    }
     if (!physicsSignature(scene)) return false;
     this.status(scene);
     const r = this.entry(scene.id).result; // latest bake (may be one edit behind while re-baking)
@@ -222,7 +227,49 @@ export class PhysicsBakery implements PhysicsApplier {
       }
       moved = true;
     }
+    for (const [id, tr] of r.flesh) {
+      const rt = roots(id);
+      if (!rt?.model) continue;
+      this.fleshModels.set(id, rt.model);
+      const n3 = tr.n * 3; const u = new Float32Array(n3);
+      for (let j = 0; j < n3; j++) u[j] = tr.data[i0 * n3 + j]! * (1 - a) + tr.data[i1 * n3 + j]! * a;
+      const meshes = softMeshes(rt.model);
+      for (const b of tr.bindings) {
+        const mesh = meshes[b.mesh] as THREE.SkinnedMesh | undefined; if (!mesh?.isSkinnedMesh) continue;
+        const V = mesh.geometry.getAttribute("position").count; if (V * 4 !== b.idx.length) continue;
+        const slot = this.fleshSlot(mesh); const world = new Float32Array(V * 3); fleshOffsets(b, u, world);
+        const delta = slot.attr.array as Float32Array; toBindSpace(mesh, world, delta);
+        if (!mesh.geometry.morphTargetsRelative) { const base = mesh.geometry.getAttribute("position"); for (let v = 0; v < V; v++) { delta[v * 3] = delta[v * 3]! + base.getX(v); delta[v * 3 + 1] = delta[v * 3 + 1]! + base.getY(v); delta[v * 3 + 2] = delta[v * 3 + 2]! + base.getZ(v); } }
+        slot.attr.needsUpdate = true; mesh.morphTargetInfluences![slot.index] = 1;
+      }
+      moved = true;
+    }
     return moved;
+  }
+
+  /** Flesh rides on an extra blend shape ("apexFlesh") added to the skinned mesh's own geometry copy. */
+  private readonly fleshModels = new Map<Id, THREE.Object3D>();
+  private readonly fleshOrig = new WeakMap<THREE.Mesh, { geo: THREE.BufferGeometry; own: THREE.BufferGeometry; attr: THREE.BufferAttribute; index: number }>();
+  private fleshSlot(mesh: THREE.Mesh): { attr: THREE.BufferAttribute; index: number } {
+    const e = this.fleshOrig.get(mesh);
+    if (e && mesh.geometry === e.own) return e;
+    const geo = mesh.geometry; const own = geo.clone(); const V = geo.getAttribute("position").count;
+    const attr = new THREE.BufferAttribute(new Float32Array(V * 3), 3); attr.name = "apexFlesh"; attr.setUsage(THREE.DynamicDrawUsage);
+    own.morphAttributes.position = [...(own.morphAttributes.position ?? []), attr];
+    if (own.morphAttributes.normal?.length) own.morphAttributes.normal = [...own.morphAttributes.normal, new THREE.BufferAttribute(new Float32Array(V * 3), 3)];
+    if (!geo.morphAttributes.position?.length) own.morphTargetsRelative = true;
+    mesh.geometry = own;
+    const index = own.morphAttributes.position.length - 1;
+    mesh.morphTargetInfluences ??= []; while (mesh.morphTargetInfluences.length <= index) mesh.morphTargetInfluences.push(0);
+    mesh.morphTargetDictionary ??= {}; mesh.morphTargetDictionary.apexFlesh = index;
+    const entry = { geo, own, attr, index }; this.fleshOrig.set(mesh, entry); return entry;
+  }
+  private restoreFlesh(model: THREE.Object3D): void {
+    for (const mesh of softMeshes(model)) {
+      const e = this.fleshOrig.get(mesh); if (!e || mesh.geometry !== e.own) continue;
+      mesh.geometry = e.geo; e.own.dispose(); this.fleshOrig.delete(mesh);
+      if (mesh.morphTargetInfluences) mesh.morphTargetInfluences.length = e.index; if (mesh.morphTargetDictionary) delete mesh.morphTargetDictionary.apexFlesh;
+    }
   }
 
   /** Soft meshes get their own copy of the geometry (models share cached geometry). */

@@ -117,3 +117,7 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `ModelObject.softBody?: SoftBodyPhysics` (solid | surface, start, mass, stiffness, damping, volume, friction, memory, jiggle, resolution, optional throw `velocity`/`spin`, and `paint` per channel per mesh as base64 bytes). New `SoftPaintChannel`, `encodePaint`/`decodePaint`, `PAINT_UNSET`, `SOFT_DEFAULTS`.
 - `PhysicsBake.softs` (lattice node tracks + vertex bindings).
 - Scene viewport: optional `setPaintMode`/`onPaint` (property brush, heat map) and `setThrowMode`/`onThrow` (drag to throw, Shift = spin).
+
+## Dec 7 — soft flesh on characters (engine account)
+- `ModelObject.flesh?: FleshPhysics` (`enabled`, `stiffness`, `jiggle`, `depth`, `paint` for stiffness/jiggle). New `FLESH_DEFAULTS`.
+- `PhysicsBake.flesh` (per-point offsets from the skin per sample + vertex bindings); shown as an extra blend shape "apexFlesh" on each skinned mesh.

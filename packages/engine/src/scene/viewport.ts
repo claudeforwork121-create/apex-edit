@@ -140,7 +140,7 @@ export class SceneViewportImpl implements SceneViewport {
 
   setPaintMode(o: { objectId: Id; channel: SoftPaintChannel; value: number; radius: number; strength: number; mode: "paint" | "smooth" | "fill" | "erase" } | null): void {
     const obj0 = o ? this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === o.objectId) : undefined;
-    const maps0 = obj0?.kind === "model" ? obj0.softBody?.paint?.[o!.channel] : undefined;
+    const maps0 = obj0?.kind === "model" ? (obj0.flesh?.enabled ? obj0.flesh.paint : obj0.softBody?.paint)?.[o!.channel] : undefined;
     // Same model and channel, and the project still holds what the brush last painted (no undo since).
     const same = this.painter && o && this.painter.objectId === o.objectId && this.painter.channel === o.channel && (this.painting || this.painter.matches(maps0));
     if (!same) { this.endStroke(); this.painter?.dispose(); this.painter = null; }
@@ -148,7 +148,7 @@ export class SceneViewportImpl implements SceneViewport {
     if (o && !this.painter) {
       const root = this.graph.objectNode(o.objectId); const obj = this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === o.objectId);
       if (root && obj?.kind === "model") {
-        this.painter = new SoftPainter(o.objectId, root, o.channel, obj.softBody?.paint?.[o.channel]);
+        this.painter = new SoftPainter(o.objectId, root, o.channel, (obj.flesh?.enabled ? obj.flesh.paint : obj.softBody?.paint)?.[o.channel]);
         this.graph.scene.add(this.painter.ring);
       }
     }

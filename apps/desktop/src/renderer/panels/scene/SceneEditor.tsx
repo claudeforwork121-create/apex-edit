@@ -148,9 +148,10 @@ function Viewport({ scene }: { scene: Scene3D }) {
       v.onPaint?.((e) => {
         useEditor.getState().apply(`Paint ${e.channel}`, (d) => {
           const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
-          if (o?.kind !== "model" || !o.softBody) return;
-          o.softBody.paint ??= {};
-          if (Object.keys(e.maps).length) o.softBody.paint[e.channel] = e.maps; else delete o.softBody.paint[e.channel];
+          if (o?.kind !== "model") return;
+          const target = o.flesh?.enabled ? o.flesh : o.softBody; if (!target) return;
+          target.paint ??= {};
+          if (Object.keys(e.maps).length) target.paint[e.channel] = e.maps; else delete target.paint[e.channel];
         });
       });
       v.onThrow?.((e) => {
@@ -200,7 +201,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
   const brush = usePaintBrush();
   useEffect(() => {
     if (!ready) return;
-    const on = brush.objectId && scene.objects.some((o) => o.id === brush.objectId && o.kind === "model" && !!o.softBody?.enabled) ? brush.objectId : null;
+    const on = brush.objectId && scene.objects.some((o) => o.id === brush.objectId && o.kind === "model" && (!!o.softBody?.enabled || !!o.flesh?.enabled)) ? brush.objectId : null;
     vp.current?.setPaintMode?.(on ? { objectId: on, channel: brush.channel, value: brush.value, radius: brush.radius, strength: brush.strength, mode: brush.mode } : null);
   }, [ready, brush.objectId, brush.channel, brush.value, brush.radius, brush.strength, brush.mode, scene.objects]);
   useEffect(() => {
@@ -227,7 +228,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     if (combo === "b") {
       const pb = usePaintBrush.getState(); if (pb.objectId) { pb.set({ objectId: null }); return true; }
       const sel = useEditor.getState().selectedObjects; const o = scene.objects.find((x) => x.id === sel[0]);
-      if (sel.length === 1 && o?.kind === "model" && o.softBody?.enabled) { pb.set({ objectId: o.id }); return true; }
+      if (sel.length === 1 && o?.kind === "model" && (o.softBody?.enabled || o.flesh?.enabled)) { pb.set({ objectId: o.id }); return true; }
       return false;
     }
     if (combo === "p") { const ps = usePosing.getState(); if (ps.objectId && ps.bone) { setJointPinned(ps.objectId, ps.bone, !jointPinned(ps, ps.objectId, ps.bone)); return true; } return false; }

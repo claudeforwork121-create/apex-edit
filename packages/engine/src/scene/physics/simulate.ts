@@ -25,6 +25,8 @@ import { buildMapColliders, driveMapMovers, makeGroundQuery, type GroundQuery } 
 import { blockerModels, buildBlockers, driveBlockers } from "./blockers";
 import { buildSoftEntities, driveSoft, hitSoft, type SoftTrack } from "./soft-sim";
 import { stepSoft } from "./softbody";
+import { buildFlesh, stepFlesh, updateAnchors, type FleshBinding } from "./flesh";
+import { paintMaps } from "./soft-sim";
 
 export const SIM_HZ = 240;
 export const BAKE_HZ = 120;
@@ -50,6 +52,8 @@ export interface PhysicsBake {
   bodies: Map<Id, BodyTrack>;
   /** Soft bodies: lattice node positions per sample, and how each mesh vertex follows them. */
   softs: Map<Id, SoftTrack>;
+  /** Soft flesh on characters: each flesh point's offset from the skin per sample, and how vertices follow. */
+  flesh: Map<Id, { n: number; data: Float32Array; bindings: FleshBinding[] }>;
   warnings: string[];
 }
 
@@ -222,7 +226,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const ragdollObjs = models.filter((m) => m.ragdoll?.enabled);
   const propObjs = models.filter((m) => m.rigidBody && !m.ragdoll?.enabled);
   const softObjs = models.filter((m) => m.softBody?.enabled && !m.ragdoll?.enabled && !m.rigidBody);
-  if (!ragdollObjs.length && !propObjs.length && !softObjs.length) return null;
+  const fleshObjs = models.filter((m) => m.flesh?.enabled && !m.ragdoll?.enabled);
+  if (!ragdollObjs.length && !propObjs.length && !softObjs.length && !fleshObjs.length) return null;
   // Level geometry collides as fixed triangle meshes (unless it was made a physics object itself).
   const mapObjs = models.filter((m) => m.isMap && !m.rigidBody && !m.ragdoll?.enabled && evaluate(m.visible, 0) !== false);
   const warnings: string[] = [];
@@ -239,6 +244,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     ...ragdollObjs.map((m) => Math.min(m.ragdoll!.start, firstHit(m.id))),
     ...propObjs.filter((m) => m.rigidBody!.type === "dynamic").map((m) => Math.min(m.rigidBody!.start, firstHit(m.id))),
     ...softObjs.map((m) => Math.min(m.softBody!.start, firstHit(m.id))),
+    ...(fleshObjs.length ? [0] : []), // flesh wobbles from the start
   ];
   const t0 = Math.max(0, Math.floor(Math.min(...starts, scene.duration) / STEP_FLICKS) * STEP_FLICKS);
   const t1 = Math.max(t0 + STEP_FLICKS, scene.duration);
@@ -302,6 +308,17 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const blockers = buildBlockers(R, world, blockerModels(models, scene.physics?.modelsCollide !== false), graph, warnings);
     const softs = buildSoftEntities(softObjs, graph, prevSoft, dtPrev, t0, firstHit, warnings);
     const softObjById = new Map(softObjs.map((m) => [m.id, m]));
+    for (const m of models) if (m.flesh?.enabled && m.ragdoll?.enabled) warnings.push(`${m.name}: soft flesh doesn't follow a ragdoll yet (turn one off)`);
+    const fleshes = fleshObjs.flatMap((m) => {
+      const root = graph.modelRootOf(m.id); if (!root) return [];
+      const pm = paintMaps({ ...m, softBody: { paint: m.flesh!.paint } } as ModelObject, root);
+      const b = buildFlesh(m.id, root, m.flesh!, { stiffness: pm.stiffness, jiggle: pm.jiggle });
+      if (!b) { warnings.push(`${m.name}: soft flesh needs a rigged (skinned) model`); return []; }
+      // Its own bone capsules never dent it.
+      for (const bl of blockers) if (bl.id === m.id) for (const part of bl.parts) for (let k = 0; k < part.body.numColliders(); k++) b.own.add(part.body.collider(k).handle);
+      updateAnchors(b, DT, true);
+      return [b];
+    });
     const props: Prop[] = [];
     for (const m of propObjs) {
       const p = buildProp(R, world, m, graph, prevPoses, dtPrev, t0, firstHit(m.id));
@@ -312,6 +329,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     // Tracks.
     const ragTracks = new Map<Id, RagdollTrack>();
     for (const c of characters) ragTracks.set(c.id, { start: c.start, bones: c.segs.map((s) => s.boneName), segments: c.segs.map((s) => s.spec.id), data: new Float32Array(count * c.segs.length * 7) });
+    const fleshTracks = new Map<Id, { n: number; data: Float32Array; bindings: FleshBinding[] }>();
+    for (const b of fleshes) fleshTracks.set(b.id, { n: b.n, data: new Float32Array(count * b.n * 3), bindings: b.bindings });
     const softTracks = new Map<Id, SoftTrack>();
     for (const e of softs) softTracks.set(e.id, { start: e.start, n: e.L.n, data: new Float32Array(count * e.L.n * 3), bindings: e.L.bindings });
     const softWorld = { gravity: new THREE.Vector3(gravityMs[0] / unit, gravityMs[1] / unit, gravityMs[2] / unit), groundY: gp.enabled || !maps.statics.length ? groundY : null, rapier: { R, world } };
@@ -323,7 +342,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const propByCollider = new Map<number, Prop>();
     for (const p of props) for (let k = 0; k < p.body.numColliders(); k++) propByCollider.set(p.body.collider(k).handle, p);
     const lastImpact = new Map<string, number>();
-    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0 || softs.some((e) => !e.dynamic);
+    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0 || softs.some((e) => !e.dynamic) || fleshes.length > 0;
     let ev = 0;
     for (let i = 0; i <= steps; i++) {
       const t = t0 + i * STEP_FLICKS;
@@ -369,6 +388,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       for (const e of softs) driveSoft(e, t, softObjById.get(e.id)!, DT);
       if (i % every === 0) {
         const k = i / every;
+        for (const b of fleshes) { const d = fleshTracks.get(b.id)!.data; const o = k * b.n * 3; for (let j = 0; j < b.n * 3; j++) d[o + j] = b.u[j]!; }
         for (const e of softs) { const d = softTracks.get(e.id)!.data; const o = k * e.L.n * 3; for (let j = 0; j < e.L.n * 3; j++) d[o + j] = e.L.x[j]!; }
         for (const c of characters) {
           const d = ragTracks.get(c.id)!.data;
@@ -394,6 +414,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       world.step(queue);
       const live = softs.filter((e) => e.dynamic).map((e) => e.L);
       if (live.length) stepSoft(live, softWorld, DT, 6);
+      for (const b of fleshes) { const acc = updateAnchors(b, DT, i === 0); stepFlesh(b, acc, DT, { R, world }); }
       queue.drainCollisionEvents((h1, h2, started) => {
         if (!started) return;
         const pa = propByCollider.get(h1) ?? propByCollider.get(h2);
@@ -418,7 +439,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
         await opts.yieldNow();
       }
     }
-    return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, softs: softTracks, warnings };
+    return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, softs: softTracks, flesh: fleshTracks, warnings };
   } finally {
     queue.free();
     world.free();

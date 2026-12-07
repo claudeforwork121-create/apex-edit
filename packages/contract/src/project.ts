@@ -444,6 +444,24 @@ export interface ModelObject extends SceneObjectBase {
   collision?: ModelCollision;
   /** Soft-body physics: the model bends, squashes and wobbles (pizza, jelly, a ball). */
   softBody?: SoftBodyPhysics;
+  /**
+   * Soft flesh on a rigged character: the skeleton still drives the skin; painted regions wobble
+   * when the body moves (bellies, arms, cheeks) and dent when something hits them (a fist on a
+   * face), always springing back to the skin's own shape.
+   */
+  flesh?: FleshPhysics;
+}
+
+export interface FleshPhysics {
+  enabled: boolean;
+  /** 0 = very soft … 1 = firm (unpainted areas). Firm flesh dents less and settles faster. */
+  stiffness: number;
+  /** 0..1: how long it keeps wobbling (unpainted areas). */
+  jiggle: number;
+  /** Deepest a dent or wobble may go, in metres (default 0.03). */
+  depth: number;
+  /** Painted values per channel (stiffness, jiggle), same format as SoftBodyPhysics.paint. */
+  paint?: Partial<Record<SoftPaintChannel, Record<string, string>>>;
 }
 
 /** Values painted onto a model with the property brush. */

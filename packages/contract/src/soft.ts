@@ -15,3 +15,6 @@ export function decodePaint(b64: string, count?: number): Uint8Array {
 
 /** Default soft-body settings for a new soft body. */
 export const SOFT_DEFAULTS = { kind: "solid", massKg: 1, stiffness: 0.3, damping: 0.2, volume: 0.8, friction: 0.6, memory: 0, jiggle: 0.2, resolution: 8 } as const;
+
+/** Default flesh settings. */
+export const FLESH_DEFAULTS = { stiffness: 0.5, jiggle: 0.35, depth: 0.03 } as const;
