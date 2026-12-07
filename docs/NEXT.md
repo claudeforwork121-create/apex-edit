@@ -113,6 +113,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 - CLAIMED 5 (final integration check) by live session (engine account) 2026-12-07T03:06Z
+- CLAIMED 5b (Ask Apex help search) by live session (UI account) 2026-12-07T03:30Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -121,6 +122,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
+5b. Ask Apex (Charles, Dec 6): built-in help that is "not a real LLM, just a smarter search engine". Plain-language search over articles for every feature, matching commands with a Do it button (undoable), and troubleshooting checks that inspect the project, media, engine and last errors. It may operate the editor (explain and operate).
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
