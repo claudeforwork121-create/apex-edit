@@ -238,3 +238,69 @@ describe("CAD kernel: assembly export", () => {
     expect(new DataView(stl.buffer, stl.byteOffset).getUint32(80, true)).toBeGreaterThan(12);
   });
 });
+
+describe("CAD kernel: real parts (Onshape-style workflows)", () => {
+  const roundTrip = async (p: PartDoc) => {
+    const b = buildPart(p); expect(b.errors).toEqual({}); expect(b.bodies).toHaveLength(1);
+    const v = measureVolume(b.bodies[0]!.shape);
+    const m = await measureStep(await exportPart(p, "step"));
+    expect(m.solids).toBe(1); expect(Math.abs(m.volume - v) / v).toBeLessThan(1e-6);
+    expect(rebuild(p).bodies[0]!.faces.length).toBeGreaterThan(6);
+    return v;
+  };
+
+  it("L-bracket: L profile on Front, symmetric extrude, inner bend fillet, slotted and counterbored holes", async () => {
+    const s = new Sk("s1", { kind: "std", name: "Front" }); // 50 base × 40 upright, 5 thick
+    const q = [[0, 0], [50, 0], [50, 5], [5, 5], [5, 40], [0, 40]].map(([x, y]) => s.p(x!, y!));
+    q.forEach((id, i) => s.line(id, q[(i + 1) % q.length]!));
+    const base = new Sk("s2", { kind: "std", name: "Top", offset: 5 });
+    const a = base.p(22, -6), b = base.p(38, -6), c = base.p(38, 6), d = base.p(22, 6), cr = base.p(38, 0), cl = base.p(22, 0); // slot 16 long, 12 wide
+    base.line(a, b); base.arc(cr, b, c); base.line(c, d); base.arc(cl, d, a);
+    const up = new Sk("s3", { kind: "frame", plane: { origin: [5, 0, 25], normal: [1, 0, 0], xDir: [0, 1, 0] } }); up.p(-10, 0); // y = −10, z = 25 on the upright's inner face
+    const v = await roundTrip(part([
+      s.done(), extrude("e1", "s1", 40, "new", { end: "symmetric" }),
+      { id: "f1", name: "Bend fillet", type: "fillet", edges: [{ p: [5, 0, 5] }], radius: 3 },
+      base.done(), extrude("e2", "s2", 0, "remove", { end: "throughAll", flip: true }),
+      up.done(), { id: "h1", name: "C'bore", type: "hole", sketch: "s3", style: "counterbore", diameter: 5.5, end: "throughAll", depth: 0, cbDiameter: 10, cbDepth: 2 },
+      { id: "p1", name: "Pattern", type: "pattern", kind: "linear", features: ["h1"], count: 2, direction: [0, 1, 0], spacing: 20 },
+    ]));
+    const plate = (50 * 5 + 35 * 5) * 40, bendFillet = 9 * (1 - PI / 4) * 40, slot = (16 * 12 + PI * 36) * 5, cb = 2 * (PI * 2.75 ** 2 * 3 + PI * 25 * 2);
+    expect(v).toBeCloseTo(plate + bendFillet - slot - cb, 3);
+  });
+
+  it("flange: revolved hub and disc, 6-hole bolt circle, chamfered rim", async () => {
+    const s = new Sk("s1", { kind: "std", name: "Front" });
+    const ax = s.line(s.p(0, -1, true), s.p(0, 30, true), true);
+    const q = [[10, 0], [50, 0], [50, 8], [20, 8], [20, 25], [10, 25]].map(([x, y]) => s.p(x!, y!));
+    q.forEach((id, i) => s.line(id, q[(i + 1) % q.length]!));
+    const bc = new Sk("s2", { kind: "std", name: "Top", offset: 8 }); bc.p(35, 0);
+    const v = await roundTrip(part([
+      s.done(), { id: "r1", name: "Revolve", type: "revolve", sketch: "s1", axis: ax, angle: 360, op: "new" },
+      bc.done(), { id: "h1", name: "Bolt hole", type: "hole", sketch: "s2", style: "simple", diameter: 9, end: "throughAll", depth: 0 },
+      { id: "p1", name: "Bolt circle", type: "pattern", kind: "circular", features: ["h1"], count: 6, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360 },
+      { id: "c1", name: "Rim chamfer", type: "chamfer", edges: [{ p: [50, 0, 8] }], distance: 1 },
+    ]));
+    const body = PI * (50 ** 2 - 10 ** 2) * 8 + PI * (20 ** 2 - 10 ** 2) * 17;
+    const chamfer = 0.5 * 1 * 1 * 2 * PI * (50 - 1 / 3);
+    expect(v).toBeCloseTo(body - 6 * PI * 4.5 ** 2 * 8 - chamfer, 2);
+  });
+
+  it("stepped shaft with a keyway", async () => {
+    const s = new Sk("s1", { kind: "std", name: "Front" });
+    const ax = s.line(s.p(0, -1, true), s.p(0, 101, true), true);
+    const q = [[0, 0], [10, 0], [10, 40], [7.5, 40], [7.5, 100], [0, 100]].map(([x, y]) => s.p(x!, y!));
+    q.forEach((id, i) => s.line(id, q[(i + 1) % q.length]!));
+    const k = new Sk("s2", { kind: "frame", plane: { origin: [0, 0, 70], normal: [1, 0, 0], xDir: [0, 1, 0] } }); k.rect(-2.5, -15, 2.5, 15); // 5 wide, 30 long, sketched on a plane through the axis
+    const kw = part([
+      s.done(), { id: "r1", name: "Shaft", type: "revolve", sketch: "s1", axis: ax, angle: 360, op: "new" },
+      k.done(), extrude("e1", "s2", 0, "remove", { end: "throughAll" }),
+    ]);
+    // The keyway cut goes from the axis plane out through +X: a 5 × 30 slab through half the Ø15 section.
+    const b = buildPart(kw); expect(b.errors).toEqual({});
+    const v = measureVolume(b.bodies[0]!.shape);
+    const shaft = PI * 100 * 40 + PI * 7.5 ** 2 * 60;
+    const half = 2 * 7.5 ** 2 * (Math.asin(2.5 / 7.5) / 2 + (2.5 / 7.5) * Math.sqrt(1 - (2.5 / 7.5) ** 2) / 2) * 30; // ∫ chord width over x ∈ [0, 7.5] for |y| ≤ 2.5
+    expect(v).toBeCloseTo(shaft - half, 2);
+    await roundTrip(kw);
+  });
+});

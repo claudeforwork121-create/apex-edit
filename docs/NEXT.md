@@ -122,7 +122,7 @@ CLAIMED 6 (CAD phase 3: new mate types, closed loops) by check-in 2026-12-07 14:
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-2. Character animation, part 2: spectral visemes done (see Done). Left: test on Charles's face-rig model when he attaches it.
+2. Character animation, part 2: spectral visemes done (see Done). Verified Dec 7 on three rig families without his model (ARKit facecap, Ready Player Me/Oculus visemes, VRM 1.0/VRoid; `e2e-visemes.ts?model=`). Left: a final check on Charles's own face rig when he attaches it.
    Original brief (Dec 6):
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
