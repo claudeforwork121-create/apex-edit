@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
-import { usePosing, setBoneRotation, setBonePosition } from "../../model/posing";
+import { usePosing, setBoneRotation, setBonePosition, jointPinned, setJointPinned } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
 import { run, addModelToScene, expandArchives } from "../../commands";
@@ -181,7 +181,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setBoneSelection?.(on, on ? posing.bone : null);
   }, [ready, posing.objectId, posing.bone, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGizmo(gizmo, space); }, [ready, gizmo, space]);
-  useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet }); }, [ready, posing.pinFeet]);
+  useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {} }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);
   useEffect(() => { if (ready) vp.current?.setSnap(snapOn ? { translate: 0.05, rotateDeg: 15, scale: 0.1 } : null); }, [ready, snapOn]);
@@ -191,13 +191,14 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setViewCamera(exists ? viewCam : "editor");
   }, [ready, viewCam, scene.objects]);
 
-  // W/E/R gizmo keys, F to frame, Q for none — only while the scene workspace is up.
+  // W/E/R gizmo keys, F to frame, Q for none, P to pin/unpin the selected joint — only while the scene workspace is up.
   useEffect(() => pushKeyHandler((combo) => {
     if (useEditor.getState().workspace !== "scene") return false;
     if (combo === "w") { setGizmo("translate"); return true; }
     if (combo === "e") { setGizmo("rotate"); return true; }
     if (combo === "r") { setGizmo("scale"); return true; }
     if (combo === "q") { setGizmo("none"); return true; }
+    if (combo === "p") { const ps = usePosing.getState(); if (ps.objectId && ps.bone) { setJointPinned(ps.objectId, ps.bone, !jointPinned(ps, ps.objectId, ps.bone)); return true; } return false; }
     if (combo === "f") { vp.current?.frameObjects(useEditor.getState().selectedObjects); return true; }
     if (combo === "x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }
     if (combo === "end") { snapSelectionToGround(); return true; }

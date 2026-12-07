@@ -4,7 +4,8 @@ import * as THREE from "three";
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import { beginDrag, dragJoint, type DragState } from "./ik";
+import { beginDrag, dragJoint, isPinned, skeletonRoot, type DragState } from "./ik";
+import { JointLimits } from "./joint-limits";
 import { evaluate } from "@apex/contract";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
@@ -57,6 +58,10 @@ export class SceneViewportImpl implements SceneViewport {
       const on = Boolean((e as unknown as { value: boolean }).value);
       if (on && this.gizmo.object) { this.gizmo.object.userData.apexDragStart = this.gizmo.object.quaternion.clone(); if (this.bone) this.bone.base = null; }
       if (on && this.gizmo.object === this.ikHandle) this.startIk();
+      else if (on && this.bone && (this.gizmo.object as THREE.Bone | null)?.isBone) {
+        const b = this.gizmo.object as THREE.Bone; const hips = skeletonRoot(b);
+        this.fkLimits = this.useLimits ? new JointLimits(hips, new Map([...this.restMap(hips)].map(([k, v]) => [k, v.q]))) : null;
+      } else if (!on) this.fkLimits = null;
       this.orbit.enabled = !on;
       if (this.dragging && !on) this.emitTransform(true);
       this.dragging = on;
@@ -113,24 +118,38 @@ export class SceneViewportImpl implements SceneViewport {
 
   private readonly ikHandle = new THREE.Object3D();
   private pinFeet = true;
-  /** Pull/push posing: keep the feet planted (on) or let the whole body follow freely (off). */
-  setIkOptions(o: { pinFeet?: boolean }): void { if (o.pinFeet !== undefined) this.pinFeet = o.pinFeet; }
+  private useLimits = true;
+  private fkLimits: JointLimits | null = null;
+  /** Posing options: keep the feet planted while pulling; keep joints within natural ranges. */
+  private pins: Record<string, boolean> = {};
+  setIkOptions(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean> }): void {
+    if (o.pinFeet !== undefined) this.pinFeet = o.pinFeet; if (o.limits !== undefined) this.useLimits = o.limits;
+    if (o.pins) this.pins = { ...o.pins };
+    if (o.pinFeet !== undefined || o.pins) { this.rebuildJoints(); this.requestRender(); }
+  }
+
+  /** Every bone of the skeleton as it is without its pose override (its rest or animated pose). */
+  private restMap(hips: THREE.Bone): Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }> {
+    const o = this.project()?.scenes.find((sc) => sc.id === this.sceneId)?.objects.find((x) => x.id === this.bone?.objectId);
+    const poses = o?.kind === "model" ? o.poses : {};
+    const base = new Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+    hips.traverse((c) => {
+      if (!(c as THREE.Bone).isBone) return; const b = c as THREE.Bone; const pr = poses[b.name];
+      const r = pr ? evaluate(pr.rotation, this.time) : [0, 0, 0]; const p = pr ? evaluate(pr.position, this.time) : [0, 0, 0];
+      const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0]! * DEG, r[1]! * DEG, r[2]! * DEG, "XYZ"));
+      const startQ = (b.userData.apexDragStart as THREE.Quaternion | undefined) ?? b.quaternion;
+      base.set(b, { q: startQ.clone().multiply(delta.invert()), p: b.position.clone().sub(new THREE.Vector3(p[0], p[1], p[2])) });
+    });
+    return base;
+  }
   private ik: { st: DragState; bone: THREE.Bone; base: Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }> } | null = null;
 
   /** At the start of a move drag: remember every bone's pose without its override, and pin the feet. */
   private startIk(): void {
     const n = this.bone ? this.graph.boneNode(this.bone.objectId, this.bone.name) : null;
     if (!n || !(n as THREE.Bone).isBone) { this.ik = null; return; }
-    const o = this.project()?.scenes.find((sc) => sc.id === this.sceneId)?.objects.find((x) => x.id === this.bone!.objectId);
-    const poses = o?.kind === "model" ? o.poses : {};
-    const st = beginDrag(n as THREE.Bone, { pinFeet: this.pinFeet });
-    const base = new Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }>();
-    st.hips.traverse((c) => {
-      if (!(c as THREE.Bone).isBone) return; const b = c as THREE.Bone; const pr = poses[b.name];
-      const r = pr ? evaluate(pr.rotation, this.time) : [0, 0, 0]; const p = pr ? evaluate(pr.position, this.time) : [0, 0, 0];
-      const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0]! * DEG, r[1]! * DEG, r[2]! * DEG, "XYZ"));
-      base.set(b, { q: b.quaternion.clone().multiply(delta.invert()), p: b.position.clone().sub(new THREE.Vector3(p[0], p[1], p[2])) });
-    });
+    const base = this.restMap(skeletonRoot(n as THREE.Bone));
+    const st = beginDrag(n as THREE.Bone, { pinFeet: this.pinFeet, limits: this.useLimits, rest: new Map([...base].map(([k, v]) => [k, v.q])), pins: this.pins });
     this.ik = { st, bone: n as THREE.Bone, base };
   }
 
@@ -179,9 +198,11 @@ export class SceneViewportImpl implements SceneViewport {
     if (!bones.length) return;
     const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
     const geo = new THREE.SphereGeometry(size * 0.008, 8, 6);
+    const pinGeo = new THREE.OctahedronGeometry(size * 0.014);
     for (const b of bones) {
-      const sel = this.bone?.name === b.name;
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: sel ? 0xffb020 : 0x58c8ff, depthTest: false, transparent: true, opacity: sel ? 1 : 0.85 }));
+      const sel = this.bone?.name === b.name; const pinned = isPinned(b.name, this.pinFeet, this.pins);
+      // Pinned joints: a larger red diamond, so it's clear what stays put while pulling.
+      const m = new THREE.Mesh(pinned ? pinGeo : geo, new THREE.MeshBasicMaterial({ color: sel ? 0xffb020 : pinned ? 0xff4d5e : 0x58c8ff, depthTest: false, transparent: true, opacity: sel ? 1 : 0.85 }));
       m.renderOrder = 999;
       b.getWorldPosition(m.position);
       m.userData.apexHelper = true;
@@ -393,6 +414,8 @@ export class SceneViewportImpl implements SceneViewport {
         const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0]! * DEG, r[1]! * DEG, r[2]! * DEG, "XYZ"));
         this.bone.base = startQ.clone().multiply(delta.invert());
       }
+      // Keep the joint inside its natural range while rotating.
+      if ((node as THREE.Bone).isBone) this.fkLimits?.clamp(node as THREE.Bone);
       const d = this.bone.base.clone().invert().multiply(node.quaternion);
       const e = new THREE.Euler().setFromQuaternion(d, "XYZ");
       const ev = { objectId: this.bone.objectId, bone: this.bone.name, position: [0, 0, 0] as [number, number, number], rotation: [e.x / DEG, e.y / DEG, e.z / DEG] as [number, number, number], scale: [1, 1, 1] as [number, number, number], final };

@@ -10,11 +10,14 @@
  * current pose, so elbows and knees keep bending the way they already bend.
  */
 import * as THREE from "three";
+import { JointLimits } from "./joint-limits";
 
 const isBone = (o: THREE.Object3D | null | undefined): o is THREE.Bone => !!o && (o as THREE.Bone).isBone;
 const boneKids = (b: THREE.Object3D) => b.children.filter(isBone);
 /** Foot/ankle bones (LeftFoot, foot_l, J_Bip_L_Foot…), not toes or end bones. */
 const isFoot = (name: string) => /(foot|ankle)/i.test(name) && !/(toe|end|ball|nub|tip|finger|index|thumb)/i.test(name);
+/** Whether a joint is held in place while pulling: the user's choice, else feet when `pinFeet` is on. */
+export const isPinned = (name: string, pinFeet: boolean, pins?: Record<string, boolean>): boolean => pins?.[name] ?? (pinFeet && isFoot(name));
 
 export interface DragState {
   /** World position of each pinned foot (and its orientation) at drag start. */
@@ -23,6 +26,8 @@ export interface DragState {
   /** Local rotations at drag start: torso and upper-limb bones may only turn so far from these. */
   start: Map<THREE.Bone, THREE.Quaternion>;
   hipsStart: THREE.Vector3;
+  /** Natural joint ranges (null = free posing). */
+  limits: JointLimits | null;
 }
 
 /** Topmost bone of the skeleton that `b` belongs to. */
@@ -30,19 +35,27 @@ export function skeletonRoot(b: THREE.Bone): THREE.Bone {
   let r = b; while (isBone(r.parent)) r = r.parent; return r;
 }
 
-export function beginDrag(bone: THREE.Bone, opts: { pinFeet?: boolean } = {}): DragState {
+/**
+ * `pins`: per-bone pin choices by name (true = held in place, false = free), overriding the
+ * default that feet are pinned when `pinFeet` is on. The dragged joint and anything below it
+ * are never held.
+ */
+export function beginDrag(bone: THREE.Bone, opts: { pinFeet?: boolean; limits?: boolean; rest?: Map<THREE.Bone, THREE.Quaternion>; pins?: Record<string, boolean> } = {}): DragState {
   const hips = skeletonRoot(bone);
   hips.updateMatrixWorld(true);
   const pins = new Map<THREE.Bone, { p: THREE.Vector3; q: THREE.Quaternion }>();
   hips.traverse((o) => {
-    if (opts.pinFeet === false || !isBone(o) || !isFoot(o.name)) return;
+    if (!isBone(o) || o === hips) return;
+    if (!isPinned(o.name, opts.pinFeet !== false, opts.pins)) return;
     // Don't pin the foot being dragged, or any foot below the dragged bone.
-    let x: THREE.Object3D | null = o; while (x) { if (x === bone) return; x = x.parent; }
+    if (o === bone) return;
+    if (bone !== hips) { let x: THREE.Object3D | null = o; while (x) { if (x === bone) return; x = x.parent; } }
     pins.set(o, { p: o.getWorldPosition(new THREE.Vector3()), q: o.getWorldQuaternion(new THREE.Quaternion()) });
   });
   const start = new Map<THREE.Bone, THREE.Quaternion>();
   hips.traverse((o) => { if (isBone(o)) start.set(o, o.quaternion.clone()); });
-  return { pins, hips, start, hipsStart: wpOf(hips) };
+  const limits = opts.limits === false ? null : new JointLimits(hips, opts.rest ?? start);
+  return { pins, hips, start, hipsStart: wpOf(hips), limits };
 }
 const wpOf = (o: THREE.Object3D) => { o.updateMatrixWorld(true); return o.getWorldPosition(new THREE.Vector3()); };
 
@@ -69,7 +82,7 @@ export function fabrik(J: THREE.Vector3[], target: THREE.Vector3, iterations = 6
 }
 
 /** Point each bone in `chain` (top first) at the solved position of the next joint. */
-function aimChain(chain: THREE.Bone[], joints: THREE.Vector3[], effector: THREE.Object3D): void {
+function aimChain(chain: THREE.Bone[], joints: THREE.Vector3[], effector: THREE.Object3D, limits?: JointLimits | null): void {
   for (let i = 0; i < chain.length; i++) {
     const b = chain[i]!; const next = i + 1 < chain.length ? chain[i + 1]! : effector;
     b.updateMatrixWorld(true);
@@ -80,7 +93,52 @@ function aimChain(chain: THREE.Bone[], joints: THREE.Vector3[], effector: THREE.
     const parentWorld = b.parent ? b.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
     b.quaternion.copy(parentWorld.invert().multiply(q.multiply(world)));
     b.updateMatrixWorld(true);
+    limits?.clamp(b);
   }
+}
+
+/**
+ * Cyclic coordinate descent with joint limits: each bone (tip first) turns so the effector points
+ * at the target, then is clamped to its range. Refines a FABRIK pose when limits stopped a joint,
+ * so the joints that can still move make up the difference.
+ */
+function ccd(chain: THREE.Bone[], effector: THREE.Object3D, target: THREE.Vector3, limits: JointLimits, iterations = 40): void {
+  for (let it = 0; it < iterations; it++) {
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const b = chain[i]!; const head = wp(b); const e = wp(effector).sub(head), t = target.clone().sub(head);
+      if (e.lengthSq() < 1e-14 || t.lengthSq() < 1e-14) continue;
+      const q = new THREE.Quaternion().setFromUnitVectors(e.normalize(), t.normalize());
+      const world = b.getWorldQuaternion(new THREE.Quaternion()); const pw = b.parent ? b.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+      b.quaternion.copy(pw.invert().multiply(q.multiply(world))); b.updateMatrixWorld(true); limits.clamp(b);
+    }
+    if (wp(effector).distanceTo(target) < 1e-5) break;
+  }
+}
+
+/**
+ * Solve `chain` so `effector` reaches `target`. With joint limits, the bend plane is chosen by
+ * swivelling the FABRIK solution about the root→target line and keeping the most natural one
+ * (knees and elbows fold their own way), then clamped and refined.
+ */
+function solveChain(chain: THREE.Bone[], effector: THREE.Object3D, target: THREE.Vector3, limits: JointLimits | null, ccdIters = 150): number {
+  if (limits) for (const b of chain) limits.prebend(b);
+  const J = [...chain.map(wp), wp(effector)]; fabrik(J, target);
+  if (limits && J.length > 2) {
+    const q0 = chain.map((b) => b.quaternion.clone());
+    const restore = () => { chain.forEach((b, i) => b.quaternion.copy(q0[i]!)); chain[0]!.updateMatrixWorld(true); };
+    const axis = J[J.length - 1]!.clone().sub(J[0]!); const ok = axis.lengthSq() > 1e-12; axis.normalize();
+    let best = J, bestScore = Infinity;
+    for (let deg = 0; ok && deg < 360; deg += 20) {
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, deg * Math.PI / 180);
+      const Js = J.map((p, i) => (i === 0 || i === J.length - 1 ? p.clone() : p.clone().sub(J[0]!).applyQuaternion(q).add(J[0]!)));
+      restore(); aimChain(chain, Js, effector, null);
+      const score = chain.reduce((a, b) => a + limits.excess(b), 0) + Math.min(deg, 360 - deg) * 1e-3;
+      if (score < bestScore) { bestScore = score; best = Js; }
+    }
+    restore(); aimChain(chain, best, effector, limits);
+  } else aimChain(chain, J, effector, limits);
+  if (limits && wp(effector).distanceTo(target) > 1e-5) ccd(chain, effector, target, limits, ccdIters);
+  return wp(effector).distanceTo(target);
 }
 
 /** Move a bone's head (world space) to `p` by moving the bone itself (used for the hips). */
@@ -97,8 +155,8 @@ const SUPPORT_LIMIT = 28;
  * dragged joint to the target (cyclic coordinate descent), each within SUPPORT_LIMIT of where it
  * started, so the torso leans and twists rather than folding.
  */
-function bendSupport(chain: THREE.Bone[], effector: THREE.Bone, target: THREE.Vector3, st: DragState, changed: Set<THREE.Bone>): void {
-  for (let it = 0; it < 8; it++) {
+function bendSupport(chain: THREE.Bone[], effector: THREE.Bone, target: THREE.Vector3, st: DragState, changed: Set<THREE.Bone>, iterations = 8): void {
+  for (let it = 0; it < iterations; it++) {
     for (const b of chain) { // nearest the limb first
       const head = wp(b); const e = wp(effector).sub(head), t = target.clone().sub(head);
       if (e.lengthSq() < 1e-12 || t.lengthSq() < 1e-12) continue;
@@ -109,7 +167,7 @@ function bendSupport(chain: THREE.Bone[], effector: THREE.Bone, target: THREE.Ve
       const next = parentWorld.clone().invert().multiply(step.multiply(world));
       const s0 = st.start.get(b) ?? b.quaternion; const ang = s0.angleTo(next) / (Math.PI / 180);
       b.quaternion.copy(ang > SUPPORT_LIMIT ? s0.clone().slerp(next, SUPPORT_LIMIT / ang) : next);
-      b.updateMatrixWorld(true); changed.add(b);
+      b.updateMatrixWorld(true); st.limits?.clamp(b); changed.add(b);
     }
   }
 }
@@ -161,9 +219,10 @@ function pullHips(st: DragState, want: THREE.Vector3, score?: (delta: THREE.Vect
  */
 export function dragJoint(bone: THREE.Bone, target: THREE.Vector3, st: DragState): { changed: Set<THREE.Bone>; hipsMoved: boolean } {
   const changed = new Set<THREE.Bone>(); let hipsMoved = false;
-  const hips = st.hips;
+  const hips = st.hips; const hipsFrom = wp(hips);
   if (bone === hips) {
     hipsMoved = pullHips(st, target.clone().sub(wp(hips)));
+    if (hipsMoved) settleHips(st, hipsFrom, changed);
   } else {
     // Ancestors, nearest first, and the branch points (bones with several bone children).
     const anc: THREE.Bone[] = []; let x: THREE.Object3D | null = bone.parent;
@@ -174,30 +233,87 @@ export function dragJoint(bone: THREE.Bone, target: THREE.Vector3, st: DragState
     const support = branch > 0 ? anc.slice(branch, nextBranch > 0 ? nextBranch : anc.length).filter((b) => b !== hips) : [];
     const solveLimb = () => {
       if (!limb.length) return Infinity;
-      const J = [...limb.map(wp), wp(bone)]; fabrik(J, target); aimChain(limb, J, bone); for (const b of limb) changed.add(b);
-      return wp(bone).distanceTo(target);
+      // With joint limits, re-solve from the clamped pose a few times so the rest of the limb makes up for a stopped joint.
+      const d = solveChain(limb, bone, target, st.limits);
+      for (const b of limb) changed.add(b);
+      return d;
     };
     const reach = () => { const J = [...limb.map(wp), wp(bone)]; return { d: J[0]!.distanceTo(target), L: J.slice(1).reduce((a, p, i) => a + p.distanceTo(J[i]!), 0) }; };
     let r = reach();
-    if (r.d > r.L * 0.999 && support.length) { bendSupport(support, bone, target, st, changed); r = reach(); }
+    if (r.d > r.L * 0.99995 && support.length) { bendSupport(support, bone, target, st, changed); r = reach(); }
     if (r.d > r.L * 0.999 && limb.length) {
       // Pull the body along so the limb root comes within reach.
       const root = wp(limb[0]!); const dir = target.clone().sub(root); const need = dir.length() - r.L * 0.98;
       if (need > 0) hipsMoved = pullHips(st, dir.normalize().multiplyScalar(need), (d) => Math.max(0, root.clone().add(d).distanceTo(target) - r.L * 0.98));
+      if (hipsMoved) { settleHips(st, hipsFrom, changed); hipsMoved = wp(hips).distanceTo(hipsFrom) > 1e-6; }
     }
-    if (!limb.length && anc[0]) { const b = anc[0]; const J = [wp(b), wp(bone)]; fabrik(J, target); aimChain([b], J, bone); changed.add(b); }
-    else solveLimb();
+    if (!limb.length && anc[0]) { const b = anc[0]; const J = [wp(b), wp(bone)]; fabrik(J, target); aimChain([b], J, bone, st.limits); changed.add(b); }
+    else {
+      let miss = solveLimb();
+      if (miss > 1e-3 && st.limits) {
+        // Stuck in a bad fold: try again from the limb's pose at the start of the drag.
+        const keep = limb.map((b) => b.quaternion.clone());
+        for (const b of limb) { b.quaternion.copy(st.start.get(b) ?? b.quaternion); b.updateMatrixWorld(true); }
+        const m = solveLimb(); if (m < miss) miss = m; else { limb.forEach((b, i) => b.quaternion.copy(keep[i]!)); limb[0]?.updateMatrixWorld(true); }
+      }
+      // A joint stopped at its limit: let the supporting bones (spine, wrist…) make up the rest.
+      const far = (() => { const q = reach(); return q.d > q.L * 0.995; })();
+      for (let k = 0; k < 8 && miss > 1e-3 && far && support.length; k++) {
+        bendSupport(support, bone, target, st, changed, 2); const m = solveLimb(); if (m > miss - 1e-5) { miss = m; break; } miss = m;
+      }
+    }
   }
-  if (hipsMoved) for (const [foot, pin] of st.pins) pinFoot(foot, pin, changed);
+  // Hold every pinned joint where it was (its two parent bones bend), unless the user is dragging
+  // one of those very bones.
+  for (const [j, pin] of st.pins) {
+    if (j.parent === bone || j.parent?.parent === bone) continue;
+    if (wp(j).distanceTo(pin.p) > 1e-5 || hipsMoved) pinFoot(j, pin, changed, st.limits);
+  }
   return { changed, hipsMoved };
 }
 
+/**
+ * Pin the feet for the hips' new position; if a leg can't get its foot back there within its
+ * joint limits, move the hips back toward `from` (bisecting) until both feet stay put.
+ */
+function settleHips(st: DragState, from: THREE.Vector3, changed: Set<THREE.Bone>): void {
+  if (!st.pins.size) return;
+  const hips = st.hips; const to = wp(hips);
+  const legs = [...st.pins.keys()].flatMap((f) => [f, f.parent, f.parent?.parent].filter(isBone));
+  const saved = legs.map((b) => b.quaternion.clone());
+  const tryAt = (t: number) => {
+    legs.forEach((b, i) => b.quaternion.copy(saved[i]!)); translateTo(hips, from.clone().lerp(to, t));
+    let err = 0; for (const [foot, pin] of st.pins) { pinFoot(foot, pin, changed, st.limits); err = Math.max(err, wp(foot).distanceTo(pin.p)); }
+    return err;
+  };
+  if (tryAt(1) <= 5e-4) return;
+  let lo = 0, hi = 1; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (tryAt(m) <= 5e-4) lo = m; else hi = m; }
+  tryAt(lo);
+}
+
 /** Keep a foot where it was: two-bone leg chain to the pin, foot orientation restored. */
-function pinFoot(foot: THREE.Bone, pin: { p: THREE.Vector3; q: THREE.Quaternion }, changed: Set<THREE.Bone>): void {
+function pinFoot(foot: THREE.Bone, pin: { p: THREE.Vector3; q: THREE.Quaternion }, changed: Set<THREE.Bone>, limits?: JointLimits | null): void {
   const shin = foot.parent, thigh = shin?.parent;
   if (!isBone(shin) || !isBone(thigh)) return;
-  const chain = [thigh, shin]; const J = [wp(thigh), wp(shin), wp(foot)];
-  fabrik(J, pin.p); aimChain(chain, J, foot); changed.add(thigh); changed.add(shin);
+  const chain = [thigh, shin];
+  const solve = () => solveChain(chain, foot, pin.p, limits ?? null, 80);
+  const q0 = [thigh.quaternion.clone(), shin.quaternion.clone()];
+  let err = solve();
+  if (limits && err > 2e-4) {
+    // The knee only bends one way: turn the thigh about its own axis so the knee faces the foot.
+    let best = { err, q: [thigh.quaternion.clone(), shin.quaternion.clone()] };
+    const axis = wp(shin).sub(wp(thigh)).normalize();
+    for (const deg of [-40, -25, -12, 12, 25, 40]) {
+      thigh.quaternion.copy(q0[0]!); shin.quaternion.copy(q0[1]!); thigh.updateMatrixWorld(true);
+      const w = thigh.getWorldQuaternion(new THREE.Quaternion()); const pw = thigh.parent!.getWorldQuaternion(new THREE.Quaternion());
+      thigh.quaternion.copy(pw.invert().multiply(new THREE.Quaternion().setFromAxisAngle(axis, deg * Math.PI / 180).multiply(w)));
+      thigh.updateMatrixWorld(true); limits.clamp(thigh);
+      err = solve(); if (err < best.err) best = { err, q: [thigh.quaternion.clone(), shin.quaternion.clone()] };
+      if (err < 2e-4) break;
+    }
+    thigh.quaternion.copy(best.q[0]!); shin.quaternion.copy(best.q[1]!); thigh.updateMatrixWorld(true);
+  }
+  changed.add(thigh); changed.add(shin);
   const parentWorld = shin.getWorldQuaternion(new THREE.Quaternion());
-  foot.quaternion.copy(parentWorld.invert().multiply(pin.q)); foot.updateMatrixWorld(true); changed.add(foot);
+  foot.quaternion.copy(parentWorld.invert().multiply(pin.q)); foot.updateMatrixWorld(true); limits?.clamp(foot); changed.add(foot);
 }

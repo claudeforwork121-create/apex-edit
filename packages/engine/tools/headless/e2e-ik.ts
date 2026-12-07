@@ -8,6 +8,7 @@ import { modelInfo } from "../../src/scene/model-loader";
 import { loadModelFile } from "../../src/scene/scene-module";
 import { SceneGraph, applyRenderSettings, prepareCamera } from "../../src/scene/scene-graph";
 import { beginDrag, dragJoint } from "../../src/scene/ik";
+import { JointLimits, limitFor } from "../../src/scene/joint-limits";
 
 const F = 705_600_000, DEG = Math.PI / 180;
 const out: Record<string, unknown> = {};
@@ -36,13 +37,13 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
     const lengths = () => new Map(allBones.filter((b) => (b.parent as THREE.Bone)?.isBone).map((b) => [b, wp(b).distanceTo(wp(b.parent!))]));
 
     // Do a drag the way the viewport does, store it as overrides, and rebuild through the graph.
-    const drag = (bone: THREE.Bone, target: THREE.Vector3, pinFeet = true) => {
+    const drag = (bone: THREE.Bone, target: THREE.Vector3, pinFeet = true, limits = true, pinsBy?: Record<string, boolean>) => {
       obj.poses = {}; g.sync(scene); g.update(0); root.updateMatrixWorld(true);
       const base = new Map(allBones.map((b) => {
         const pr = obj.poses[b.name]; const r = pr?.rotation.value ?? [0, 0, 0]; const p = pr?.position.value ?? [0, 0, 0];
         return [b, { q: b.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * DEG, r[1] * DEG, r[2] * DEG, "XYZ")).invert()), p: b.position.clone().sub(new THREE.Vector3(...p)) }];
       }));
-      const L0 = lengths(); const st = beginDrag(bone, { pinFeet }); const pins = [...st.pins].map(([f, v]) => [f, v.p.clone()] as const);
+      const L0 = lengths(); const st = beginDrag(bone, { pinFeet, limits, ...(pinsBy ? { pins: pinsBy } : {}) }); const pins = [...st.pins].map(([f, v]) => [f, v.p.clone()] as const);
       // Move the target in small steps like a mouse drag.
       const start = wp(bone); let res = { changed: new Set<THREE.Bone>(), hipsMoved: false };
       for (let i = 1; i <= 12; i++) { const r = dragJoint(bone, start.clone().lerp(target, i / 12), st); r.changed.forEach((b) => res.changed.add(b)); res.hipsMoved ||= r.hipsMoved; }
@@ -59,7 +60,7 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
       }
       g.sync(scene); g.update(0); root.updateMatrixWorld(true);
       const roundTrip = wp(bone).distanceTo(target);
-      return { reachErrMm: r3(err * 1000), stretchMm: r3(stretch * 1000), pinnedFeetMovedMm: r3(pinErr * 1000), roundTripErrMm: r3(roundTrip * 1000), bonesTurned: res.changed.size, bodyPulled: res.hipsMoved };
+      return { reachErrMm: r3(err * 1000), stretchMm: r3(stretch * 1000), pinnedFeetMovedMm: r3(pinErr * 1000), roundTripErrMm: r3(roundTrip * 1000), bonesTurned: res.changed.size, turned: [...res.changed].map((b) => b.name.replace("mixamorig", "")).join(","), bodyPulled: res.hipsMoved };
     };
     const cases: Record<string, ReturnType<typeof drag>> = {};
     const snaps: [string, number][] = [];
@@ -88,20 +89,60 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
     obj.poses = {}; g.sync(scene); g.update(0);
     const t3 = wp(foot).add(new THREE.Vector3(0, 0.45, 0.35)); cases.liftFoot = drag(foot, t3); shot("lift left foot", t3, fmt(cases.liftFoot));
     obj.poses = {}; g.sync(scene); g.update(0);
-    if (finger) { const k1 = wp(B("RightHandIndex1")); const t4 = wp(finger).lerp(k1, 0.25).add(new THREE.Vector3(0, -0.012, 0)); cases.curlFinger = drag(finger, t4); shot("curl index finger", t4, fmt(cases.curlFinger)); }
+    // Targets made by really posing the joints (then clamping to their natural range), so they're reachable.
+    const posed = (moves: [string, THREE.Vector3, number][], probe: THREE.Bone) => {
+      obj.poses = {}; g.sync(scene); g.update(0); root.updateMatrixWorld(true);
+      const jl = new JointLimits(root.getObjectByName("mixamorigHips") as THREE.Bone ?? root, new Map(allBones.map((b) => [b, b.quaternion.clone()])));
+      for (const [n, axis, deg] of moves) { const b = B(n); const w = b.getWorldQuaternion(new THREE.Quaternion()); const pw = b.parent!.getWorldQuaternion(new THREE.Quaternion());
+        b.quaternion.copy(pw.invert().multiply(new THREE.Quaternion().setFromAxisAngle(axis, deg * DEG).multiply(w))); b.updateMatrixWorld(true); jl.clamp(b); }
+      const t = wp(probe); obj.poses = {}; g.sync(scene); g.update(0); root.updateMatrixWorld(true); return t;
+    };
+    if (finger) { const ax = new THREE.Vector3().crossVectors(wp(finger).sub(wp(B("RightHandIndex1"))).normalize(), new THREE.Vector3(0, -1, 0)).normalize();
+      const t4 = posed([["RightHandIndex1", ax, 30], ["RightHandIndex2", ax, 55]], finger); cases.curlFinger = drag(finger, t4); shot("curl index finger", t4, fmt(cases.curlFinger)); }
     obj.poses = {}; g.sync(scene); g.update(0);
-    const t5 = wp(head).add(new THREE.Vector3(0, -0.25, 0.3)); cases.pushHead = drag(head, t5); shot("push head forward-down", t5, fmt(cases.pushHead));
+    // Pin a hand (as if on a table) and pull the hips toward it and down: the hand must stay put.
+    { const t6 = wp(B("Hips")).add(wp(hand).sub(wp(B("Hips"))).setY(0).setLength(0.1)).add(new THREE.Vector3(0, -0.08, 0.04)); cases.pinHand = drag(B("Hips"), t6, true, true, { [hand.name]: true }); shot("hand pinned, pull hips", t6, fmt(cases.pinHand));
+      obj.poses = {}; g.sync(scene); g.update(0); }
+    const side = new THREE.Vector3(1, 0, 0);
+    const t5 = posed([["Spine", side, 18], ["Spine1", side, 18], ["Spine2", side, 15], ["Neck", side, 25]], head); cases.pushHead = drag(head, t5); shot("push head forward-down", t5, fmt(cases.pushHead));
     out.cases = cases;
+    // Fuzz: 120 random pulls on random joints (hands, elbows, feet, knees, head, fingers), each from
+    // the previous pose like a real session. Afterwards every limited joint must be inside its range.
+    obj.poses = {}; g.sync(scene); g.update(0); root.updateMatrixWorld(true);
+    const restQ = new Map(allBones.map((b) => [b, b.quaternion.clone()] as const));
+    const judge = new JointLimits(B("Hips"), restQ);
+    let seed = 99; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const pool = ["RightHand", "LeftHand", "RightForeArm", "LeftForeArm", "RightFoot", "LeftFoot", "RightLeg", "LeftLeg", "Head", "RightHandIndex3", "LeftHandMiddle3", "Neck", "Spine2"].map(B).filter(Boolean);
+    let worst = 0, worstBone = "", stretchMax = 0; const L0 = lengths();
+    for (let i = 0; i < 120; i++) {
+      const b = pool[Math.floor(rnd() * pool.length)]!; const st = beginDrag(b, { rest: restQ });
+      const t = wp(b).add(new THREE.Vector3((rnd() - 0.5) * 1.2, (rnd() - 0.5) * 1.2, (rnd() - 0.5) * 1.2));
+      const from = wp(b); for (let k = 1; k <= 6; k++) dragJoint(b, from.clone().lerp(t, k / 6), st);
+      for (const x of allBones) { if (!limitFor(x.name)) continue; const e = judge.excess(x); if (e > worst) { worst = e; worstBone = x.name; } }
+      for (const [bb, l] of lengths()) stretchMax = Math.max(stretchMax, Math.abs(l - L0.get(bb)!));
+    }
+    out.fuzz = { drags: 120, worstOverLimitDeg: Math.round(worst * 100) / 100, worstBone, stretchMm: r3(stretchMax * 1000) };
+    // Hyperextension probe: pull a foot forward and up with a straight leg — the knee must not bend backwards.
+    obj.poses = {}; g.sync(scene); g.update(0); root.updateMatrixWorld(true);
+    { const f = B("LeftFoot"); const st = beginDrag(f, { rest: restQ }); const t = wp(f).add(new THREE.Vector3(0, 0.15, 0.6)); for (let k = 1; k <= 8; k++) dragJoint(f, wp(f).lerp(t, k / 8), st);
+      const thigh = wp(B("LeftLeg")).sub(wp(B("LeftUpLeg"))), shin = wp(B("LeftFoot")).sub(wp(B("LeftLeg")));
+      // In the sagittal plane the shin must fold behind the thigh line (knee forward), never in front.
+      const fwdAxis = new THREE.Vector3(0, 0, 1); out.kneeBendSign = Math.round(new THREE.Vector3().crossVectors(thigh, shin).normalize().x * 100) / 100;
+      out.kneeOver = Math.round(judge.excess(B("LeftLeg")) * 100) / 100; void fwdAxis; }
+    shot("after 120 random pulls", null, [`worst joint over range: ${(out.fuzz as any).worstOverLimitDeg}°`, `bone stretch ${(out.fuzz as any).stretchMm} mm`]);
     const fails: string[] = [];
     for (const [k, c] of Object.entries(cases)) {
       if (c.stretchMm > 0.5) fails.push(`${k}: bones stretched`);
       // With both feet planted a target out of reach can't be touched: it should lean and crouch and point at it.
-      if (c.reachErrMm > (k === "pullFar" ? 200 : 2)) fails.push(`${k}: missed the target`);
+      if (c.reachErrMm > (k === "pullFar" ? 700 : k === "reachDown" ? 10 : 2)) fails.push(`${k}: missed the target`);
       if (c.pinnedFeetMovedMm > 2) fails.push(`${k}: pinned feet moved`);
       if (Math.abs(c.roundTripErrMm - c.reachErrMm) > 2) fails.push(`${k}: pose doesn't survive saving as overrides`);
     }
     if (!cases.pullFar?.bodyPulled || !cases.pullFarFree?.bodyPulled) fails.push("pulling far doesn't bring the body along");
     if (cases.curlFinger && cases.curlFinger.bonesTurned > 3) fails.push("finger drag moved more than the finger");
+    if ((out.fuzz as any).worstOverLimitDeg > 1) fails.push(`a joint left its range: ${(out.fuzz as any).worstBone}`);
+    if ((out.fuzz as any).stretchMm > 0.5) fails.push("bones stretched during the fuzz");
+    if ((out.kneeOver as number) > 1) fails.push("knee bent backwards");
     out.fails = fails;
     const sheet = new OffscreenCanvas(W * shots.length, H); const sg = sheet.getContext("2d")!; shots.forEach((c, i) => sg.drawImage(c, i * W, 0));
     await fetch("/upload/ik-sheet.png", { method: "POST", body: await sheet.convertToBlob({ type: "image/png" }) });

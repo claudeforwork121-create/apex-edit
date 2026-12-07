@@ -102,3 +102,5 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `jointPose(type, value, dofs?)` and `placeOther(..., dofs?)` take the extra motions (optional argument); new `mateDofValues()` and `measureJoint()`.
 - `solveAssembly()` now satisfies loop-closing mates by moving the free motions on the loop (status "ok"); before, they were only checked. Assemblies without loops solve exactly as before. `assemblyDof()` counts every motion and subtracts the loop constraints.
 
+## Dec 7 — natural joint limits and pins (engine account)
+- `Engine.setIkOptions?` takes optional `limits` (keep joints within natural human ranges, default on) and `pins` (per-bone pin choices by name: true = held while pulling, false = free; others follow `pinFeet`).
