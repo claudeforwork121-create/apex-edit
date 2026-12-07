@@ -162,7 +162,7 @@ export function buildLattice(root: THREE.Object3D, p: SoftParams, paint: Partial
   const mass = Math.max(1e-4, p.massKg); const invM = n / mass;
   E.forEach(([a, b], e) => {
     edges[e * 2] = a; edges[e * 2 + 1] = b;
-    rest[e] = Math.hypot(x[a * 3]! - x[b * 3]!, x[a * 3 + 1]! - x[b * 3 + 1]!, x[a * 3 + 2]! - x[b * 3 + 2]!);
+    rest[e] = Math.sqrt((x[a * 3]! - x[b * 3]!) ** 2 + (x[a * 3 + 1]! - x[b * 3 + 1]!) ** 2 + (x[a * 3 + 2]! - x[b * 3 + 2]!) ** 2);
     // Stiffness is per unit length so fine and coarse lattices bend alike.
     alpha[e] = complianceFor((stiff[a]! + stiff[b]!) / 2);
     limit[e] = THREE.MathUtils.lerp(0.3, 0.03, (stiff[a]! + stiff[b]!) / 2);
@@ -245,7 +245,7 @@ function solveEdges(L: SoftLattice, h: number): void {
   for (let e = 0; e < rest.length; e++) {
     const a = edges[e * 2]!, b = edges[e * 2 + 1]!;
     const dx = x[a * 3]! - x[b * 3]!, dy = x[a * 3 + 1]! - x[b * 3 + 1]!, dz = x[a * 3 + 2]! - x[b * 3 + 2]!;
-    const len = Math.hypot(dx, dy, dz); if (len < 1e-9) continue;
+    const len = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2); if (len < 1e-9) continue;
     const ws = w[a]! + w[b]!; const C = len - rest[e]!; const at = alpha[e]! * ws;
     if (ws === 0) continue;
     const dl = (-C - at * lambda[e]!) / (ws + at); lambda[e] = lambda[e]! + dl;
@@ -260,7 +260,7 @@ function limitStrain(L: SoftLattice): void {
   for (let e = 0; e < rest.length; e++) {
     const a = edges[e * 2]!, b = edges[e * 2 + 1]!;
     const dx = x[a * 3]! - x[b * 3]!, dy = x[a * 3 + 1]! - x[b * 3 + 1]!, dz = x[a * 3 + 2]! - x[b * 3 + 2]!;
-    const len = Math.hypot(dx, dy, dz); const r0 = rest[e]!; const lo = r0 * (1 - limit[e]!), hi = r0 * (1 + limit[e]!);
+    const len = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2); const r0 = rest[e]!; const lo = r0 * (1 - limit[e]!), hi = r0 * (1 + limit[e]!);
     if (len >= lo && len <= hi || len < 1e-9) continue;
     const ws = w[a]! + w[b]!; if (ws === 0) continue;
     const C = len - (len > hi ? hi : lo); const k = C / len / ws;
@@ -298,7 +298,7 @@ function collide(L: SoftLattice, W: SoftWorld): void {
     // Friction: take away part of the sliding since the last substep.
     const mx = x[i * 3]! - prev[i * 3]!, my = x[i * 3 + 1]! - prev[i * 3 + 1]!, mz = x[i * 3 + 2]! - prev[i * 3 + 2]!;
     const dn = mx * nx + my * ny + mz * nz; const tx = mx - dn * nx, ty = my - dn * ny, tz = mz - dn * nz;
-    const tl = Math.hypot(tx, ty, tz); if (tl < 1e-12) return;
+    const tl = Math.sqrt((tx) ** 2 + (ty) ** 2 + (tz) ** 2); if (tl < 1e-12) return;
     const k = Math.min(1, friction * depth / tl);
     x[i * 3] = x[i * 3]! - tx * k; x[i * 3 + 1] = x[i * 3 + 1]! - ty * k; x[i * 3 + 2] = x[i * 3 + 2]! - tz * k;
   };
@@ -309,7 +309,7 @@ function collide(L: SoftLattice, W: SoftWorld): void {
       pt.x = x[i * 3]!; pt.y = x[i * 3 + 1]!; pt.z = x[i * 3 + 2]!;
       const pr = world.projectPoint(pt, false);
       if (!pr) continue;
-      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const dist = Math.hypot(dx, dy, dz);
+      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const dist = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2);
       if (pr.isInside) { if (dist > 1e-9) apply(i, dx / dist, dy / dist, dz / dist, dist + radius); }
       else if (dist < radius && dist > 1e-9) apply(i, -dx / dist, -dy / dist, -dz / dist, radius - dist);
     }
@@ -321,7 +321,7 @@ function plastic(L: SoftLattice, rate: number): void {
   const { x, edges, rest, nodeMemory } = L;
   for (let e = 0; e < rest.length; e++) {
     const a = edges[e * 2]!, b = edges[e * 2 + 1]!; const m = (nodeMemory[a]! + nodeMemory[b]!) / 2; if (m <= 0) continue;
-    const len = Math.hypot(x[a * 3]! - x[b * 3]!, x[a * 3 + 1]! - x[b * 3 + 1]!, x[a * 3 + 2]! - x[b * 3 + 2]!);
+    const len = Math.sqrt((x[a * 3]! - x[b * 3]!) ** 2 + (x[a * 3 + 1]! - x[b * 3 + 1]!) ** 2 + (x[a * 3 + 2]! - x[b * 3 + 2]!) ** 2);
     const strain = (len - rest[e]!) / rest[e]!; const yieldS = 0.03 * (1 - m);
     if (Math.abs(strain) > yieldS) rest[e] = rest[e]! + (len - rest[e]! - Math.sign(strain) * yieldS * rest[e]!) * Math.min(1, 0.02 * m * rate);
   }
@@ -339,7 +339,7 @@ function collideSoftPairs(bodies: SoftLattice[]): void {
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
         for (const [bj, j] of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? []) {
           if (bj <= bi) continue; const M = bodies[bj]!;
-          const ex = M.x[j * 3]! - px, ey = M.x[j * 3 + 1]! - py, ez = M.x[j * 3 + 2]! - pz; const d = Math.hypot(ex, ey, ez);
+          const ex = M.x[j * 3]! - px, ey = M.x[j * 3 + 1]! - py, ez = M.x[j * 3 + 2]! - pz; const d = Math.sqrt((ex) ** 2 + (ey) ** 2 + (ez) ** 2);
           if (d >= r || d < 1e-9) continue; const push = (r - d) / 2 / d;
           L.x[i * 3] = L.x[i * 3]! - ex * push; L.x[i * 3 + 1] = L.x[i * 3 + 1]! - ey * push; L.x[i * 3 + 2] = L.x[i * 3 + 2]! - ez * push;
           M.x[j * 3] = M.x[j * 3]! + ex * push; M.x[j * 3 + 1] = M.x[j * 3 + 1]! + ey * push; M.x[j * 3 + 2] = M.x[j * 3 + 2]! + ez * push;

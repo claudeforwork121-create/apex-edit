@@ -366,6 +366,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const lastImpact = new Map<string, number>();
     const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0 || softs.some((e) => !e.dynamic) || fleshes.length > 0 || springObjs.length > 0;
     let ev = 0;
+    let lastYield = performance.now();
     for (let i = 0; i <= steps; i++) {
       const t = t0 + i * STEP_FLICKS;
       const tSec = t / FLICKS_PER_SECOND;
@@ -460,10 +461,11 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
         const trk = ragTracks.get(c.id)!;
         if (trk.start > t) trk.start = t; // went dynamic early (struck by an object)
       }
-      if (i % 120 === 0) {
+      // Hand the thread back to the app every ~12 ms of work, so editing stays smooth while it bakes.
+      if (i % 120 === 0 || performance.now() - lastYield > 12) {
         if (opts.isCancelled()) return null;
         opts.onProgress(i / steps);
-        await opts.yieldNow();
+        await opts.yieldNow(); lastYield = performance.now();
       }
     }
     return { t0, rate: BAKE_HZ, count, ragdolls: ragTracks, bodies: bodyTracks, softs: softTracks, flesh: fleshTracks, springs: springTracks, warnings };

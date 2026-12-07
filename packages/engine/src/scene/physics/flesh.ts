@@ -119,7 +119,7 @@ export function stepFlesh(b: FleshBody, acc: Float64Array, dt: number, rapier: {
     const m = s1 - s0; sm[i * 3] = u[i * 3]! * 0.7 + ax / m * 0.3; sm[i * 3 + 1] = u[i * 3 + 1]! * 0.7 + ay / m * 0.3; sm[i * 3 + 2] = u[i * 3 + 2]! * 0.7 + az / m * 0.3;
   }
   for (let i = 0; i < n; i++) {
-    let x = sm[i * 3]!, y = sm[i * 3 + 1]!, z = sm[i * 3 + 2]!; const L = Math.hypot(x, y, z);
+    let x = sm[i * 3]!, y = sm[i * 3 + 1]!, z = sm[i * 3 + 2]!; const L = Math.sqrt((x) ** 2 + (y) ** 2 + (z) ** 2);
     if (L > depth) { const s = depth / L; x *= s; y *= s; z *= s; }
     u[i * 3] = x; u[i * 3 + 1] = y; u[i * 3 + 2] = z;
   }
@@ -133,12 +133,15 @@ export function stepFlesh(b: FleshBody, acc: Float64Array, dt: number, rapier: {
       if (!pr) continue;
       // Each point stands for a patch of skin `radius` across: anything within that of it pushes it
       // (inside: out to the surface plus the margin; just outside: out to the margin). That's the dent.
-      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const d = Math.hypot(dx, dy, dz);
+      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const d = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2);
       if ((!pr.isInside && d >= b.radius) || d < 1e-9) continue;
       const sgn = pr.isInside ? 1 : -1; const nx = sgn * dx / d, ny = sgn * dy / d, nz = sgn * dz / d; const move = pr.isInside ? d + b.radius : b.radius - d;
       u[i * 3] = u[i * 3]! + nx * move; u[i * 3 + 1] = u[i * 3 + 1]! + ny * move; u[i * 3 + 2] = u[i * 3 + 2]! + nz * move;
       const vn = w[i * 3]! * nx + w[i * 3 + 1]! * ny + w[i * 3 + 2]! * nz;
       if (vn < 0) { w[i * 3] = w[i * 3]! - vn * nx; w[i * 3 + 1] = w[i * 3 + 1]! - vn * ny; w[i * 3 + 2] = w[i * 3 + 2]! - vn * nz; }
+      // No deeper than the flesh is thick: past that it's bone (the hitting thing overlaps instead).
+      const L = Math.sqrt(u[i * 3]! ** 2 + u[i * 3 + 1]! ** 2 + u[i * 3 + 2]! ** 2);
+      if (L > depth) { const k = depth / L; u[i * 3] = u[i * 3]! * k; u[i * 3 + 1] = u[i * 3 + 1]! * k; u[i * 3 + 2] = u[i * 3 + 2]! * k; }
     }
   }
 }

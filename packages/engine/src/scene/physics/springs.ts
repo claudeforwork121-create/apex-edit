@@ -68,7 +68,7 @@ export function ignoreStartingContacts(s: SpringSim, world: RAPIER.World): void 
     const pt = { x: s.x[i * 3]!, y: s.x[i * 3 + 1]!, z: s.x[i * 3 + 2]! };
     world.intersectionsWithPoint(pt, (c) => { s.own.add(c.handle); return true; });
     const pr = world.projectPoint(pt, false, undefined, undefined, undefined, undefined, (c) => !s.own.has(c.handle));
-    if (pr && !pr.isInside && Math.hypot(pr.point.x - pt.x, pr.point.y - pt.y, pr.point.z - pt.z) < s.radius) s.own.add(pr.collider.handle);
+    if (pr && !pr.isInside && Math.sqrt((pr.point.x - pt.x) ** 2 + (pr.point.y - pt.y) ** 2 + (pr.point.z - pt.z) ** 2) < s.radius) s.own.add(pr.collider.handle);
   }
 }
 
@@ -104,7 +104,7 @@ export function stepSpring(s: SpringSim, gravity: THREE.Vector3, dt: number, rap
   for (let it = 0; it < 4; it++) {
     // Lengths (the root never moves).
     for (let i = 0; i < n - 1; i++) {
-      const a = i * 3, b = (i + 1) * 3; const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!; const d = Math.hypot(dx, dy, dz); if (d < 1e-9) continue;
+      const a = i * 3, b = (i + 1) * 3; const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!; const d = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2); if (d < 1e-9) continue;
       const diff = (d - len[i]!) / d; const wa = i === 0 ? 0 : 0.5, wb = i === 0 ? 1 : 0.5;
       x[a] = x[a]! + dx * diff * wa; x[a + 1] = x[a + 1]! + dy * diff * wa; x[a + 2] = x[a + 2]! + dz * diff * wa;
       x[b] = x[b]! - dx * diff * wb; x[b + 1] = x[b + 1]! - dy * diff * wb; x[b + 2] = x[b + 2]! - dz * diff * wb;
@@ -114,7 +114,7 @@ export function stepSpring(s: SpringSim, gravity: THREE.Vector3, dt: number, rap
       const pt = { x: x[i * 3]!, y: x[i * 3 + 1]!, z: x[i * 3 + 2]! };
       const pr = rapier.world.projectPoint(pt, false, undefined, undefined, undefined, undefined, (col) => !s.own.has(col.handle));
       if (!pr) continue;
-      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const d = Math.hypot(dx, dy, dz);
+      const dx = pr.point.x - pt.x, dy = pr.point.y - pt.y, dz = pr.point.z - pt.z; const d = Math.sqrt((dx) ** 2 + (dy) ** 2 + (dz) ** 2);
       if ((!pr.isInside && d >= s.radius) || d < 1e-9) continue;
       const sgn = pr.isInside ? 1 : -1; const move = pr.isInside ? d + s.radius : s.radius - d;
       x[i * 3] = x[i * 3]! + sgn * dx / d * move; x[i * 3 + 1] = x[i * 3 + 1]! + sgn * dy / d * move; x[i * 3 + 2] = x[i * 3 + 2]! + sgn * dz / d * move;
