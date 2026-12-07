@@ -29,8 +29,8 @@ export function physicsSignature(scene: Scene3D): string | null {
   const models = scene.objects.filter((o) => o.kind === "model");
   const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody)));
   const sig = any ? JSON.stringify({
-    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody] : null),
-    p: scene.physics ?? null, g: scene.environment.groundPlane.height, u: scene.unitScale, d: scene.duration,
+    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null] : null),
+    p: scene.physics ?? null, g: scene.environment.groundPlane.height, ge: scene.environment.groundPlane.enabled, u: scene.unitScale, d: scene.duration,
   }) : null;
   sigCache.set(scene, sig);
   return sig;

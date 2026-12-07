@@ -1,6 +1,6 @@
 # Engine status
 
-_Last updated 2026-12-05 by the engine account._
+_Last updated 2026-12-06 (map physics, check-in)._
 
 The app now builds against the real engine (`packages/engine/src/index.ts`). The headless Electron smoke test passes with zero console errors; it ran on WebGL2 (llvmpipe) locally.
 
@@ -19,6 +19,7 @@ The app now builds against the real engine (`packages/engine/src/index.ts`). The
 - **3D:** loads all 15 formats (OCCT for STEP/IGES, three-vrm for VRM) with Model3DInfo. The scene graph covers transforms, parenting, animation clips, bone/part poses, CAD explode, material overrides, cameras (35 mm focal length, look-at, ortho) and lights. scene3d clips composite in program and export, with scene thumbnails, model posters and an interactive viewport (orbit, translate/rotate/scale gizmos, snapping, picking, solid/material/rendered/wireframe shading, grid, look through scene cameras).
 - **getSourceFrame** (Dec 6): exact decoded source frames for motion tracking, on a decoder pool separate from playback, with rotation metadata applied and optional downscale. Codecs this machine can't decode wait for the optimized intermediate. `tools/headless/e2e-track.ts` checks frame exactness and tracks real H.264 footage (max error 0.03 px) on WebGPU and WebGL2.
 - **3D shots** (Dec 6): physically based depth of field (`scene/dof.ts`: thin-lens CoC on a full-frame sensor, depth → CoC → 16 px tile max → dilate → bounded golden-angle gather; 96 samples in preview, 256 in exact renders), autofocus on `focusTargetId`, look-at aims at a model's posed bounds, `groundTrack` bone attachment, `SceneViewport.getWorldPose`. Fixed the mixer skipping unchanged bones after the per-update rest-pose reset (bind pose on repeated times).
+- **Map physics** (Dec 6): maps (`ModelObject.isMap`) are fixed triangle-mesh colliders in the Rapier bake (`scene/physics/map-colliders.ts`; two-sided internal-edge fixing, degenerate triangles dropped, simplified LOD copies skipped; above 4M triangles the first simplified level is used). Map parts with keyed poses (doors) are kinematic bodies that follow their animation. The stumble controller reads the floor under the pelvis, each foot and each catch step by raycast, so characters stagger on roofs, upper floors and stairs. With the ground plane off, the safety slab drops below the map. 1.6M triangles build in ~3 s; a ground query takes ~0.4 µs. Tests: `test/physics.test.ts` ("maps collide") and `tools/headless/e2e-mapphysics.ts` (desert compound).
 - **Tests:** engine unit tests for probe, export args (every preset), main tools, core timeline/seek/cache math, decode scheduler, scopes, stabilization and peaks.
 
 ## In progress / not yet (in build order) — see HANDOFF.md

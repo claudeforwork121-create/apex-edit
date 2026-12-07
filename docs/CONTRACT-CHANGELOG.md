@@ -76,3 +76,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## 2026-12-06 — map posters
 - `Engine.renderModelPoster?(mediaId, width, height, { framing })`: model poster image; `framing: "map"` gives a closer three-quarter aerial view of a large environment with sun and shadows (Maps library thumbnails).
+
+## 2026-12-06 — map physics (check-in)
+- Comment only: `ModelObject.isMap` now also means "collides in the physics bake" (fixed triangle mesh; keyed part poses move as kinematic bodies). No type change.

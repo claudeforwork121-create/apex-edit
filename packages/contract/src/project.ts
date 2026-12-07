@@ -387,7 +387,8 @@ export interface ModelObject extends SceneObjectBase {
   /**
    * Level geometry from the map library (terrain, buildings): static, never posed or animated,
    * the surface that "Snap to ground" lands objects on. The engine may skip per-frame pose work
-   * and build raycast acceleration for it.
+   * and build raycast acceleration for it. In the physics bake it is a fixed triangle-mesh
+   * collider; parts with keyed `poses` (doors) move as kinematic bodies.
    */
   isMap?: boolean;
   materials: MaterialOverride[];

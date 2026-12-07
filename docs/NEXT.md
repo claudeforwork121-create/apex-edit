@@ -97,12 +97,20 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - Large models (over 1M triangles) load as spatial chunks with two meshoptimizer LOD levels (`scene/large-model.ts`); lower levels are `userData.lodLevel > 0` and are skipped by triangle counts, snapping and the path tracer. `e2e-bigmap.ts`: a 1.6M-triangle map draws 0.54M triangles at eye level, frame time halved, snapping exact.
   - Starter maps v2: tiling detail textures generated from noise (`starter-maps/textures.ts`: sand, grass, asphalt, concrete, plaster, brick, bark, wood, rock, tile; albedo detail, normal and roughness maps, world-projected UVs), and closed doors as posable "Door n" parts (building fronts, interior offices). Map objects accept poses on named parts, so a door can be keyed open (`e2e-maps.ts` swings one 90° and back).
 
+- Map library, part 3: physics (Dec 6, check-in):
+  - Maps (`isMap`) collide in the physics bake as fixed triangle meshes (`packages/engine/src/scene/physics/map-colliders.ts`): two-sided internal-edge fixing so bodies don't catch on seams between floor triangles, degenerate triangles dropped, LOD copies (`lodLevel > 0`) skipped (also in rigid-body prop shapes now). Maps over 4M triangles collide with their first simplified level, with a warning.
+  - Keyed map part poses (a door swinging, a lift) become kinematic bodies that push and carry what touches them.
+  - Stumbling reads the real floor: under the pelvis, under each foot and at each catch-step target (raycasts), so characters stagger and fall on roofs, upper floors and stairs. Steps up clear the rise.
+  - With the ground plane off (as maps leave it), the safety slab sits 1 m below the lowest map point, so terrain under the old plane height stays solid.
+  - Bake signature now includes `isMap`, map visibility and the ground plane's on/off state.
+  - Tests: five new cases in `packages/engine/test/physics.test.ts` (roof landing, stumble on an upper floor, a keyed lift carrying a crate, terrain below a disabled plane, LOD skipping + stairs heights) and `tools/headless/e2e-mapphysics.ts` on the desert compound (WebGPU and GL=1): a soldier hit on the 6.5 m roof steps 1.15 m and collapses on the roof, a lethal head shot drops onto the courtyard, a crate lands on the 3.22 m upper floor, a limp body lands on the outside stairs. Bake 1.1 s for 64k map triangles; 1.6M triangles build in ~3 s.
+  - Not done: map colliders are rebuilt on every re-bake (a few seconds for multi-million-triangle maps); caching them across bakes would help heavy imported maps.
+
 ## Quality bar for 3D (Charles, Dec 5)
 3D renders must reach the look of cinematic YouTube animation (Russian Badger / Operator Drewski style): physically based materials at full texture resolution, soft shadows, image-based lighting, depth of field, motion blur, bloom and filmic tone mapping. Never downscale user textures. Charles named the newest Operator Drewski video as the near-exact target. If he sends reference stills, save them in docs/reference/ and compare renders against them.
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-CLAIMED 4 (map physics colliders) by check-in 2026-12-06 23:20 UTC
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -111,13 +119,13 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-4. Map library, part 3: physics. Map geometry as static trimesh colliders in the Rapier bake (today ragdolls and props fall through map floors; the smoke test strips physics from its figure for this reason). Skip `userData.lodLevel > 0` meshes (see REQUESTS.md). Engine account (owns physics).
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
 - `cd packages/engine/tools/headless && node run-check.mjs e2e.ts 150000` (and `GL=1` for WebGL2). Test media goes in `www/media` (see `packages/engine/HANDOFF.md`). The "played ~1.5 s" check is wall-clock based and can fail under load; rerun before suspecting playback.
+- Map physics: `node run-check.mjs e2e-mapphysics.ts 600000`; needs `www/media/Soldier.glb`.
 - Tracking: `node run-check.mjs e2e-track.ts 120000` (and `GL=1`); it needs `track.mp4` (commands at the top of the file).
 - 3D shots: `node run-check.mjs e2e-shots.ts 800000` (and `GL=1`); it needs `www/media/Soldier.glb` (curl command at the top of the file) and prints `"ok": true`.
 - Browser e2e needs `npm i --no-save puppeteer-core` once per fresh workspace.

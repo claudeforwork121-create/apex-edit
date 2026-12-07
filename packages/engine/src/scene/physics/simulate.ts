@@ -21,6 +21,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { FLICKS_PER_SECOND, evaluate, type Flicks, type Id, type ModelObject, type PhysicsBehaviour, type Scene3D, type ScenePhysicsEvent } from "@apex/contract";
 import { mapHumanoid, SEGMENTS, type Role, type SegmentId, type SegmentSpec } from "./humanoid";
+import { buildMapColliders, driveMapMovers, makeGroundQuery, type GroundQuery } from "./map-colliders";
 
 export const SIM_HZ = 240;
 export const BAKE_HZ = 120;
@@ -175,6 +176,7 @@ interface Character {
   drift: THREE.Vector3; // speed above the solver's limit, carried outside Rapier
   launchReaction: PhysicsBehaviour | null;
   airborneSince: number; // seconds; -1 = on the ground
+  groundY: number; // walkable surface under the pelvis (maps, else the ground plane), updated every step
 }
 
 interface Prop {
@@ -215,6 +217,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const ragdollObjs = models.filter((m) => m.ragdoll?.enabled);
   const propObjs = models.filter((m) => m.rigidBody);
   if (!ragdollObjs.length && !propObjs.length) return null;
+  // Level geometry collides as fixed triangle meshes (unless it was made a physics object itself).
+  const mapObjs = models.filter((m) => m.isMap && !m.rigidBody && !m.ragdoll?.enabled && evaluate(m.visible, 0) !== false);
   const warnings: string[] = [];
 
   const firstHit = (id: Id): number => {
@@ -243,14 +247,6 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
   const queue = new R.EventQueue(true);
 
   try {
-    // Ground.
-    const groundY = scene.environment.groundPlane.height;
-    // Ground: a deep slab 10 km across, so launched bodies still land on something (a
-    // thin slab that wide breaks contact generation; depth keeps the proportions sane).
-    const half = 5_000 / unit, depth = 50 / unit;
-    const ground = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, groundY - depth, 0));
-    world.createCollider(R.ColliderDesc.cuboid(half, depth, half).setFriction(0.9).setCollisionGroups(0x0001ffff), ground);
-
     // Pose at t0 - one bake sample (for initial velocities) and at t0.
     const prevT = Math.max(0, t0 - FLICKS_PER_SECOND / BAKE_HZ);
     const dtPrev = (t0 - prevT) / FLICKS_PER_SECOND;
@@ -271,9 +267,22 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     for (const m of propObjs) { const n = graph.objectNode(m.id); if (n) remember(n); }
     graph.update(t0);
 
+    // Maps first, so the ground slab can sit under them.
+    const maps = buildMapColliders(R, world, mapObjs, graph, warnings);
+    // Ground: a deep slab 10 km across, so launched bodies still land on something (a
+    // thin slab that wide breaks contact generation; depth keeps the proportions sane).
+    // With a map and the ground plane off, the slab drops below the map as a safety net,
+    // so terrain that dips under the plane height (a beach, a quarry) stays walkable.
+    const gp = scene.environment.groundPlane;
+    const groundY = maps.statics.length && !gp.enabled ? Math.min(gp.height, maps.minY - 1 / unit) : gp.height;
+    const half = 5_000 / unit, depth = 50 / unit;
+    const ground = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, groundY - depth, 0));
+    world.createCollider(R.ColliderDesc.cuboid(half, depth, half).setFriction(0.9).setCollisionGroups(0x0001ffff), ground);
+    const groundAt = makeGroundQuery(R, groundY, maps.statics);
+
     const characters: Character[] = [];
     charBones.forEach((cb, idx) => {
-      const c = buildCharacter(R, world, cb.obj, cb.root, cb.bones, idx, unit, prevPoses, dtPrev, groundY);
+      const c = buildCharacter(R, world, cb.obj, cb.root, cb.bones, idx, unit, prevPoses, dtPrev, groundAt);
       if (c) {
         // Physics takes over at the start time or at the first hit, whichever comes first.
         c.start = Math.min(c.start, firstHit(c.id));
@@ -298,20 +307,23 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const propByCollider = new Map<number, Prop>();
     for (const p of props) for (let k = 0; k < p.body.numColliders(); k++) propByCollider.set(p.body.collider(k).handle, p);
     const lastImpact = new Map<string, number>();
-    const needsAnim = () => characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic);
+    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic);
     let ev = 0;
     for (let i = 0; i <= steps; i++) {
       const t = t0 + i * STEP_FLICKS;
       const tSec = t / FLICKS_PER_SECOND;
       if (i > 0 && needsAnim()) graph.update(t);
+      if (i > 0) driveMapMovers(maps.movers);
       readStates(characters);
       for (const c of characters) {
+        const pv = c.byId.get("pelvis")!;
+        c.groundY = groundAt(pv.p.x, pv.p.y + 0.1 * c.height, pv.p.z);
         if (!c.dynamic) {
           if (t >= c.start) goDynamic(R, c);
           else { driveKinematic(c); continue; }
         }
         advanceBehaviour(c, t, tSec);
-        control(c, tSec, groundY, g, unit, graph);
+        control(c, tSec, groundAt, g, unit, graph);
       }
       for (const p of props) {
         if (p.type === "kinematic" || (p.type === "dynamic" && !p.dynamic)) {
@@ -373,7 +385,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
       });
       for (const c of characters) {
         if (!c.dynamic) continue;
-        trackAirborne(c, tSec, groundY);
+        trackAirborne(c, tSec);
         const trk = ragTracks.get(c.id)!;
         if (trk.start > t) trk.start = t; // went dynamic early (struck by an object)
       }
@@ -395,11 +407,13 @@ function usesAnimation(c: Character): boolean {
 }
 
 function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject, root: THREE.Object3D, bones: Map<Role, THREE.Object3D>,
-  index: number, unit: number, prev: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion }>, dtPrev: number, groundY: number): Character | null {
+  index: number, unit: number, prev: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion }>, dtPrev: number, groundAt: GroundQuery): Character | null {
   const rd = obj.ragdoll!;
   const pos = (r: Role) => { const b = bones.get(r); return b ? worldPose(b).p : null; };
   const head = pos("head")!, footL = pos("footL")!, footR = pos("footR")!, thighL = pos("thighL")!, thighR = pos("thighR")!;
   const height = Math.max(0.3 / unit, (head.y - Math.min(footL.y, footR.y)) * 1.12);
+  const hips = pos("hips") ?? head;
+  const groundY = groundAt(hips.x, hips.y + 0.1 * height, hips.z);
   const right = v3().subVectors(thighR, thighL); right.y = 0;
   const facing = v3().crossVectors(UP, right.lengthSq() > 1e-10 ? right.normalize() : v3(-1, 0, 0)).normalize();
   const massKg = rd.massKg > 0 ? rd.massKg : 80;
@@ -425,7 +439,8 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
     } else if (spec.id.startsWith("foreArm") && e) {
       e = e.clone().add(e.clone().sub(p).multiplyScalar(0.35)); // include the hand
     } else if (spec.id.startsWith("foot") && !e) {
-      e = p.clone().add(facing.clone().multiplyScalar(0.11 * height)).setY(groundY + 0.02 * height);
+      e = p.clone().add(facing.clone().multiplyScalar(0.11 * height));
+      e.setY(groundAt(e.x, p.y + 0.25 * height, e.z) + 0.02 * height);
     }
     if (!e || e.distanceTo(p) < 1e-5) e = p.clone().add(v3(0, 0.05 * height, 0));
     const axisW = v3().subVectors(e, p);
@@ -501,6 +516,7 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
     hitSeg: null, hitLocal: null, lowSince: -1,
     events: evs, nextEvent: 0,
     impactScale, drift: v3(), launchReaction: rd.launchReaction ?? (cartoon ? "flail" : null), airborneSince: -1,
+    groundY,
   };
 }
 
@@ -517,7 +533,8 @@ function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph:
   const idx: number[] = [];
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    // Simplified LOD copies of large models repeat the same surface (full detail is level 0).
+    if (!mesh.isMesh || !mesh.geometry || (mesh.userData?.lodLevel ?? 0) > 0) return;
     const pos = mesh.geometry.getAttribute("position");
     if (!pos) return;
     const mtx = toBody.clone().multiply(mesh.matrixWorld);
@@ -841,7 +858,8 @@ function propHitsProp(a: Prop, b: Prop, unit: number): boolean {
 }
 
 /** Landing after a launch ends the flail and drops into a fading writhe. */
-function trackAirborne(c: Character, tSec: number, groundY: number): void {
+function trackAirborne(c: Character, tSec: number): void {
+  const groundY = c.groundY;
   if (c.behaviour !== "flail") return;
   let low = Infinity, speed = 0;
   for (const sg of c.segs) { low = Math.min(low, sg.p.y); speed = Math.max(speed, sg.v.length()); }
@@ -998,7 +1016,7 @@ function com(c: Character): { p: THREE.Vector3; v: THREE.Vector3; m: number } {
   return { p: p.divideScalar(m), v: v.divideScalar(m), m };
 }
 
-function control(c: Character, tSec: number, groundY: number, g: number, unit: number, graph: SimGraph): void {
+function control(c: Character, tSec: number, groundAt: GroundQuery, g: number, unit: number, graph: SimGraph): void {
   const base = Math.max(0, Math.min(1, evaluate(c.obj.ragdoll!.strength, Math.round(tSec * FLICKS_PER_SECOND))));
   const S = (c.behaviourStrength ?? 1) * base;
   const seg = (id: SegmentId) => c.byId.get(id)!;
@@ -1052,7 +1070,7 @@ function control(c: Character, tSec: number, groundY: number, g: number, unit: n
       flail(c, tSec, S);
       break;
     default:
-      stumble(c, tSec, groundY, g, facing, side, S);
+      stumble(c, tSec, groundAt, g, facing, side, S);
   }
   enforceLimits(c);
   void unit; void graph;
@@ -1123,7 +1141,8 @@ function writhe(c: Character, tSec: number, facing: THREE.Vector3, side: THREE.V
   }
 }
 
-function stumble(c: Character, tSec: number, groundY: number, g: number, facing: THREE.Vector3, side: THREE.Vector3, S: number): void {
+function stumble(c: Character, tSec: number, groundAt: GroundQuery, g: number, facing: THREE.Vector3, side: THREE.Vector3, S: number): void {
+  const groundY = c.groundY;
   const seg = (id: SegmentId) => c.byId.get(id)!;
   const trace = (globalThis as { __physTrace?: (s: string) => void }).__physTrace;
   if (trace && Math.round(tSec * 240) % 12 === 0) {
@@ -1161,11 +1180,13 @@ function stumble(c: Character, tSec: number, groundY: number, g: number, facing:
   const bal = c.balance * S;
   const legs = [c.legWeak[0], c.legWeak[1]];
   const feet = [seg("footL"), seg("footR")];
-  const footH = (f: Seg) => f.p.y - groundY;
-  const grounded = feet.map((f) => footH(f) < 0.09 * h);
+  // Ground under each foot and under the capture point: stairs, roofs and slopes, not one flat plane.
+  const footGround = feet.map((f) => groundAt(f.p.x, f.p.y + 0.25 * h, f.p.z));
+  const grounded = feet.map((f, k) => f.p.y - footGround[k]! < 0.09 * h);
   const vxz = cv.clone().setY(0);
   const hCom = Math.max(0.2 * h, cp0.y - groundY);
   const capture = cp0.clone().setY(groundY).add(vxz.clone().multiplyScalar(Math.sqrt(hCom / g) * 1.15));
+  capture.y = groundAt(capture.x, cp0.y, capture.z);
 
   // Trunk: hunched forward and leaning into the motion; assist scales with balance.
   const lean = UP.clone().add(facing.clone().multiplyScalar(0.45)).add(vxz.clone().multiplyScalar(0.12)).normalize();
@@ -1190,19 +1211,20 @@ function stumble(c: Character, tSec: number, groundY: number, g: number, facing:
 
   // Step planning.
   if (!c.swing) {
-    const dist = [feet[0]!.p.clone().setY(groundY).distanceTo(capture), feet[1]!.p.clone().setY(groundY).distanceTo(capture)];
+    const dist = [feet[0]!.p.clone().setY(footGround[0]!).distanceTo(capture), feet[1]!.p.clone().setY(footGround[1]!).distanceTo(capture)];
     // Alternate feet: the leg that didn't just step swings next (if the other is down).
     let leg: 0 | 1 = dist[0]! < dist[1]! ? 1 : 0;
     if (c.lastSwing !== null && grounded[c.lastSwing]) leg = (1 - c.lastSwing) as 0 | 1;
     const stanceIdx = 1 - leg;
     const need = Math.min(dist[0]!, dist[1]!) > 0.11 * h || vxz.length() > 0.45;
     if (need && grounded[stanceIdx]) {
-      const stance = feet[stanceIdx]!.p.clone().setY(groundY);
+      const stance = feet[stanceIdx]!.p.clone().setY(footGround[stanceIdx]!);
       const lateral = side.clone().multiplyScalar((leg ? 1 : -1) * 0.09 * h);
       let to = capture.clone().add(lateral);
       const maxStep = 0.5 * h * Math.max(0.4, legs[leg]!);
       if (to.distanceTo(stance) > maxStep) to = stance.clone().add(to.clone().sub(stance).setLength(maxStep));
-      c.swing = { leg, t0: tSec, dur: 0.18 + 0.1 * (1 - c.balance), from: feet[leg]!.p.clone().setY(groundY), to };
+      to.y = groundAt(to.x, Math.max(cp0.y, stance.y + 0.25 * h), to.z);
+      c.swing = { leg, t0: tSec, dur: 0.18 + 0.1 * (1 - c.balance), from: feet[leg]!.p.clone().setY(footGround[leg]!), to };
       c.lastSwing = leg;
     }
   }
@@ -1218,12 +1240,14 @@ function stumble(c: Character, tSec: number, groundY: number, g: number, facing:
       const s = Math.min(1, (tSec - c.swing.t0) / c.swing.dur);
       const e = s * s * (3 - 2 * s);
       target = c.swing.from.clone().lerp(c.swing.to, e);
-      target.y = groundY + footLift + Math.sin(Math.PI * s) * 0.1 * h;
+      // Stepping up onto a stair or kerb: the arc also clears the rise.
+      const rise = Math.max(0, c.swing.to.y - c.swing.from.y);
+      target.y = c.swing.from.y + (c.swing.to.y - c.swing.from.y) * e + footLift + Math.sin(Math.PI * s) * (0.1 * h + rise);
       strength = (0.9 * bal + 0.1) * legs[L]!;
       if (s >= 1) c.swing = null;
     } else {
       target = ft.p.clone();
-      target.y = Math.max(groundY + footLift, Math.min(target.y, groundY + 0.05 * h));
+      target.y = Math.max(footGround[L]! + footLift, Math.min(target.y, footGround[L]! + 0.05 * h));
       strength = bal * legs[L]!;
     }
     const ik = twoBoneIK(hip, target, th.length, sh.length, facing.clone().add(UP.clone().multiplyScalar(0.1)));
