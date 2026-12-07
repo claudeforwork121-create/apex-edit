@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- CAD Part Studio v1 (Dec 7): Onshape-style sketches with a constraint solver, extrude/revolve/fillet/chamfer/shell/hole/pattern on OpenCascade, exact STEP (mm/in, verified by read-back) and STL export, mass properties, Send to 3D. Guide: docs/CAD.md
 - Final integration check (Dec 7): CI, unit, smoke and every headless e2e on both GPU paths pass; full in-app workflow exports a verified MP4. Fixed WebM black frames, decoder fallback, protocol range/MIME. Report: docs/INTEGRATION.md
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
@@ -114,7 +115,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 6 (CAD Part Studio) by live session (engine account) 2026-12-07T03:54Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -123,7 +123,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-6. CAD Part Studio on OpenCascade, then assemblies with mates.
+6. CAD phase 2: assemblies with mates (fastened, revolute, slider), animatable on the timeline. Part Studio v1 is done (see Done).
 7. Apex Academy (Charles, Dec 6, approved "go"; basic to pro). Suggested owner: UI account (built Ask Apex); if unclaimed when 6 is done, the engine account takes it.
    - In-app guided track of 3–5 min lessons. Each opens a prepared practice project; a coach card gives one step at a time and checks the real project state (e.g. "clip cut at 2.0 s", "keyframe on Scale"), hints when stuck, saves progress, ends with a challenge.
    - Ties into Ask Apex: lessons link its articles; Ask Apex offers the matching lesson.

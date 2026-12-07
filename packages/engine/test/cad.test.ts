@@ -77,6 +77,17 @@ describe("CAD kernel: reference parts", () => {
     expect(vol(cs)).toBeCloseTo(15000 - removed, 3);
   });
 
+  it("drills into the material from a sketch below the part, or the way it's told", () => {
+    const h = new Sk("s2"); h.p(0, 0); // Top plane at z = 0, the block sits above it
+    const auto = part([block(), extrude("e1", "s1", 10), h.done(), { id: "h1", name: "Hole", type: "hole", sketch: "s2", style: "simple", diameter: 4, end: "blind", depth: 5 }]);
+    expect(vol(auto)).toBeCloseTo(15000 - PI * 4 * 5, 4);
+    const away = part([block(), extrude("e1", "s1", 10), h.done(), { id: "h1", name: "Hole", type: "hole", sketch: "s2", style: "simple", diameter: 4, end: "blind", depth: 5, flip: false }]);
+    expect(vol(away)).toBeCloseTo(15000, 6);
+    const cs = part([block(), extrude("e1", "s1", 10), h.done(), { id: "h1", name: "Hole", type: "hole", sketch: "s2", style: "countersink", diameter: 6, end: "throughAll", depth: 0, csDiameter: 12, csAngle: 90 }]);
+    const cone = (r: number, hh: number) => PI * r * r * hh / 3;
+    expect(vol(cs)).toBeCloseTo(15000 - (PI * 9 * 10 + (cone(6, 6) - cone(3, 3) - PI * 9 * 3)), 3);
+  });
+
   it("chamfers an edge", () => {
     const p = part([block(), extrude("e1", "s1", 10), { id: "c1", name: "Chamfer", type: "chamfer", edges: [{ p: [0, 15, 10] }], distance: 1 }]);
     expect(vol(p)).toBeCloseTo(15000 - 0.5 * 50, 6);

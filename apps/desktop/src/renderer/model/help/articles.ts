@@ -161,6 +161,23 @@ export const ARTICLES: Article[] = [
   { id: "3d-snap", title: "Put a character on the ground", keywords: ["snap to ground", "floating", "sinking", "ground", "spawn"],
     steps: ["Select the object and press End (or the snap-to-ground button in the 3D toolbar): it drops onto the surface below.", "On maps, spawn points place characters standing on the floor."] },
 
+  /* ---------------- CAD Part Studio ---------------- */
+  { id: "cad-start", title: "Model a part in CAD (Part Studio)", keywords: ["cad", "part studio", "model a part", "onshape", "solidworks", "design a part", "machining", "3d print part", "engineering"],
+    steps: ["Open the CAD workspace (Ctrl+4) and click New Part Studio.", "Click Sketch (Shift+S) to draw on the Top plane, or double-click Top, Front or Right in the feature list. Select a flat face first to sketch on it.", "Draw, add dimensions, click Done, then Extrude (Shift+E). Everything is exact: lengths are stored in millimetres."],
+    actions: [{ kind: "command", id: "view.cad" }] },
+  { id: "cad-sketch", title: "Sketch tools, constraints and dimensions", keywords: ["sketch", "constraint", "dimension", "fully defined", "line", "rectangle", "circle", "arc", "construction", "coincident", "tangent"],
+    steps: ["Tools: L line, R rectangle, C circle, A arc (centre, start, end), P point, D dimension, Q construction, Esc back to select.", "Select geometry and press H horizontal, V vertical, I coincident, E equal, T tangent, B parallel, M midpoint, F fix.", "D on a line gives its length, on a circle its diameter, on two points their distance, on two lines their angle. Type values with units: 12.7 mm, 0.5 in, 1/4\", 2*6.35.", "Blue geometry can still move; white is fully defined; red dimensions conflict. Enter finishes the sketch."],
+    actions: [{ kind: "command", id: "view.cad" }] },
+  { id: "cad-features", title: "Extrude, revolve, fillet, chamfer, shell, hole and pattern", keywords: ["extrude", "revolve", "fillet", "chamfer", "shell", "hole", "counterbore", "countersink", "pattern", "feature"],
+    steps: ["Extrude (Shift+E): New, Add, Remove or Intersect; Blind, Symmetric or Through all.", "Revolve (Shift+W) spins a sketch around one of its lines (draw it as construction).", "Fillet (Shift+F) and Chamfer (Shift+C): click edges in the view. Shell (Shift+L): click the faces to open.", "Hole (Shift+H) drills simple, counterbore or countersink holes at a sketch's points. Pattern (Shift+P) repeats extrudes, revolves and holes in a line or around an axis.", "The dialog previews live; Enter applies. Double-click a feature to edit it; right-click to suppress, roll back or delete."],
+    actions: [{ kind: "command", id: "view.cad" }] },
+  { id: "cad-export", title: "Export STEP for machining or STL for 3D printing", keywords: ["step", "stp", "stl", "export cad", "cnc", "machine", "3d print", "slicer", "send to 3d"],
+    steps: ["In the CAD workspace click Export STEP: exact solids, in mm or inches (the units menu). The file is read back and checked against the model.", "Export STL writes a fine binary mesh (0.01 mm) for slicers.", "Send to 3D saves a STEP in the project's Parts folder and adds it to Media for 3D scenes."],
+    actions: [{ kind: "command", id: "view.cad" }] },
+  { id: "cad-fail", title: "A CAD feature turned red or won't build", keywords: ["feature failed", "red feature", "cad error", "fillet failed", "no closed region", "edges no longer exist"], problem: true,
+    steps: ["Hover the red feature to read why it failed; the rest of the part still builds without it.", "\"No closed region\": a sketch loop doesn't close; drag the loose end onto the other point.", "\"Edges no longer exist\": an earlier change moved them; edit the fillet or chamfer and pick the edges again.", "A fillet bigger than the face it sits on fails: try a smaller radius."],
+    actions: [{ kind: "command", id: "view.cad" }] },
+
   /* ---------------- problems ---------------- */
   { id: "fix-black", title: "Preview is black or a clip doesn't show", problem: true, keywords: ["black screen", "nothing shows", "clip invisible", "blank preview"],
     steps: ["Check the clip isn't disabled (Shift+E), its opacity isn't 0 and no track above covers it.", "Offline (red) media: right-click → relink to the moved file.", "3D clips: check the scene has a camera and a light."],

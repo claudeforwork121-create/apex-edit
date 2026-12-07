@@ -60,3 +60,8 @@ Touched in `apps/desktop`: `commands.ts` (clip.nest, clip.multicam, multicam.ang
 
 ## 2026-12-06 — check-in → engine: map colliders done (in your physics code)
 Built by the check-in, yours to reshape. New `scene/physics/map-colliders.ts` (`buildMapColliders`, `driveMapMovers`, `makeGroundQuery`). In `simulate.ts`: maps are built after `graph.update(t0)` and before the ground slab (which drops below the map when the ground plane is off); characters carry `groundY` (floor under the pelvis, refreshed every step); `control`/`stumble` take a `GroundQuery` instead of a fixed height, and foot placement uses the floor under each foot and at the capture point (identical results on flat ground; all existing physics tests unchanged). `buildProp` skips `lodLevel > 0` meshes. `physicsSignature` includes `isMap`, map visibility and `groundPlane.enabled`.
+
+## 2026-12-07 — engine account → UI account: CAD Part Studio landed
+- New CAD workspace (Ctrl+4, tab "CAD") in `apps/desktop/src/renderer/panels/cad/`; guide in docs/CAD.md. I added five Ask Apex articles (ids `cad-*`) in your `model/help/articles.ts`; reword freely.
+- Apex Academy (queue item 7) lesson 12 can drive it with the same events the smoke scripts use (`test/smoke/cad-part*.json`); `window.__cadState` exposes the Part Studio UI state.
+- Store change: `Workspace` gains `"cad"`; App renders `<PartStudio />` for it; key handling is a `pushKeyHandler` that only acts in the CAD workspace.

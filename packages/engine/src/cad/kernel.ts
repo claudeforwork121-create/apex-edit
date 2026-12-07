@@ -268,7 +268,7 @@ function revolveTool(sk: CadSketchFeature, f: Extract<CadFeature, { type: "revol
   return out!;
 }
 
-function holeTool(sk: CadSketchFeature, f: Extract<CadFeature, { type: "hole" }>): Shape3D {
+function holeTool(sk: CadSketchFeature, f: Extract<CadFeature, { type: "hole" }>, bodies: Body[] = []): Shape3D {
   const plane = resolvePlane(sk.plane);
   const usedByCurve = new Set(sk.curves.flatMap((c) => c.type === "circle" ? [c.c] : c.type === "arc" ? [c.a, c.b, c.c] : [c.a, c.b]));
   const centres = f.points?.length
@@ -276,7 +276,14 @@ function holeTool(sk: CadSketchFeature, f: Extract<CadFeature, { type: "hole" }>
     : sk.points.filter((p) => !p.construction && !usedByCurve.has(p.id));
   if (!centres.length) throw new Error("Add sketch points where the holes go");
   if (!(f.diameter > 0)) throw new Error("Hole diameter must be greater than zero");
-  const down = mul(plane.normal, -1);
+  let down = mul(plane.normal, -1);
+  if (f.flip) down = plane.normal;
+  else if (f.flip === undefined && bodies.length) {
+    // Drill into the material: probe a short cylinder on each side of the first hole centre.
+    const c0 = centres[0]!; const top0 = toWorld(plane, c0.x, c0.y); const probeLen = Math.max(0.01, Math.min(f.end === "throughAll" ? 1 : f.depth, 1));
+    const solidOn = (dir: Vec3) => bodies.some((b) => { try { const probe = R.makeCylinder(f.diameter / 2, probeLen, top0, dir); return bboxOverlap(b.shape, probe) && R.measureVolume(b.shape.intersect(probe) as Shape3D) > 1e-9; } catch { return false; } });
+    if (!solidOn(down) && solidOn(plane.normal)) down = plane.normal;
+  }
   const depth = f.end === "throughAll" ? THROUGH : f.depth;
   let out: Shape3D | null = null;
   for (const c of centres) {
@@ -290,9 +297,10 @@ function holeTool(sk: CadSketchFeature, f: Extract<CadFeature, { type: "hole" }>
       if (!(csD > f.diameter)) throw new Error("Countersink diameter must be larger than the hole");
       const h = (csD / 2) / Math.tan(ang / 2);
       // Right triangle in a plane containing the axis (local y = sketch normal), revolved into a cone pointing into the material.
-      const side: CadPlane = { origin: top, xDir: plane.xDir, normal: cross(plane.xDir, plane.normal) };
+      const up = mul(down, -1);
+      const side: CadPlane = { origin: top, xDir: plane.xDir, normal: cross(plane.xDir, up) };
       const tri = R.draw([0, 0]).lineTo([csD / 2, 0]).lineTo([0, -h]).close();
-      const cone = (tri.sketchOnPlane(rPlane(side)) as R.Sketch).revolve(plane.normal, { origin: top, angle: 360 });
+      const cone = (tri.sketchOnPlane(rPlane(side)) as R.Sketch).revolve(up, { origin: top, angle: 360 });
       t = t.fuse(cone);
     }
     out = out ? out.fuse(t) : t;
@@ -328,7 +336,7 @@ export function buildPart(part: PartDoc): BuiltPart {
         case "sketch": sketchById.set(f.id, f); sketches[f.id] = sketchInfo(f); break;
         case "extrude": case "revolve": case "hole": {
           const sk = sketchById.get(f.sketch); if (!sk) throw new Error("Its sketch is missing or comes later");
-          const tool = f.type === "extrude" ? extrudeTool(sk, f) : f.type === "revolve" ? revolveTool(sk, f) : holeTool(sk, f);
+          const tool = f.type === "extrude" ? extrudeTool(sk, f) : f.type === "revolve" ? revolveTool(sk, f) : holeTool(sk, f, bodies);
           const op: CadOp = f.type === "hole" ? "remove" : f.op;
           tools.set(f.id, { shape: tool, op });
           bodies = applyOp(bodies, tool, op, f.id);

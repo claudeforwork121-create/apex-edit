@@ -82,3 +82,9 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## 2026-12-06 — asset browser
 - `ApexBridge`: optional `assetLibraryDir`, `scanAssets`, `sketchfabSearch`, `setSketchfabToken`, `hasSketchfabToken`, `sketchfabDownload`, `onAssetProgress` for the 3D Assets tab (Sketchfab CC0/CC-BY models into Documents/Apex Edit/Asset Library).
+
+## 2026-12-07 — CAD Part Studio (engine account)
+- New `cad.ts`: `PartDoc` (feature history, `units`, `rollback`, `color`, `material`, `density`), sketch types (`CadSketchFeature`, `SketchPoint`, `SketchCurve` line/arc/circle, `SketchConstraint`), solid features (`CadExtrudeFeature`, `CadRevolveFeature`, `CadFilletFeature`, `CadChamferFeature`, `CadShellFeature`, `CadHoleFeature` incl. `flip?`, `CadPatternFeature`), edge/face references by position (`CadEdgeRef`, `CadFaceRef`), kernel results (`CadBuildResult`, `CadMeshBody`, `CadSketchInfo`) and `CadService` (`rebuild`, `exportPart` STEP/STL, `measureStep`).
+- `Project.parts?: PartDoc[]`.
+- `Engine.cad?: CadService` (OpenCascade via replicad in a worker; ~23 MB wasm loaded on first use).
+- Units: every length in mm and angle in degrees; `units` is display only. Sketches are stored solved (the UI's solver writes point positions).

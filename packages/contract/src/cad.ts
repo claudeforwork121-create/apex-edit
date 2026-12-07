@@ -101,6 +101,8 @@ export interface CadHoleFeature extends FeatureBase {
   /** Countersink included angle, degrees (default 90). */
   csAngle?: number;
   csDiameter?: number;
+  /** Drill along the sketch normal instead of against it. When omitted the kernel drills into whichever side has material. */
+  flip?: boolean;
 }
 
 export interface CadPatternFeature extends FeatureBase {

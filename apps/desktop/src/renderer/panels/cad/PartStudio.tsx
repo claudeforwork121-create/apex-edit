@@ -417,6 +417,11 @@ function FeatureDialog({ part }: { part: PartDoc }) {
           <select value={f.end} onChange={(e) => set({ end: e.target.value as typeof f.end })}><option value="blind">Blind</option><option value="throughAll">Through all</option></select>
         </label>
         {f.end === "blind" && L("Depth", f.depth, (depth) => set({ depth }))}
+        <label className="cad-field">Direction
+          <select value={f.flip === undefined ? "auto" : f.flip ? "along" : "against"} onChange={(e) => set({ flip: e.target.value === "auto" ? undefined : e.target.value === "along" })}>
+            <option value="auto">Into the part</option><option value="against">Against sketch normal</option><option value="along">Along sketch normal</option>
+          </select>
+        </label>
         {f.style === "counterbore" && <>{L("C'bore diameter", f.cbDiameter ?? 0, (cbDiameter) => set({ cbDiameter }))}{L("C'bore depth", f.cbDepth ?? 0, (cbDepth) => set({ cbDepth }))}</>}
         {f.style === "countersink" && <>{L("C'sink diameter", f.csDiameter ?? 0, (csDiameter) => set({ csDiameter }))}<AngleField label="C'sink angle" deg={f.csAngle ?? 90} onChange={(csAngle) => set({ csAngle })} /></>}
       </>);
@@ -440,7 +445,7 @@ function FeatureDialog({ part }: { part: PartDoc }) {
               <option value="x">+X</option><option value="x-">−X</option><option value="y">+Y</option><option value="y-">−Y</option><option value="z">+Z</option><option value="z-">−Z</option>
             </select>
           </label>
-          {L("Spacing", f.spacing ?? 10, (spacing) => set({ spacing }))}
+          {L("Spacing", f.spacing ?? 10, (spacing) => set({ spacing }), "cad-spacing")}
         </>) : (<>
           <label className="cad-field">Axis
             <select value={axisOf(f.axis?.dir)} onChange={(e) => set({ axis: { origin: [0, 0, 0], dir: dirVec(e.target.value) } })}><option value="z">Z (through origin)</option><option value="x">X</option><option value="y">Y</option></select>
