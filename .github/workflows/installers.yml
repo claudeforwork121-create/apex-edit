@@ -14,7 +14,10 @@ jobs:
         include:
           - os: windows-latest
             name: windows
-          - os: macos-latest
+          # GitHub's arm64 macOS pool (macos-latest) kept failing to pick the job up
+          # ("not acquired by Runner … capacity constraints"; builds 82–92). The Intel pool
+          # builds both arm64 and x64 apps: there are no native node modules to cross-compile.
+          - os: macos-15-intel
             name: macos
           - os: ubuntu-latest
             name: linux
@@ -99,8 +102,10 @@ jobs:
         # published. gh creates a draft, uploads everything, then publishes it.
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          TITLE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Apex Edit build {0}', github.run_number) }}
+          # A re-run (run_attempt > 1) would collide with the tag the first attempt published,
+          # and releases are immutable, so it publishes as build-<n>.<attempt>.
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (github.run_attempt == '1' && format('build-{0}', github.run_number) || format('build-{0}.{1}', github.run_number, github.run_attempt)) }}
+          TITLE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (github.run_attempt == '1' && format('Apex Edit build {0}', github.run_number) || format('Apex Edit build {0} (re-run {1})', github.run_number, github.run_attempt)) }}
           PRE: ${{ !startsWith(github.ref, 'refs/tags/v') }}
           MISSING: ${{ steps.got.outputs.missing }}
         run: |
