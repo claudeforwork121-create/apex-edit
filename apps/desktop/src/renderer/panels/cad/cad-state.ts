@@ -36,6 +36,8 @@ export interface CadUiState {
   /** Inline value editor for a dimension (screen position + constraint). */
   dimEdit: { constraintId: string; x: number; y: number } | null;
   hover: string | null;
+  /** Last successful export (Academy checks it). */
+  lastExport?: { format: "step" | "stl"; at: number };
   set: (p: Partial<CadUiState>) => void;
 }
 

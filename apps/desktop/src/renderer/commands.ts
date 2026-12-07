@@ -611,6 +611,7 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "tool.hand": { label: "Hand Tool", run: () => ed().set({ tool: "hand" }) },
 
   "help.about": { label: "About", run: () => ed().openDialog("about") },
+  "help.academy": { label: "Apex Academy (lessons)", run: () => { void import("./panels/Academy").then((m) => m.openAcademy()); } },
   "help.ask": { label: "Ask Apex (help and troubleshooting)", run: () => ed().openDialog("ask", !ed().dialogs.ask) },
 };
 

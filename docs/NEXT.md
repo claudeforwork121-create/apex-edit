@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- Apex Academy v1 (Dec 7): Learn button / help.academy; 25 lessons in 10 tracks, basic to pro (workspaces → cutting → sound → titles/layers/captions → keyframes/speed → effects/looks/transitions/masks → 3D scenes/cameras/characters → CAD → export/4K HDR → nesting/multicam → capstone). Generated practice projects (shot cards + 120 BPM music bed), a coach card that checks the real project state and advances by itself, Show me for every step that doesn't need your own file, saved progress, Ask Apex article. Written version: docs/HANDBOOK.md (generated from the lessons; a test keeps them in sync).
 - CAD Part Studio v1 (Dec 7): Onshape-style sketches with a constraint solver, extrude/revolve/fillet/chamfer/shell/hole/pattern on OpenCascade, exact STEP (mm/in, verified by read-back) and STL export, mass properties, Send to 3D. Guide: docs/CAD.md
 - Final integration check (Dec 7): CI, unit, smoke and every headless e2e on both GPU paths pass; full in-app workflow exports a verified MP4. Fixed WebM black frames, decoder fallback, protocol range/MIME. Report: docs/INTEGRATION.md
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
@@ -115,7 +116,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 7 (Apex Academy) by live session (engine account) 2026-12-07T04:45Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -125,11 +125,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 6. CAD phase 2: assemblies with mates (fastened, revolute, slider), animatable on the timeline. Part Studio v1 is done (see Done).
-7. Apex Academy (Charles, Dec 6, approved "go"; basic to pro). Suggested owner: UI account (built Ask Apex); if unclaimed when 6 is done, the engine account takes it.
-   - In-app guided track of 3–5 min lessons. Each opens a prepared practice project; a coach card gives one step at a time and checks the real project state (e.g. "clip cut at 2.0 s", "keyframe on Scale"), hints when stuck, saves progress, ends with a challenge.
-   - Ties into Ask Apex: lessons link its articles; Ask Apex offers the matching lesson.
-   - Curriculum: 1 interface + shortcuts · 2 import, bins, proxies · 3 cutting (ripple/roll/slip/slide, J/K/L) · 4 multicam + nesting · 5 audio (mixer, rubber bands, sync) · 6 titles + captions · 7 keyframes + graph editor · 8 effects, masks, looks · 9 speed ramps + motion blur · 10 3D scenes, maps, cameras · 11 characters (posing, ragdolls, lip-sync) · 12 CAD Part Studio · 13 export + delivery · 14 capstone edit in the REFERENCE-STYLE look.
-   - Also a written handbook version (doc) of the same curriculum.
+7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

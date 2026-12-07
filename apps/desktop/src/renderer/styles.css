@@ -565,3 +565,40 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .cad-empty { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-1); }
 .cad-empty-card { max-width: 380px; text-align: center; color: var(--text-1); }
 .cad-empty-card h2 { color: #fff; margin: 0 0 8px; }
+
+/* ---------------- Apex Academy ---------------- */
+.academy-lede { color: var(--text-1); font-size: 13px; margin: 0 0 12px; }
+.academy-progress { color: var(--text-2); font-size: 12px; }
+.academy-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; max-height: 60vh; overflow: auto; }
+.academy-track h4 { margin: 0 0 6px; font-size: 12px; color: var(--text-0); display: flex; align-items: center; gap: 6px; }
+.academy-level { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--bg-4); color: var(--text-1); font-weight: 500; }
+.academy-level.lvl-basic { background: rgba(72,199,116,0.18); color: #7fe0a3; }
+.academy-level.lvl-intermediate { background: rgba(76,141,255,0.18); color: #8db6ff; }
+.academy-level.lvl-advanced { background: rgba(255,140,66,0.18); color: #ffb37f; }
+.academy-level.lvl-pro { background: rgba(200,90,255,0.18); color: #dba2ff; }
+.academy-lesson { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--bg-3); border: 1px solid var(--bg-4); border-radius: 6px; padding: 7px 9px; margin-bottom: 5px; color: var(--text-0); cursor: pointer; font-size: 12px; }
+.academy-lesson:hover { border-color: var(--accent); }
+.academy-lesson.done { color: var(--text-1); }
+.academy-check { width: 14px; color: #48c774; font-weight: 700; }
+.academy-lesson-title { flex: 1; }
+.academy-min { color: var(--text-2); font-size: 11px; }
+.coach { position: fixed; right: 16px; bottom: 40px; width: 340px; background: var(--bg-2); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,0.55); padding: 10px 12px 12px; z-index: 900; font-size: 13px; color: var(--text-0); }
+.coach.min { width: 260px; }
+.coach-head { display: flex; align-items: center; gap: 4px; }
+.coach-track { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.coach-title { font-weight: 700; font-size: 14px; margin: 2px 0 6px; }
+.coach p { margin: 6px 0; line-height: 1.45; }
+.coach-goal { color: var(--text-1); }
+.coach-note { color: var(--text-2); font-size: 11px; }
+.coach-dots { display: flex; gap: 4px; margin: 4px 0 8px; }
+.coach-dots span { flex: 1; height: 3px; border-radius: 2px; background: var(--bg-4); }
+.coach-dots span.on { background: #48c774; }
+.coach-dots span.cur { background: var(--accent); }
+.coach-step { display: block; }
+.coach-step.passed { opacity: 0.7; }
+.coach-num { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; margin-right: 6px; }
+.coach-opt { margin-left: 6px; font-size: 10px; color: var(--text-2); border: 1px solid var(--bg-4); border-radius: 6px; padding: 0 5px; }
+.coach-nice { color: #48c774; font-weight: 600; }
+.coach-done { color: #48c774; font-weight: 700; font-size: 14px; }
+.coach-hint { background: var(--bg-3); border-radius: 6px; padding: 6px 8px; color: var(--text-1); font-size: 12px; }
+.coach-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }

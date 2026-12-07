@@ -28,7 +28,7 @@ export function activePart(): PartDoc | null {
   const parts = ed().project.parts ?? [];
   return parts.find((p) => p.id === cad().activePartId) ?? parts[0] ?? null;
 }
-function editPart(label: string, recipe: (p: PartDoc) => void, mergeKey?: string) {
+export function editPart(label: string, recipe: (p: PartDoc) => void, mergeKey?: string) {
   const id = activePart()?.id; if (!id) return;
   ed().apply(label, (d) => { const p = d.parts?.find((x) => x.id === id); if (p) recipe(p); }, mergeKey);
 }
@@ -60,7 +60,7 @@ function startSketch(plane: CadPlaneRef) {
   cad().set({ sketchId: sk.id, tool: "line", sketchSel: [], modelSel: [], draft: null, view: { nonce: Date.now(), dir: "normal" } });
 }
 
-function finishSketch() { cad().set({ sketchId: null, tool: "select", sketchSel: [], dimEdit: null }); }
+export function finishSketch() { cad().set({ sketchId: null, tool: "select", sketchSel: [], dimEdit: null }); }
 
 function openFeature(t: Exclude<CadFeature["type"], "sketch">) {
   const part = activePart(); if (!part) return;
@@ -89,7 +89,7 @@ function commitDraft() {
 
 /* ---------------- export ---------------- */
 
-async function exportActive(format: "step" | "stl") {
+export async function exportActive(format: "step" | "stl") {
   const part = activePart(); if (!part || !engine.cad) return;
   const ext = format === "step" ? "step" : "stl";
   const base = ed().projectPath?.replace(/[\\/][^\\/]*$/, "") ?? await window.apex.getDefaultExportDir();
@@ -99,6 +99,7 @@ async function exportActive(format: "step" | "stl") {
   try {
     const bytes = await engine.cad.exportPart(part, format, { unit: part.units, tolerance: 0.01 });
     await window.apex.writeBinaryFile(path, bytes);
+    cad().set({ lastExport: { format, at: Date.now() } });
     if (format === "step") {
       // Read the file back and compare with the model so the user knows it's exact.
       const m = await engine.cad.measureStep(bytes);

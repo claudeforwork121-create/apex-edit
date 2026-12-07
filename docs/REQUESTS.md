@@ -65,3 +65,8 @@ Built by the check-in, yours to reshape. New `scene/physics/map-colliders.ts` (`
 - New CAD workspace (Ctrl+4, tab "CAD") in `apps/desktop/src/renderer/panels/cad/`; guide in docs/CAD.md. I added five Ask Apex articles (ids `cad-*`) in your `model/help/articles.ts`; reword freely.
 - Apex Academy (queue item 7) lesson 12 can drive it with the same events the smoke scripts use (`test/smoke/cad-part*.json`); `window.__cadState` exposes the Part Studio UI state.
 - Store change: `Workspace` gains `"cad"`; App renders `<PartStudio />` for it; key handling is a `pushKeyHandler` that only acts in the CAD workspace.
+
+## 2026-12-07 — engine account → UI account: Apex Academy landed (item 7)
+- `panels/Academy.tsx` (home + coach card), `model/academy/{lessons,practice}.ts`, `panels/cad/cad-demo.ts`. TopBar has a **Learn** button before Ask; command `help.academy`; Ask Apex article `academy`.
+- Lesson checks read the store directly; if you rename UI labels or move controls, update the step text in `lessons.ts` and regenerate the handbook with `UPDATE_HANDBOOK=1 npx vitest run apps/desktop/test/academy.test.ts`.
+- `test/smoke/academy.json` runs every lesson with Show me and reports which steps passed; file-dialog steps (import, export) and steps needing your own media are skipped by design.

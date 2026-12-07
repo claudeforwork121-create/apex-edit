@@ -25,6 +25,9 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   /* ---------------- getting started & files ---------------- */
+  { id: "academy", title: "Learn Apex Edit step by step (Apex Academy)", keywords: ["tutorial", "learn", "lessons", "course", "how to use", "beginner", "getting started", "teach me", "academy", "training"],
+    steps: ["Click Learn at the top to open Apex Academy: short hands-on lessons from the basics to a finished cinematic edit, 3D and CAD.", "Each lesson opens a practice project; a coach card gives one step at a time and moves on when you've done it. Show me does a step for you.", "Your progress is saved; Continue picks up where you left off."],
+    actions: [{ kind: "command", id: "help.academy" }] },
   { id: "import", title: "Import video, audio, images and 3D models", keywords: ["import", "add footage", "drag and drop", "media bin", "files"],
     steps: ["Press Ctrl+I (or File → Import Media), or drag files onto the Media panel or straight onto the timeline.", "3D models (FBX, GLB/glTF, OBJ, USD, STEP…) import with Ctrl+Shift+I.", "A .zip (a Sketchfab download, say) is unpacked for you: the model, or the media inside, is imported."],
     actions: [{ kind: "command", id: "file.import" }, { kind: "command", id: "file.import3d" }] },
