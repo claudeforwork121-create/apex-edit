@@ -8,6 +8,7 @@ import { registerEngineMain } from "apex-engine-main";
 import { buildMenu } from "./menu";
 import { Settings } from "./settings";
 import { extractArchive } from "./archive";
+import * as sketchfab from "./sketchfab";
 
 const isDev = !app.isPackaged;
 const APP_NAME = "Apex Edit";
@@ -388,6 +389,21 @@ function registerIpc(settings: Settings) {
     await fsp.mkdir(root, { recursive: true });
     return root;
   });
+  ipcMain.handle("apex:asset-library-dir", async () => { const d = sketchfab.libraryDir(app.getPath("documents")); await fsp.mkdir(d, { recursive: true }); return d; });
+  ipcMain.handle("apex:scan-assets", async () => sketchfab.scanLibrary(sketchfab.libraryDir(app.getPath("documents"))));
+  ipcMain.handle("apex:sketchfab-search", async (_e, p: sketchfab.SearchParams) => sketchfab.search({
+    q: String(p?.q ?? ""), category: p?.category ? String(p.category) : undefined, license: p?.license === "cc0" ? "cc0" : "by",
+    sort: p?.sort === "staff" || p?.sort === "newest" ? p.sort : "likes", cursor: p?.cursor ? String(p.cursor) : null,
+  }));
+  ipcMain.handle("apex:sketchfab-token-set", (_e, t: unknown) => { sketchfab.setToken(settings, typeof t === "string" && t.trim() ? t : null); return sketchfab.hasToken(settings); });
+  ipcMain.handle("apex:open-external", async (_e, url: string) => {
+    // Only the asset sites the app links to.
+    if (/^https:\/\/((www|[a-z0-9-]+)\.)?(sketchfab\.com|creativecommons\.org)\//i.test(String(url))) await shell.openExternal(String(url));
+  });
+  ipcMain.handle("apex:sketchfab-token-has", () => sketchfab.hasToken(settings));
+  ipcMain.handle("apex:sketchfab-download", async (e, req: sketchfab.DownloadRequest) => sketchfab.download(settings, app.getPath("documents"), {
+    uid: String(req.uid), folder: String(req.folder), category: String(req.category), manifest: String(req.manifest), thumbnail: req.thumbnail ? String(req.thumbnail) : null,
+  }, e.sender));
   ipcMain.handle("apex:scan-maps", async (_e, roots: unknown) => scanMapLibrary(Array.isArray(roots) ? roots.map(String) : []));
   ipcMain.handle("apex:scan-audio", async (_e, roots: unknown) => scanAudioFiles(Array.isArray(roots) ? roots.map(String) : []));
   ipcMain.handle("apex:open-folder", async (_e, p: string) => { await shell.openPath(String(p)); });

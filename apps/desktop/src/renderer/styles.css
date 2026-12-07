@@ -451,3 +451,19 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .maps-spawn-row { display: flex; align-items: center; gap: 6px; height: 28px; font-size: 11px; }
 .maps-spawn-row svg { width: 13px; height: 13px; color: var(--text-2); flex: 0 0 auto; }
 .maps-spawn-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- asset browser (3D workspace) ---------- */
+.assets-modes { display: flex; gap: 4px; padding: 6px 8px 0; }
+.assets-token { padding: 8px; border-bottom: 1px solid var(--line-soft); font-size: 11px; line-height: 1.45; }
+.assets-token a, .maps-desc a { color: var(--accent); }
+.assets-token-row { display: flex; gap: 6px; margin-top: 6px; }
+.assets-token-row .input { flex: 1; min-width: 0; }
+.assets-search { display: flex; gap: 6px; }
+.assets-search select { flex: 0 0 46%; min-width: 0; }
+.assets-search .input:last-child { flex: 1; min-width: 0; }
+.assets-filters { display: flex; align-items: center; gap: 10px; padding: 0 8px 6px; font-size: 11px; }
+.assets-filters select { width: 110px; }
+.assets-lic { display: flex; align-items: center; gap: 4px; color: var(--text-1); cursor: pointer; }
+.asset-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0, 0, 0, 0.5); }
+.asset-progress > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+.assets-note { font-size: 11px; padding: 6px 2px; line-height: 1.4; }

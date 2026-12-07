@@ -52,6 +52,17 @@ export interface ApexBridge {
    * Zips inside the zip are unpacked too. Re-importing the same unchanged zip reuses the folder.
    */
   extractArchive?(path: string): Promise<{ dir: string; files: string[] }>;
+  /** Asset library (Documents/Apex Edit/Asset Library) and the Sketchfab browser; see apps/desktop/src/main/sketchfab.ts. */
+  assetLibraryDir?(): Promise<string>;
+  scanAssets?(): Promise<{ dir: string; manifest: string; modelPath: string | null; thumbnail: string | null }[]>;
+  sketchfabSearch?(p: { q: string; category?: string; license: "by" | "cc0"; sort?: "likes" | "staff" | "newest"; cursor?: string | null }): Promise<{ results: unknown[]; next: string | null }>;
+  /** Saves (encrypted) or clears the user's Sketchfab API token; resolves to whether one is stored. The token is never sent back. */
+  setSketchfabToken?(token: string | null): Promise<boolean>;
+  hasSketchfabToken?(): Promise<boolean>;
+  /** Opens a Sketchfab or Creative Commons page in the system browser (other sites are ignored). */
+  openExternal?(url: string): Promise<void>;
+  sketchfabDownload?(req: { uid: string; folder: string; category: string; manifest: string; thumbnail: string | null }): Promise<{ dir: string; modelPath: string | null }>;
+  onAssetProgress?(cb: (p: { uid: string; stage: string; fraction: number }) => void): () => void;
   /** Autosaves left behind (crash or force-quit), newest first. */
   listAutosaves(): Promise<{ path: string; projectId: string; mtimeMs: number; sizeBytes: number }[]>;
   /** Delete one autosave (only files inside the autosave folder). */

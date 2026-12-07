@@ -105,6 +105,16 @@
   "waitMs": 600
  },
  {
+  "name": "08f-assets",
+  "js": "const a = window.__apex; const st = () => a.store.getState();\nconst wait = (ms) => new Promise(r => setTimeout(r, ms));\nconst until = (fn, ms, what) => new Promise((res, rej) => { const t0 = Date.now(); const p = () => { let v; try { v = fn(); } catch (e) { return rej(e); } if (v) return res(v); if (Date.now() - t0 > ms) return rej(new Error('timed out waiting for ' + what)); setTimeout(p, 250); }; p(); });\nconst click = (sel) => { const el = document.querySelector(sel); if (!el) throw new Error('missing ' + sel); el.click(); return el; };\nconst sceneId = st().editingSceneId; if (!sceneId) throw new Error('no scene open');\nconst before = st().project.scenes.find(x => x.id === sceneId).objects.length;\nclick('[data-testid=scene-tab-assets]');\nreturn wait(300).then(() => { click('[data-testid=assets-mode-find]'); return until(() => document.querySelectorAll('[data-testid=sketchfab-card]').length, 15000, 'search results'); })\n.then(() => {\n  const names = [...document.querySelectorAll('[data-testid=sketchfab-card] .bin-name')].map(e => e.textContent);\n  // The fixture has 5 models: a game rip, an age-restricted one and a non-commercial one must be hidden.\n  if (names.length !== 2 || !names.some(n => n.includes('Test rifle')) || !names.some(n => n.includes('Public domain crate'))) throw new Error('unexpected results ' + JSON.stringify(names));\n  return window.apex.setSketchfabToken('smoke-token');\n})\n.then(() => { click('[data-testid=assets-mode-library]'); return wait(200); }).then(() => { click('[data-testid=assets-mode-find]'); return until(() => document.querySelectorAll('[data-testid=sketchfab-card]').length && !document.querySelector('[data-testid=sketchfab-token]'), 15000, 'token accepted'); })\n.then(() => { document.querySelector('[data-testid=sketchfab-card]').click(); return wait(200); })\n.then(() => { click('[data-testid=asset-download]'); return until(() => st().project.scenes.find(x => x.id === sceneId).objects.length > before, 60000, 'downloaded model in the scene'); })\n.then(() => { click('[data-testid=assets-mode-library]'); return until(() => document.querySelectorAll('[data-testid=asset-card]').length === 1, 10000, 'library card'); })\n.then(() => wait(800));",
+  "waitMs": 1200
+ },
+ {
+  "name": "08g-assets-done",
+  "js": "const a = window.__apex; const sceneId = a.store.getState().editingSceneId;\n// Deselect first (the gizmo lets go on the next frame), then take the downloaded model out so later steps run on the plain scene.\na.store.getState().set({ selectedObjects: [] });\nreturn new Promise((r) => setTimeout(r, 400)).then(() => {\n  a.store.getState().apply('Remove asset', (d) => { const s = d.scenes.find(x => x.id === sceneId); const m = d.media.find(x => x.path && x.path.includes('Asset Library')); if (m) s.objects = s.objects.filter(o => !(o.kind === 'model' && o.mediaId === m.id)); });\n  document.querySelector('[data-testid=scene-tab-outliner]').click();\n});",
+  "waitMs": 600
+ },
+ {
   "name": "09-graph",
   "js": "[...document.querySelectorAll('.panel-tab')].find(b => b.textContent.includes('Graph')).click()",
   "waitMs": 700

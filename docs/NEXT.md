@@ -91,6 +91,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
   - Zip import: Sketchfab-style .zip files import directly (best model per name, textures load with it).
 
 - Speaker detection (Dec 6, UI account; engine-account handoff): Captions → Speakers ("Detect speakers", Auto or 1–6 speakers; rename, recolour, merge). Energy speech detection → WavLM embeddings (`Xenova/wavlm-base-plus-sv`, spectral fallback offline) → cosine k-means with silhouette + same-voice merge → segments smoothed under 0.5 s. Stored as `MediaAsset.speakers`; captions split and coloured by speaker; 3D Speech section has a per-character "Speaker" (`ModelObject.speaker`), and lip-sync follows only that speaker (engine account). WavLM path untested in the UI account's workspace (Hugging Face blocked there).
+- Asset browser (Dec 6, UI account): 3D editor → Assets tab. Searches Sketchfab (public API) for downloadable CC0 / CC-BY models in 28 military categories (weapons, vehicles, aircraft, gear, props, rigged soldiers), sorted by likes / staff picks / newest; hides age-restricted, non-CC0/CC-BY and likely game-ripped uploads (`model/assets.ts`, `looksRipped`). Downloads with Charles's own API token (stored encrypted via safeStorage; never sent back to the renderer), re-checking the licence on the model page first, into Documents/Apex Edit/Asset Library/<category>/<name (uid)>/ with asset.json and thumbnail, then adds it to the scene. "Copy credits" (project or whole library) makes CC-BY attribution text. Main side: `src/main/sketchfab.ts`; smoke steps 08f/08g run the whole flow against `test/smoke/sketchfab-fixture.json` (APEX_SKETCHFAB_MOCK). Not verified against live Sketchfab (blocked in the UI account's workspace).
 - Map library, part 2 (Dec 6, UI account):
   - Sun shadows fitted to the camera view every frame (`scene/shadow-fit.ts`): view slice clipped to the scene, casters behind the view included, texel-snapped, 2048 or 4096 maps. Before this, directional shadows covered a fixed 10 m box.
   - Map thumbnails: `Engine.renderModelPoster(id, w, h, { framing: "map" })`, a closer three-quarter aerial with sun and shadows (the Maps tab uses it; "Render new thumbnail" refreshes old ones).
@@ -111,7 +112,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 4b (military asset browser) by live session (UI account) 2026-12-07T02:45Z
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -120,7 +120,6 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-4b. Asset browser (Charles, Dec 6): an Assets tab in the 3D editor that searches Sketchfab for downloadable CC0/CC-BY military models (weapons, vehicles, aircraft, gear, props, soldiers), downloads them with Charles's own API token, imports them into an asset library with author/licence/link, filters age-restricted and game-ripped uploads, and builds a credits list for CC-BY attribution. Nothing is bundled in the installer.
 5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 

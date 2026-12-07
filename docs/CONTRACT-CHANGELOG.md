@@ -79,3 +79,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## 2026-12-06 — map physics (check-in)
 - Comment only: `ModelObject.isMap` now also means "collides in the physics bake" (fixed triangle mesh; keyed part poses move as kinematic bodies). No type change.
+
+## 2026-12-06 — asset browser
+- `ApexBridge`: optional `assetLibraryDir`, `scanAssets`, `sketchfabSearch`, `setSketchfabToken`, `hasSketchfabToken`, `sketchfabDownload`, `onAssetProgress` for the 3D Assets tab (Sketchfab CC0/CC-BY models into Documents/Apex Edit/Asset Library).

@@ -13,6 +13,7 @@ import { Split, showContextMenu, useElementSize } from "../../ui/common";
 import { pushKeyHandler } from "../../shortcuts";
 import { AnimationEditor } from "./AnimationEditor";
 import { MapsPanel } from "./MapsPanel";
+import { AssetsPanel } from "./AssetsPanel";
 import { snapSelectionToGround } from "./ground-snap";
 import { activeViewport } from "./viewport-ref";
 
@@ -327,15 +328,17 @@ function SceneTransport({ scene }: { scene: Scene3D }) {
 
 /** Left column of the 3D workspace: the outliner and the map library. */
 function SceneSidebar({ scene }: { scene: Scene3D }) {
-  const [tab, setTab] = useState<"outliner" | "maps">(() => (localStorage.getItem("sceneSideTab") === "maps" ? "maps" : "outliner"));
-  const pick = (t: "outliner" | "maps") => { setTab(t); try { localStorage.setItem("sceneSideTab", t); } catch { /* storage off */ } };
+  type SideTab = "outliner" | "maps" | "assets";
+  const [tab, setTab] = useState<SideTab>(() => { const v = localStorage.getItem("sceneSideTab"); return v === "maps" || v === "assets" ? v : "outliner"; });
+  const pick = (t: SideTab) => { setTab(t); try { localStorage.setItem("sceneSideTab", t); } catch { /* storage off */ } };
   const tabs = (
     <div className="panel-tabs">
       <button className={`panel-tab ${tab === "outliner" ? "active" : ""}`} data-testid="scene-tab-outliner" onClick={() => pick("outliner")}>Outliner</button>
       <button className={`panel-tab ${tab === "maps" ? "active" : ""}`} data-testid="scene-tab-maps" onClick={() => pick("maps")}>Maps</button>
+      <button className={`panel-tab ${tab === "assets" ? "active" : ""}`} data-testid="scene-tab-assets" onClick={() => pick("assets")}>Assets</button>
     </div>
   );
-  return tab === "maps" ? <MapsPanel tabs={tabs} /> : <Outliner scene={scene} tabs={tabs} />;
+  return tab === "maps" ? <MapsPanel tabs={tabs} /> : tab === "assets" ? <AssetsPanel tabs={tabs} /> : <Outliner scene={scene} tabs={tabs} />;
 }
 
 export function SceneEditor() {

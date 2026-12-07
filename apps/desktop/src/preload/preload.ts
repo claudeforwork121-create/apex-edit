@@ -37,6 +37,18 @@ const bridge: ApexBridge = {
   addRecentProject: (p, name) => ipcRenderer.invoke("apex:recent-add", p, name),
   getAutosaveDir: () => ipcRenderer.invoke("apex:autosave-dir"),
   extractArchive: (p) => ipcRenderer.invoke("apex:extract-archive", p),
+  assetLibraryDir: () => ipcRenderer.invoke("apex:asset-library-dir"),
+  scanAssets: () => ipcRenderer.invoke("apex:scan-assets"),
+  sketchfabSearch: (p) => ipcRenderer.invoke("apex:sketchfab-search", p),
+  setSketchfabToken: (t) => ipcRenderer.invoke("apex:sketchfab-token-set", t),
+  hasSketchfabToken: () => ipcRenderer.invoke("apex:sketchfab-token-has"),
+  openExternal: (u) => ipcRenderer.invoke("apex:open-external", u),
+  sketchfabDownload: (r) => ipcRenderer.invoke("apex:sketchfab-download", r),
+  onAssetProgress: (cb) => {
+    const h = (_e: unknown, p: { uid: string; stage: string; fraction: number }) => cb(p);
+    ipcRenderer.on("apex:asset-progress", h);
+    return () => { ipcRenderer.removeListener("apex:asset-progress", h); };
+  },
   listAutosaves: () => ipcRenderer.invoke("apex:autosave-list"),
   removeAutosave: (id) => ipcRenderer.invoke("apex:autosave-remove", id),
   getDefaultExportDir: () => ipcRenderer.invoke("apex:videos-dir"),

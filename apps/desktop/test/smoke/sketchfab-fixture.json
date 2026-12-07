@@ -1,0 +1,84 @@
+{
+ "results": [
+  {
+   "uid": "aaaa1111bbbb2222",
+   "name": "Test rifle",
+   "isDownloadable": true,
+   "isAgeRestricted": false,
+   "user": {
+    "displayName": "Smoke Author",
+    "username": "smoke",
+    "profileUrl": "https://sketchfab.com/smoke"
+   },
+   "license": {
+    "slug": "by",
+    "label": "CC Attribution"
+   },
+   "faceCount": 21000,
+   "likeCount": 120,
+   "staffpickedAt": "2026-01-01",
+   "viewerUrl": "https://sketchfab.com/3d-models/test-rifle-aaaa1111bbbb2222",
+   "tags": [
+    {
+     "name": "rifle"
+    }
+   ],
+   "thumbnails": {
+    "images": []
+   }
+  },
+  {
+   "uid": "cccc3333dddd4444",
+   "name": "Ripped game rifle (Call of Duty)",
+   "isDownloadable": true,
+   "user": {
+    "displayName": "x"
+   },
+   "license": {
+    "slug": "by"
+   },
+   "likeCount": 900
+  },
+  {
+   "uid": "eeee5555ffff6666",
+   "name": "Restricted",
+   "isDownloadable": true,
+   "isAgeRestricted": true,
+   "user": {
+    "displayName": "y"
+   },
+   "license": {
+    "slug": "by"
+   }
+  },
+  {
+   "uid": "9999888877776666",
+   "name": "Non-commercial crate",
+   "isDownloadable": true,
+   "user": {
+    "displayName": "z"
+   },
+   "license": {
+    "slug": "by-nc",
+    "label": "CC Attribution-NonCommercial"
+   }
+  },
+  {
+   "uid": "1234123412341234",
+   "name": "Public domain crate",
+   "isDownloadable": true,
+   "user": {
+    "displayName": "Smoke Author"
+   },
+   "license": {
+    "slug": "cc0",
+    "label": "CC0 Public Domain"
+   },
+   "faceCount": 800,
+   "likeCount": 40
+  }
+ ],
+ "cursors": {
+  "next": null
+ }
+}

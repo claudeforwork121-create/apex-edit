@@ -11,7 +11,8 @@ fs.rmSync(outDir, { recursive: true, force: true });
 const electronBin = (await import("electron")).default;
 const r = spawnSync(electronBin, [".", "--no-sandbox"], {
   cwd: desktopDir, stdio: "inherit", timeout: 360_000,
-  env: { ...process.env, APEX_SMOKE: outDir, APEX_SMOKE_SCRIPT: path.join(desktopDir, "test/smoke/steps.json") },
+  env: { ...process.env, APEX_SMOKE: outDir, APEX_SMOKE_SCRIPT: path.join(desktopDir, "test/smoke/steps.json"),
+    APEX_SKETCHFAB_MOCK: path.join(desktopDir, "test/smoke/sketchfab-fixture.json"), APEX_SKETCHFAB_MOCK_MODEL: path.join(desktopDir, "../../packages/engine/test/fixtures/RobotExpressive.glb") },
 });
 const errorsFile = path.join(outDir, "errors.json");
 const errors = fs.existsSync(errorsFile) ? JSON.parse(fs.readFileSync(errorsFile, "utf8")) : ["smoke test produced no result (app crashed or timed out)"];
