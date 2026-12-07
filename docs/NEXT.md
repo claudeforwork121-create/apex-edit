@@ -118,6 +118,8 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 
+CLAIMED 6 (CAD phase 3: new mate types, closed loops) by check-in 2026-12-07 14:43Z
+
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 2. Character animation, part 2: spectral visemes done (see Done). Left: test on Charles's face-rig model when he attaches it.
