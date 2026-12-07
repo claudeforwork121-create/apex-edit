@@ -280,6 +280,12 @@ export const MATE_TOL = { mm: 1e-4, deg: 1e-4 };
  * `overrides` replaces mate values (a sent assembly's per-object keyframes).
  */
 export function solveAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks = 0, overrides?: Record<Id, Animatable<number>>): AssemblySolution {
+  return solveCore(asm, t, overrides).sol;
+}
+
+interface SolveCore { sol: AssemblySolution; tree: TreeStep[]; parent: Record<Id, { mate: AssemblyMate; from: Id }>; closing: AssemblyMate[] }
+
+function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, overrides?: Record<Id, Animatable<number>>): SolveCore {
   const inst = new Map(asm.instances.map((i) => [i.id, i]));
   const poses: Record<Id, RigidPose> = {}; const status: Record<Id, MateStatus> = {}; const values: Record<Id, number> = {};
   const dofValues: Record<Id, Partial<Record<MateDof, number>>> = {};
@@ -330,7 +336,7 @@ export function solveAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: 
   const roots = new Set(floating.map((id) => rootOf[id]));
   let dof = roots.size * 6 - loopRank;
   for (const s of tree) dof += MATE_DOFS[s.m.type]?.length ?? 0;
-  return { poses, status, values, grounded, floating, rootOf, dofValues, loopRank, dof: Math.max(0, dof), closing: closing.map((m) => m.id) };
+  return { sol: { poses, status, values, grounded, floating, rootOf, dofValues, loopRank, dof: Math.max(0, dof), closing: closing.map((m) => m.id) }, tree, parent, closing };
 }
 
 /** Degrees of freedom left: 6 per floating group, plus each tree mate's motions, minus what loops take away. */
@@ -560,6 +566,140 @@ function solveLoops(c: LoopCtx): number {
   }
   if (!all.length) return 0;
   return rankOf(jacobian(all, residual()));
+}
+
+/* ---------------- dragging a mated part ---------------- */
+
+export interface AssemblyDragResult {
+  /** New values of every motion the drag changed, per mate (write them back with keys at `t` where keyed). */
+  values: Record<Id, Partial<Record<MateDof, number>>>;
+  /** Placements with those values. */
+  poses: Record<Id, RigidPose>;
+  /** Distance (mm) left between the grabbed point and the target: 0 when the mates let it get there. */
+  error: number;
+  /** Whether every loop-closing mate still holds (to 1e-6 of the assembly's size). */
+  closed: boolean;
+}
+
+/**
+ * Drag a mated part: change the values of the mates between it and the ground (and of every
+ * mate on a loop with them) so the point `grab` (the part's own space, mm) comes as close as the
+ * mates allow to `target` (assembly space), with loops kept closed and limits respected. With
+ * several ways to get there (a chain of ball joints, say), the motions change as little as they
+ * can. Keyed and driving mates move too: the drag is the user setting their value.
+ * Returns null when the part isn't held by a mate path to the ground (floating groups and fixed
+ * parts move rigidly or not at all) or nothing on its path can move.
+ * Start each step of a drag from the previous step's values (write them back first) so it tracks
+ * smoothly and stays on the branch it started in.
+ */
+export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, instance: Id, grab: Vec3, target: Vec3, opts?: { overrides?: Record<Id, Animatable<number>> }): AssemblyDragResult | null {
+  const core = solveCore(asm, t, opts?.overrides);
+  const { sol, tree, parent, closing } = core;
+  if (!sol.grounded.includes(instance) || asm.instances.find((i) => i.id === instance)?.fixed) return null;
+  const pathUp = (id: Id) => { const out: Id[] = []; let at = id; for (let g = 0; parent[at] && g < 1e5; g++) { out.push(parent[at]!.mate.id); at = parent[at]!.from; } return out; };
+  const movable = new Set<Id>(pathUp(instance));
+  if (!movable.size) return null;
+  // Loops that share a mate with the path come along (their other mates follow).
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const m of closing) {
+      const pa = pathUp(m.a.instance), pb = pathUp(m.b.instance); const sa = new Set(pa), sb = new Set(pb);
+      const loop = [...pa.filter((x) => !sb.has(x)), ...pb.filter((x) => !sa.has(x))];
+      if (loop.some((x) => movable.has(x)) && loop.some((x) => !movable.has(x))) { for (const x of loop) movable.add(x); grew = true; }
+    }
+  }
+  const vals: Record<Id, Partial<Record<MateDof, number>>> = {};
+  for (const [id, v] of Object.entries(sol.dofValues ?? {})) vals[id] = { ...v };
+  const params: LoopParam[] = [];
+  for (const s of tree) {
+    if (!movable.has(s.m.id)) continue;
+    MATE_DOFS[s.m.type].forEach((d, i) => { const limits = i === 0 ? s.m.limits : s.m.dofLimits?.[d]; params.push({ m: s.m, d, driven: false, ...(limits ? { limits } : {}) }); });
+  }
+  if (!params.length) return null;
+  let L = 10;
+  for (const s of tree) for (const side of [s.m.a, s.m.b]) L = Math.max(L, Math.hypot(...side.connector.origin));
+  for (const m of closing) for (const side of [m.a, m.b]) L = Math.max(L, Math.hypot(...side.connector.origin));
+  L = Math.max(L, Math.hypot(...grab));
+  const poses: Record<Id, RigidPose> = {}; for (const [id, p] of Object.entries(sol.poses)) poses[id] = clonePose(p);
+  const get = (p: LoopParam) => vals[p.m.id]![p.d] ?? 0;
+  const put = (p: LoopParam, v: number) => { vals[p.m.id]![p.d] = clampTo(v, p.limits); };
+  const x0 = params.map(get);
+  // Only parts downstream of a moving mate change.
+  const moved = new Set<Id>(); const steps: TreeStep[] = [];
+  for (const s of tree) if (movable.has(s.m.id) || moved.has(s.known)) { steps.push(s); moved.add(s.other); }
+  // Connector frames don't change during a drag: W_b = W_a · C_a · J · F · C_b⁻¹ (or its inverse).
+  const fixedParts = steps.map((s) => ({ ca: connectorPose(s.m.a.connector), fcb: composePose(s.m.flip ? FLIP : IDENTITY_POSE, invertPose(connectorPose(s.m.b.connector))) }));
+  const place = () => {
+    steps.forEach((s, i) => {
+      const { ca, fcb } = fixedParts[i]!; const v = vals[s.m.id]!;
+      const j = jointPose(s.m.type, primaryOf(s.m, v), v);
+      poses[s.other] = s.knownIsA ? composePose(composePose(composePose(poses[s.known]!, ca), j), fcb) : composePose(poses[s.known]!, invertPose(composePose(composePose(ca, j), fcb)));
+    });
+  };
+  // Each step is a constrained Gauss–Newton step: the loops' linearised residuals must reach
+  // zero (equality constraints, solved through the KKT system), and within that the grabbed
+  // point moves toward the target. A light pull back to the start values picks the smallest
+  // change when several motions could do the same thing.
+  const reg = 1e-3, W = 1e3;
+  let nl = 0;
+  const residual = (): number[] => {
+    place(); const r: number[] = [];
+    for (const m of closing) mateResidual(m.type, relOf(m, poses), L, r);
+    nl = r.length;
+    const g = transformPoint(poses[instance]!, grab); r.push(g[0] - target[0], g[1] - target[1], g[2] - target[2]);
+    params.forEach((p, i) => r.push((get(p) - x0[i]!) * reg * (isAngleDof(p.d) ? (L * Math.PI) / 180 : 1)));
+    return r;
+  };
+  const sq = (r: number[], from = 0, to = r.length) => { let a = 0; for (let i = from; i < to; i++) a += r[i]! * r[i]!; return a; };
+  // Merit for accepting a step: open loops cost far more than distance to the target.
+  const merit = (r: number[]) => W * W * sq(r, 0, nl) + sq(r, nl);
+  let r = residual(); let cost = merit(r); let lambda = 1e-4; const n = params.length;
+  for (let it = 0; it < 40; it++) {
+    const J = r.map(() => new Array<number>(n).fill(0));
+    params.forEach((p, j) => {
+      const v = get(p); const h = isAngleDof(p.d) ? 1e-5 : 1e-5 * L;
+      vals[p.m.id]![p.d] = v + h; const rp = residual(); vals[p.m.id]![p.d] = v - h; const rm = residual(); vals[p.m.id]![p.d] = v;
+      for (let i = 0; i < r.length; i++) J[i]![j] = (rp[i]! - rm[i]!) / (2 * h);
+    });
+    residual();
+    const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => { let s = 0; for (let k = nl; k < r.length; k++) s += J[k]![i]! * J[k]![j]!; return s; }));
+    const g = Array.from({ length: n }, (_, i) => { let s = 0; for (let k = nl; k < r.length; k++) s += J[k]![i]! * r[k]!; return s; });
+    const xs = params.map(get); let accepted = false; let gain = 0;
+    while (lambda < 1e12) {
+      // [A + λD  Jcᵀ] [dx]   [-g ]
+      // [Jc      -εI] [μ ] = [-rc]   (ε keeps redundant loop rows solvable)
+      const K: number[][] = [];
+      for (let i = 0; i < n; i++) K.push([...A[i]!.map((v, j) => (i === j ? v + lambda * (v + 1e-9) : v)), ...Array.from({ length: nl }, (_, k) => J[k]![i]!)]);
+      for (let k = 0; k < nl; k++) K.push([...J[k]!, ...Array.from({ length: nl }, (_, q) => (q === k ? -1e-12 * L * L : 0))]);
+      const sol = solveLinear(K, [...g.map((v) => -v), ...r.slice(0, nl).map((v) => -v)]);
+      if (!sol) { lambda *= 10; continue; }
+      const step = sol.slice(0, n);
+      // Keep each step small (a quarter turn, a quarter of the size) so the drag can't jump branches.
+      const big = Math.max(...step.map((s, i) => Math.abs(s) / (isAngleDof(params[i]!.d) ? 90 : L / 4)), 1);
+      params.forEach((p, i) => put(p, xs[i]! + step[i]! / big));
+      const rn = residual(); const cn = merit(rn);
+      if (cn < cost) { gain = cost - cn; r = rn; cost = cn; lambda = Math.max(1e-12, lambda / 4); accepted = true; break; }
+      params.forEach((p, i) => put(p, xs[i]!)); lambda = Math.max(lambda * 4, 1e-6);
+    }
+    if (!accepted) { r = residual(); break; }
+    // Done when a step stops paying (the pull back to the start keeps the cost above zero).
+    // Done when the point is on target with the loops closed (the pull back to the start only
+    // breaks ties, so it needn't converge), or when a step stops paying (target out of reach).
+    if (sq(r, nl, nl + 3) < 1e-6 && sq(r, 0, nl) < 1e-14 * L * L) break;
+    if (gain < 1e-9 * cost) break;
+  }
+  place();
+  const loops: number[] = []; for (const m of closing) mateResidual(m.type, relOf(m, poses), L, loops);
+  const closed = Math.sqrt(sq(loops)) <= 1e-6 * L;
+  const values: Record<Id, Partial<Record<MateDof, number>>> = {};
+  params.forEach((p, i) => {
+    let v = get(p);
+    if (Math.abs(v - x0[i]!) < 1e-9) return;
+    if (isAngleDof(p.d) && !p.limits) v = x0[i]! + (v - x0[i]! - 360 * Math.round((v - x0[i]!) / 360)); // no full extra turns
+    (values[p.m.id] ??= {})[p.d] = v;
+  });
+  const gw = transformPoint(poses[instance]!, grab);
+  return { values, poses, error: Math.hypot(gw[0] - target[0], gw[1] - target[1], gw[2] - target[2]), closed };
 }
 
 /** Gaussian elimination with partial pivoting; null when singular. */
