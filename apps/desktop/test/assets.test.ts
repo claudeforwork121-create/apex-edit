@@ -59,3 +59,21 @@ describe("asset browser", () => {
     expect(new Set(ASSET_CATEGORIES.map((c) => c.id)).size).toBe(ASSET_CATEGORIES.length);
   });
 });
+
+import { BADGER_REFERENCE, namesItem } from "../src/renderer/model/badger-reference";
+describe("Badger reference list", () => {
+  it("covers the key items, each in a real category", () => {
+    const names = BADGER_REFERENCE.map((r) => r.name);
+    for (const n of ["A-10 Warthog", "M2 Bradley", "T-90", "AH-64 Apache", "M1 Abrams", "RPG-7", "AK-47 / AKM", "M4 carbine", "Desert Eagle", "Plate carrier", "Ghillie suit"]) expect(names).toContain(n);
+    const cats = new Set(ASSET_CATEGORIES.map((c) => c.id));
+    for (const r of BADGER_REFERENCE) expect(cats.has(r.category), r.name).toBe(true);
+    expect(BADGER_REFERENCE.filter((r) => r.verified > 0).length).toBeGreaterThan(100);
+  });
+  it("checks a model names the item", () => {
+    expect(namesItem("T-90M with interior", "T-90")).toBe(true);
+    expect(namesItem("T-72B3", "T-90")).toBe(false);
+    expect(namesItem("Grumman F14 Tomcat", "F-14 Tomcat")).toBe(true);
+    expect(namesItem("Su27", "F-14 Tomcat")).toBe(false);
+    expect(namesItem("Sandbag barricade", "sandbag wall")).toBe(true);
+  });
+});

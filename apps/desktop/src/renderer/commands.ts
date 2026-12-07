@@ -248,7 +248,7 @@ export function addAssetToTimeline(asset: MediaAsset, t: Flicks, videoTrack = 0,
   if (asset.kind === "model3d") {
     ed().apply(`Add ${asset.name}`, (d) => {
       const scene = newScene(asset.name.replace(/\.[^.]+$/, ""));
-      scene.objects.push(newModelObject(asset));
+      scene.objects.push(newModelObject(asset, d.assemblies));
       d.scenes.push(scene);
       const q = d.sequences.find((x) => x.id === d.activeSequenceId)!;
       placeClip(q.videoTracks[videoTrack]!, newSceneClip(scene, t), mode);
@@ -465,7 +465,7 @@ function addSceneObject(kind: "camera" | "light" | "empty") {
 export function addModelToScene(asset: MediaAsset) {
   const sceneId = ed().editingSceneId;
   if (!sceneId) return;
-  const obj = newModelObject(asset);
+  const obj = newModelObject(asset, ed().project.assemblies);
   ed().apply(`Add ${asset.name}`, (d) => { d.scenes.find((x) => x.id === sceneId)?.objects.push(obj); });
   ed().set({ selectedObjects: [obj.id] });
 }

@@ -2,7 +2,7 @@
 /** OpenCascade runs here so rebuilds and exports never block the UI. */
 import opencascade from "replicad-opencascadejs";
 import wasmUrl from "replicad-opencascadejs/wasm?url";
-import { exportPart, initKernel, measureStep, rebuild } from "./kernel";
+import { exportAssembly, exportPart, initKernel, measureStep, rebuild } from "./kernel";
 import type { CadRequest } from "./protocol";
 
 let init: Promise<void> | null = null;
@@ -27,6 +27,9 @@ self.onmessage = async (e: MessageEvent<CadRequest>) => {
       reply({ ok: true, result: res }, transfer);
     } else if (req.kind === "export") {
       const bytes = await exportPart(req.part, req.format, req.opts);
+      reply({ ok: true, result: bytes }, [bytes.buffer]);
+    } else if (req.kind === "exportAssembly") {
+      const bytes = await exportAssembly(req.items, req.format, req.opts);
       reply({ ok: true, result: bytes }, [bytes.buffer]);
     } else {
       reply({ ok: true, result: await measureStep(req.data) });

@@ -17,6 +17,8 @@ export interface ModelPick {
 
 export interface CadUiState {
   activePartId: string | null;
+  /** Assembly shown instead of a Part Studio (null = Part Studio mode). */
+  activeAssemblyId: string | null;
   /** Sketch feature being edited, or null in part mode. */
   sketchId: string | null;
   tool: SketchTool;
@@ -42,7 +44,7 @@ export interface CadUiState {
 }
 
 export const useCad = create<CadUiState>()((set) => ({
-  activePartId: null, sketchId: null, tool: "select", construction: false, sketchSel: [], modelSel: [], draft: null,
+  activePartId: null, activeAssemblyId: null, sketchId: null, tool: "select", construction: false, sketchSel: [], modelSel: [], draft: null,
   build: null, building: false, fitNonce: 0, view: null, dimEdit: null, hover: null,
   set: (p) => set(p),
 }));

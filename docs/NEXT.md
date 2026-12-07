@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- CAD assemblies v1 (Dec 7, check-in): "+ Assembly" in the CAD workspace. Insert Part Studio instances (first is fixed, later ones placed clear and draggable while free); fastened, revolute and slider mates picked on flat faces, cylinders and round or straight edges (connectors inferred exactly from the kernel mesh), flip, values with limits, live preview, DOF and conflict status. Mate values keyframe on the assembly's own animation strip (play, scrub, key ticks). Exact assembly STEP (one named product per instance, read back) and STL. Send to 3D links the scene object to the mates (`ModelObject.assembly`), so the engine moves each part at scene time; the 3D Inspector's Mates section and the dope sheet key them. Shared solver in the contract. Tests: contract solver, connectors on real geometry, kernel export, STEP → scene graph end to end, UI smoke `test/smoke/cad-assembly.json`. Guide: docs/CAD.md. Also fixed `run-check.mjs` (worker bundles now get the ?url plugin, so the CAD worker's wasm no longer breaks every browser e2e).
 - Apex Academy v1 (Dec 7): Learn button / help.academy; 25 lessons in 10 tracks, basic to pro (workspaces → cutting → sound → titles/layers/captions → keyframes/speed → effects/looks/transitions/masks → 3D scenes/cameras/characters → CAD → export/4K HDR → nesting/multicam → capstone). Generated practice projects (shot cards + 120 BPM music bed), a coach card that checks the real project state and advances by itself, Show me for every step that doesn't need your own file, saved progress, Ask Apex article. Written version: docs/HANDBOOK.md (generated from the lessons; a test keeps them in sync).
 - CAD Part Studio v1 (Dec 7): Onshape-style sketches with a constraint solver, extrude/revolve/fillet/chamfer/shell/hole/pattern on OpenCascade, exact STEP (mm/in, verified by read-back) and STL export, mass properties, Send to 3D. Guide: docs/CAD.md
 - Final integration check (Dec 7): CI, unit, smoke and every headless e2e on both GPU paths pass; full in-app workflow exports a verified MP4. Fixed WebM black frames, decoder fallback, protocol range/MIME. Report: docs/INTEGRATION.md
@@ -117,6 +118,8 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
 
+CLAIMED 6 (CAD phase 3: new mate types, closed loops) by check-in 2026-12-07 14:43Z
+
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
 2. Character animation, part 2: spectral visemes done (see Done). Left: test on Charles's face-rig model when he attaches it.
@@ -124,8 +127,9 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-6. CAD phase 2: assemblies with mates (fastened, revolute, slider), animatable on the timeline. Part Studio v1 is done (see Done).
+6. CAD phase 3 (assemblies v1 done, see Done): closed-loop solving (four-bar linkages), cylindrical/planar/ball mates, drag a mated part to change its value in the view, subassemblies, an Academy lesson on assemblies.
 7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
+5c. Badger-style compositing (from docs/research/badger-analysis.md, Dec 7): text behind the subject (matte from 3D character alpha or person segmentation on footage); sticker/glow outline around a subject with a tracked name label; "Screen" 3D prop that shows any image/clip (signs in hands, TVs, phones, whiteboards), attachable to a bone; list-card, GOOD/BAD NEWS split-card, strike-through and date-label templates; PIP-with-border preset; "pose per beat" (stepped whole-pose keys on markers).
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

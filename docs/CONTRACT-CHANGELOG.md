@@ -88,3 +88,9 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `Project.parts?: PartDoc[]`.
 - `Engine.cad?: CadService` (OpenCascade via replicad in a worker; ~23 MB wasm loaded on first use).
 - Units: every length in mm and angle in degrees; `units` is display only. Sketches are stored solved (the UI's solver writes point positions).
+
+## 2026-12-07 — CAD assemblies (check-in)
+- New `assembly.ts`: `AssemblyDoc` (instances, mates, `duration`, `sent` snapshot), `AssemblyInstance` (`partId`, `pose`, `fixed`, `hidden`, `color`), `AssemblyMate` (`fastened` | `revolute` | `slider`, two `MateSide`s with a `MateConnector`, `flip`, `value: Animatable<number>`, `limits`, `suppressed`), `RigidPose`/`Quat`, and the shared solver `solveAssembly()` with `assemblyDof()`, `mateValue()`, `placeOther()` and rigid-maths helpers (`composePose`, `invertPose`, `quatFromAxisAngle`, `quatToAxisAngle`, `quatFromEuler`, `eulerFromQuat`, …).
+- `Project.assemblies?: AssemblyDoc[]`.
+- `ModelObject.assembly?`: a sent assembly's snapshot (`instances`, `mates` keyed in scene time, `nodes` instance → node name, `rest` placements written to the file, `sourceId`). The engine moves each node with the solved mates at scene time.
+- `CadService.exportAssembly?(items: CadAssemblyItem[], format, opts)` and `CadAssemblyItem` (`part`, `name`, `color`, `pose`).

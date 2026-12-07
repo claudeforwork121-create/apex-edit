@@ -16,12 +16,13 @@ const urlPlugin = { name: "url", setup(b) {
     let name = path.basename(a.path);
     if (/\.ts$/.test(name)) { // TS workers: bundle like Vite's ?worker&url
       name = name.replace(/\.ts$/, ".js");
-      await build({ entryPoints: [a.path], bundle: true, format: "esm", outfile: `${www}/${name}`, target: "chrome130", logLevel: "error" });
+      // Workers can pull in their own ?url assets (the CAD worker's OpenCascade wasm).
+      await build({ entryPoints: [a.path], bundle: true, format: "esm", outfile: `${www}/${name}`, target: "chrome130", logLevel: "error", define: { "import.meta.env": "{}" }, plugins: [urlPlugin], external: ["fs", "path", "crypto", "node:module"] });
     } else fs.copyFileSync(a.path, `${www}/${name}`);
     return { contents: `export default ${JSON.stringify("/" + name)};`, loader: "js" };
   });
 } };
-await build({ entryPoints: [entry], bundle: true, format: "esm", outfile: `${www}/check.js`, target: "chrome130", logLevel: "error", loader: { ".wasm": "file" }, define: { "import.meta.env": "{}" }, plugins: [urlPlugin], external: ["fs", "path", "crypto"] });
+await build({ entryPoints: [entry], bundle: true, format: "esm", outfile: `${www}/check.js`, target: "chrome130", logLevel: "error", loader: { ".wasm": "file" }, define: { "import.meta.env": "{}" }, plugins: [urlPlugin], external: ["fs", "path", "crypto", "node:module"] });
 fs.writeFileSync(`${www}/check.html`, '<!doctype html><head><link rel="icon" href="data:,"></head><body><canvas id="c" width="640" height="360"></canvas><script type="module" src="check.js"></script></body>');
 const { server, url } = await serve(www);
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: true,

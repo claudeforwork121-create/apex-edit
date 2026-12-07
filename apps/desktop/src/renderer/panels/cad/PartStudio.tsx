@@ -12,6 +12,7 @@ import { pushKeyHandler } from "../../shortcuts";
 import { showContextMenu } from "../../ui/common";
 import { measure } from "../../model/cad-solver";
 import { useCad, faceRef, type ModelPick, type SketchTool } from "./cad-state";
+import { AssemblyStudio, newAssemblyDoc } from "./AssemblyStudio";
 import { CadView, curvePolyline } from "./cad-view";
 import {
   addConstraint, addPoint, applicableConstraints, applyToSelection, cross, defaultFeature, deleteEntities, dimensionFor,
@@ -126,6 +127,13 @@ async function sendToScene() {
 
 export function PartStudio() {
   const parts = useEditor((s) => s.project.parts) ?? [];
+  const asmId = useCad((s) => s.activeAssemblyId);
+  const asm = useEditor((s) => s.project.assemblies?.find((a) => a.id === asmId));
+  if (asm) return <AssemblyStudio asm={asm} />;
+  return <PartStudioInner parts={parts} />;
+}
+
+function PartStudioInner({ parts }: { parts: PartDoc[] }) {
   const activeId = useCad((s) => s.activePartId);
   const part = parts.find((p) => p.id === activeId) ?? parts[0] ?? null;
   const sketchId = useCad((s) => s.sketchId);
@@ -159,6 +167,7 @@ export function PartStudio() {
           <h2>Part Studio</h2>
           <p>Model exact parts with sketches and features, then export STEP for machining or STL for printing.</p>
           <button className="btn primary" data-testid="cad-new" onClick={newPartStudio}>New Part Studio</button>
+          {(useEditor.getState().project.assemblies?.length ?? 0) > 0 && <button className="btn" onClick={() => cad().set({ activeAssemblyId: useEditor.getState().project.assemblies![0]!.id })}>Open assemblies</button>}
         </div>
       </div>
     );
@@ -253,11 +262,13 @@ function sketchOnSelection(face?: ModelPick) {
 
 /* ---------------- parts + features ---------------- */
 
-function PartTabs({ parts, active }: { parts: PartDoc[]; active: string }) {
+export function PartTabs({ parts, active }: { parts: PartDoc[]; active: string }) {
+  const assemblies = useEditor((s) => s.project.assemblies) ?? [];
+  const renameAsm = (id: string, name: string) => { const n = window.prompt("Assembly name", name); if (n?.trim()) ed().apply("Rename Assembly", (d) => { const x = d.assemblies?.find((q) => q.id === id); if (x) x.name = n.trim(); }); };
   return (
     <div className="cad-parts">
       {parts.map((p) => (
-        <button key={p.id} className={`cad-part ${p.id === active ? "active" : ""}`} onClick={() => cad().set({ activePartId: p.id, sketchId: null, draft: null, modelSel: [] })}
+        <button key={p.id} className={`cad-part ${p.id === active ? "active" : ""}`} onClick={() => cad().set({ activePartId: p.id, activeAssemblyId: null, sketchId: null, draft: null, modelSel: [] })}
           onDoubleClick={() => { const n = window.prompt("Part Studio name", p.name); if (n?.trim()) ed().apply("Rename Part Studio", (d) => { const x = d.parts?.find((q) => q.id === p.id); if (x) x.name = n.trim(); }); }}
           onContextMenu={(e) => showContextMenu(e, [
             { label: "Rename…", onClick: () => { const n = window.prompt("Part Studio name", p.name); if (n?.trim()) ed().apply("Rename Part Studio", (d) => { const x = d.parts?.find((q) => q.id === p.id); if (x) x.name = n.trim(); }); } },
@@ -267,6 +278,17 @@ function PartTabs({ parts, active }: { parts: PartDoc[]; active: string }) {
           ])}>{p.name}</button>
       ))}
       <button className="cad-part add" title="New Part Studio" onClick={newPartStudio}>+</button>
+      {assemblies.map((a) => (
+        <button key={a.id} className={`cad-part asm ${a.id === active ? "active" : ""}`} data-testid="cad-asm-tab" title="Assembly" onClick={() => cad().set({ activeAssemblyId: a.id, sketchId: null, draft: null, modelSel: [] })}
+          onDoubleClick={() => renameAsm(a.id, a.name)}
+          onContextMenu={(e) => showContextMenu(e, [
+            { label: "Rename…", onClick: () => renameAsm(a.id, a.name) },
+            { label: "Duplicate", onClick: () => ed().apply("Duplicate Assembly", (d) => { const src = d.assemblies?.find((q) => q.id === a.id); if (src) { const copy = JSON.parse(JSON.stringify(src)) as typeof src; delete copy.sent; d.assemblies!.push({ ...copy, id: uid("asm"), name: `${src.name} copy` }); } }) },
+            { separator: true },
+            { label: "Delete", onClick: () => { if (window.confirm(`Delete ${a.name}?`)) { ed().apply("Delete Assembly", (d) => { d.assemblies = d.assemblies?.filter((q) => q.id !== a.id); }); cad().set({ activeAssemblyId: null }); } } },
+          ])}><span className="asm-tab-ico">⚙</span>{a.name}</button>
+      ))}
+      <button className="cad-part add" data-testid="cad-new-asm" title="New Assembly" onClick={() => { newAssemblyDoc(); }}>+ Assembly</button>
     </div>
   );
 }
@@ -473,10 +495,10 @@ function FeatureDialog({ part }: { part: PartDoc }) {
   );
 }
 
-function LenField({ label, mm, units, onChange, testid }: { label: string; mm: number; units: PartDoc["units"]; onChange: (mm: number) => void; testid?: string }) {
+export function LenField({ label, mm, units, onChange, testid, allowNegative }: { label: string; mm: number; units: PartDoc["units"]; onChange: (mm: number) => void; testid?: string; allowNegative?: boolean }) {
   const [text, setText] = useState(fmtLen(mm, units)); const [bad, setBad] = useState(false);
   useEffect(() => { setText(fmtLen(mm, units)); setBad(false); }, [mm, units]);
-  const commit = () => { const v = parseLength(text, units); if (v === null || !(v >= 0)) { setBad(true); return; } setBad(false); if (Math.abs(v - mm) > 1e-12) onChange(v); else setText(fmtLen(mm, units)); };
+  const commit = () => { const v = parseLength(text, units); if (v === null || !Number.isFinite(v) || (!allowNegative && !(v >= 0))) { setBad(true); return; } setBad(false); if (Math.abs(v - mm) > 1e-12) onChange(v); else setText(fmtLen(mm, units)); };
   return (
     <label className="cad-field">{label}
       <input className={bad ? "bad" : ""} data-testid={testid} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
@@ -484,11 +506,11 @@ function LenField({ label, mm, units, onChange, testid }: { label: string; mm: n
     </label>
   );
 }
-function AngleField({ label, deg, onChange }: { label: string; deg: number; onChange: (d: number) => void }) {
+export function AngleField({ label, deg, onChange, testid }: { label: string; deg: number; onChange: (d: number) => void; testid?: string }) {
   const [text, setText] = useState(fmtAngle(deg));
   useEffect(() => setText(fmtAngle(deg)), [deg]);
   const commit = () => { const v = parseAngle(text.replace("°", "")); if (v !== null) onChange(v); else setText(fmtAngle(deg)); };
-  return <label className="cad-field">{label}<input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); commit(); } }} /></label>;
+  return <label className="cad-field">{label}<input data-testid={testid} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); commit(); } }} /></label>;
 }
 
 /* ---------------- viewport + sketching ---------------- */
