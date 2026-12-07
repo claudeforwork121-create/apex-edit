@@ -587,6 +587,7 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "view.edit": { label: "Edit Workspace", run: () => ed().set({ workspace: "edit" }) },
   "view.color": { label: "Color Workspace", run: () => ed().set({ workspace: "color" }) },
   "view.scene": { label: "3D Workspace", run: () => openSceneEditor() },
+  "view.cad": { label: "CAD Workspace (Part Studio)", run: () => ed().set({ workspace: "cad" }) },
   "view.scopes": { label: "Show Scopes", run: () => ed().set({ workspace: "color" }) },
   "view.stats": { label: "Playback Stats", run: () => { window.dispatchEvent(new CustomEvent("apex:toggle-stats")); } },
 

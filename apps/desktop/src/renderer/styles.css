@@ -503,3 +503,65 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .ask-finding.ok { color: var(--text-1); }
 .ask-ok-toggle { background: none; border: 0; text-align: left; padding: 4px 8px; font-size: 11px; cursor: pointer; }
 .ask-none { font-size: 12px; padding: 4px 2px; }
+
+/* ---------------- CAD Part Studio ---------------- */
+.cad { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--bg-1); }
+.cad-toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--bg-4); background: var(--bg-2); flex-wrap: wrap; }
+.cad-tool { background: var(--bg-3); color: var(--text-0); border: 1px solid var(--bg-4); border-radius: 5px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+.cad-tool:hover:not(:disabled) { border-color: var(--accent); }
+.cad-tool.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+.cad-tool.small { padding: 3px 7px; font-size: 11px; }
+.cad-tool:disabled { opacity: 0.35; cursor: default; }
+.cad-sep { width: 1px; height: 20px; background: var(--bg-4); margin: 0 4px; }
+.cad-mode { font-size: 12px; color: var(--accent); margin-right: 6px; font-weight: 600; }
+.cad-units { background: var(--bg-3); color: var(--text-0); border: 1px solid var(--bg-4); border-radius: 5px; padding: 3px 6px; margin-right: 4px; }
+.cad-body { display: flex; flex: 1; min-height: 0; }
+.cad-left { width: 250px; display: flex; flex-direction: column; border-right: 1px solid var(--bg-4); background: var(--bg-2); min-height: 0; }
+.cad-parts { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px; border-bottom: 1px solid var(--bg-4); }
+.cad-part { background: var(--bg-3); color: var(--text-1); border: 1px solid var(--bg-4); border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+.cad-part.active { color: #fff; border-color: var(--accent); }
+.cad-part.add { font-weight: 700; }
+.cad-features { flex: 1; overflow: auto; padding: 4px 0; }
+.cad-feat { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; color: var(--text-0); cursor: default; user-select: none; }
+.cad-feat:hover { background: var(--bg-3); }
+.cad-feat.plane { color: var(--text-1); }
+.cad-feat.rolled { opacity: 0.4; }
+.cad-feat.suppressed { text-decoration: line-through; color: var(--text-2); }
+.cad-feat.error { color: #ff7a7a; }
+.cad-feat.editing { background: var(--accent-soft); }
+.cad-feat-ico { width: 16px; text-align: center; color: var(--text-2); }
+.cad-feat-err { margin-left: auto; background: #ff5a5a; color: #fff; border-radius: 8px; padding: 0 5px; font-size: 10px; font-weight: 700; }
+.cad-rollback { height: 4px; margin: 2px 8px; background: var(--accent); border-radius: 2px; cursor: pointer; }
+.cad-mass { border-top: 1px solid var(--bg-4); padding: 8px 10px; font-size: 11px; color: var(--text-1); display: flex; flex-direction: column; gap: 3px; }
+.cad-mass b { color: var(--text-0); font-weight: 600; }
+.cad-mass-row { display: flex; align-items: center; gap: 4px; }
+.cad-mass-row input { width: 70px; background: var(--bg-3); color: var(--text-0); border: 1px solid var(--bg-4); border-radius: 4px; padding: 2px 4px; font-size: 11px; }
+.cad-center { flex: 1; min-width: 0; position: relative; display: flex; }
+.cad-viewport { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: crosshair; }
+.cad-viewport canvas { position: absolute; inset: 0; }
+.cad-status { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,0.6); color: var(--text-0); font-size: 11px; padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+.cad-status.bad { color: #ff8a8a; }
+.cad-status.subtle { color: var(--text-2); }
+.cad-dim { position: absolute; transform: translate(-50%, -50%); background: rgba(22,24,27,0.85); color: #fff; border: 1px solid #555; border-radius: 3px; padding: 0 4px; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; z-index: 2; }
+.cad-dim.sel { border-color: var(--accent); color: var(--accent); }
+.cad-dim.conflict { border-color: #ff5a5a; color: #ff8a8a; }
+.cad-dim-edit { position: absolute; transform: translate(-50%, -50%); width: 110px; background: var(--bg-0); color: #fff; border: 1px solid var(--accent); border-radius: 4px; padding: 3px 6px; font-size: 12px; z-index: 3; }
+.cad-dim-edit.bad { border-color: #ff5a5a; }
+.cad-dialog { width: 270px; background: var(--bg-2); border-left: 1px solid var(--bg-4); padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.cad-dialog-head { display: flex; align-items: center; gap: 6px; }
+.cad-dialog-name { flex: 1; background: transparent; border: 1px solid transparent; color: #fff; font-weight: 600; font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+.cad-dialog-name:hover, .cad-dialog-name:focus { border-color: var(--bg-4); }
+.cad-dialog-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.cad-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-1); }
+.cad-field.col { flex-direction: column; align-items: stretch; }
+.cad-field input, .cad-field select { width: 140px; background: var(--bg-3); color: var(--text-0); border: 1px solid var(--bg-4); border-radius: 4px; padding: 3px 6px; font-size: 12px; }
+.cad-field input.bad { border-color: #ff5a5a; }
+.cad-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-1); }
+.cad-seg { display: flex; border: 1px solid var(--bg-4); border-radius: 5px; overflow: hidden; }
+.cad-seg button { flex: 1; background: var(--bg-3); color: var(--text-1); border: 0; padding: 4px 2px; font-size: 11px; cursor: pointer; }
+.cad-seg button.active { background: var(--accent-soft); color: #fff; }
+.cad-hint { font-size: 11px; color: var(--text-2); margin: 0; }
+.cad-error { background: rgba(255,90,90,0.12); border: 1px solid rgba(255,90,90,0.5); color: #ffb3b3; font-size: 11px; padding: 6px; border-radius: 4px; }
+.cad-empty { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-1); }
+.cad-empty-card { max-width: 380px; text-align: center; color: var(--text-1); }
+.cad-empty-card h2 { color: #fff; margin: 0 0 8px; }

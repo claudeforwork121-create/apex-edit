@@ -24,7 +24,7 @@ export const SHORTCUTS: Record<string, string> = {
   "m": "sequence.addMarker", "i": "sequence.markIn", "o": "sequence.markOut", "ctrl+shift+x": "sequence.clearInOut",
   "n": "sequence.toggleSnap",
   "=": "view.zoomIn", "+": "view.zoomIn", "-": "view.zoomOut", "shift+z": "view.zoomFit",
-  "ctrl+1": "view.edit", "ctrl+2": "view.color", "ctrl+3": "view.scene",
+  "ctrl+1": "view.edit", "ctrl+2": "view.color", "ctrl+3": "view.scene", "ctrl+4": "view.cad",
 
   "v": "tool.select", "c": "tool.razor", "b": "tool.ripple", "y": "tool.slip", "h": "tool.hand",
   "t": "clip.addText", "ctrl+t": "clip.addTransition", "ctrl+r": "clip.speed",

@@ -9,7 +9,7 @@ import { newProject } from "../model/factory";
 setAutoFreeze(false);
 
 export type Tool = "select" | "razor" | "ripple" | "slip" | "hand";
-export type Workspace = "edit" | "scene" | "color";
+export type Workspace = "edit" | "scene" | "color" | "cad";
 export type ToastKind = "info" | "success" | "warning" | "error";
 
 export interface Toast { id: number; kind: ToastKind; message: string; detail?: string }

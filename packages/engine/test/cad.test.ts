@@ -58,6 +58,10 @@ describe("CAD kernel: reference parts", () => {
       { id: "h1", name: "Hole", type: "hole", sketch: "s2", style: "simple", diameter: 8, end: "throughAll", depth: 0 },
       { id: "f1", name: "Fillet", type: "fillet", edges: corners, radius: 2 }]);
     expect(vol(p)).toBeCloseTo(15000 - PI * 16 * 10 - 4 * (1 - PI / 4) * 4 * 10, 4);
+    // Meshing must cope with cylindrical faces (their centre lies off the surface).
+    const r = rebuild(p);
+    expect(r.bodies[0]!.faces.some((f) => !f.plane)).toBe(true);
+    expect(r.bodies[0]!.volume).toBeCloseTo(15000 - PI * 16 * 10 - 4 * (1 - PI / 4) * 4 * 10, 4);
   });
 
   it("counterbore and countersink remove the right volume", () => {
@@ -129,6 +133,8 @@ describe("CAD kernel: reference parts", () => {
       { id: "h1", name: "Hole", type: "hole", sketch: "s2", style: "simple", diameter: 4, end: "throughAll", depth: 0 },
       { id: "pt", name: "Pattern", type: "pattern", kind: "circular", features: ["h1"], count: 6, axis: { origin: [0, 0, 0], dir: [0, 0, 1] }, angle: 360 }]);
     expect(vol(circ)).toBeCloseTo(PI * 900 * 5 - 6 * PI * 4 * 5, 3);
+    expect(rebuild(circ).bodies).toHaveLength(1);
+    expect(rebuild(lin).bodies[0]!.edges.length).toBeGreaterThan(12);
   });
 
   it("records a failing feature and keeps building the rest; rollback stops early", () => {

@@ -14,6 +14,7 @@ import { Timeline } from "./panels/timeline/Timeline";
 import { AudioMeters } from "./panels/AudioMeters";
 import { Scopes } from "./panels/Scopes";
 import { SceneEditor } from "./panels/scene/SceneEditor";
+import { PartStudio } from "./panels/cad/PartStudio";
 import { Dialogs } from "./panels/Dialogs";
 import { Welcome } from "./panels/Welcome";
 import monogram from "./assets/monogram-tile.png";
@@ -33,6 +34,7 @@ function TopBar() {
         <button className={`ws-tab ${workspace === "edit" ? "active" : ""}`} onClick={() => run("view.edit")} title="Ctrl+1">Edit</button>
         <button className={`ws-tab ${workspace === "color" ? "active" : ""}`} onClick={() => run("view.color")} title="Ctrl+2">Color</button>
         <button className={`ws-tab ${workspace === "scene" ? "active" : ""}`} onClick={() => run("view.scene")} title="Ctrl+3">3D</button>
+        <button className={`ws-tab ${workspace === "cad" ? "active" : ""}`} data-testid="ws-cad" onClick={() => run("view.cad")} title="Ctrl+4">CAD</button>
       </div>
       <span className="spacer" />
       <span className="project-name">{name}{dirty && <span className="dirty" title="Unsaved changes">●</span>}</span>
@@ -143,16 +145,17 @@ export function App() {
   }, []);
 
   // Stop playback when leaving the timeline workspaces.
-  useEffect(() => { if (workspace === "scene" && engine.getState() === "playing") engine.pause(); }, [workspace]);
+  useEffect(() => { if ((workspace === "scene" || workspace === "cad") && engine.getState() === "playing") engine.pause(); }, [workspace]);
 
   return (
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
       <TopBar />
       <div className="workspace">
         {/* The edit layout stays mounted (hidden) so the program monitor and engine keep their canvas. */}
-        <div style={{ display: workspace === "scene" ? "none" : "flex", flex: 1, minHeight: 0 }}>
+        <div style={{ display: workspace === "scene" || workspace === "cad" ? "none" : "flex", flex: 1, minHeight: 0 }}>
           <EditLayout left={workspace === "color" ? "scopes" : "media"} />
         </div>
+        {workspace === "cad" && <PartStudio />}
         {workspace === "scene" && (
           <Split dir="row" initial={330} min={240} persistKey="scene-inspector" second>
             <Split dir="row" initial={260} min={180} persistKey="scene-media">

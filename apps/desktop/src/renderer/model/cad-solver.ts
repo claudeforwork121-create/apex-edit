@@ -31,6 +31,9 @@ export interface SolveOptions {
   skipAnalysis?: boolean;
 }
 
+type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type NewConstraint = DistOmit<SketchConstraint, "id">;
+export type DimSpec = DistOmit<Extract<SketchConstraint, { value: number }>, "id" | "value">;
 type Sk = Pick<CadSketchFeature, "points" | "curves" | "constraints">;
 const ANG = 100; // angle residual scale: sin(err) * 100 ≈ mm-sized
 
@@ -287,7 +290,7 @@ export function solveSketch(sk: Sk, opts: SolveOptions = {}): SolveResult {
 }
 
 /** Value a dimension constraint currently measures (for creating a dimension at the current size). */
-export function measure(sk: Sk, c: Omit<Extract<SketchConstraint, { value: number }>, "value" | "id">): number {
+export function measure(sk: Sk, c: DimSpec): number {
   const m = buildModel(sk);
   const probe = { ...c, id: "__probe", value: 0 } as SketchConstraint;
   m.sign.clear();

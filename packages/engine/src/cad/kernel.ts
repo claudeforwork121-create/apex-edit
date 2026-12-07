@@ -356,7 +356,7 @@ export function buildPart(part: PartDoc): BuiltPart {
           if (!bodies.length) throw new Error("Nothing to shell yet");
           bodies = bodies.map((b) => {
             const faces = b.shape.faces.filter((fc) => f.faces.some((r) => {
-              const pt = fc.center; const n = fc.normalAt(pt);
+              let n: R.Vector; try { n = fc.normalAt(r.p); } catch { try { n = fc.normalAt(); } catch { return false; } }
               const onIt = (() => { try { const d = R.measureDistanceBetween(fc, R.makeVertex(r.p)); return d < 1e-3; } catch { return false; } })();
               return onIt && n.x * r.n[0] + n.y * r.n[1] + n.z * r.n[2] > 0.99;
             }));
@@ -395,7 +395,13 @@ export function buildPart(part: PartDoc): BuiltPart {
 }
 
 function cleanError(err: unknown): string {
-  const m = err instanceof Error ? err.message : typeof err === "number" ? `OpenCascade error ${err}` : String(err);
+  let m = err instanceof Error ? err.message : typeof err === "number" ? `OpenCascade error ${err}` : String(err);
+  if (typeof WebAssembly !== "undefined" && "Exception" in WebAssembly && err instanceof (WebAssembly as unknown as { Exception: new () => object }).Exception) {
+    try {
+      const [type, msg] = (R.getOC() as unknown as { getExceptionMessage(e: unknown): [string, string] }).getExceptionMessage(err);
+      m = `Geometry kernel error (${type}${msg ? `: ${msg}` : ""}). Try different sizes or selections.`;
+    } catch { m = "Geometry kernel error. Try different sizes or selections."; }
+  }
   return m.length > 200 ? m.slice(0, 200) + "…" : m;
 }
 
@@ -412,7 +418,10 @@ export function meshPart(built: BuiltPart, opts?: { tolerance?: number; angularT
     const edgeByHash = new Map(edgeList.map((e, i) => [e.hashCode, { e, i }]));
     const faces = m.faceGroups.map((g) => {
       const hit = faceByHash.get(g.faceId); const fc = hit?.f;
-      const c = fc ? fc.center : null; const n = fc && c ? fc.normalAt(c) : null;
+      // normalAt(point) projects onto the surface and fails when the point is on a cylinder's axis; use the UV middle.
+      let c: R.Vector | null = null, n: R.Vector | null = null;
+      try { c = fc ? fc.center : null; } catch { c = null; }
+      try { n = fc ? fc.normalAt() : null; } catch { n = null; }
       const center: Vec3 = c ? [c.x, c.y, c.z] : [0, 0, 0]; const normal: Vec3 = n ? [n.x, n.y, n.z] : [0, 0, 1];
       let plane: CadPlane | undefined;
       if (fc && fc.geomType === "PLANE") {
@@ -423,7 +432,7 @@ export function meshPart(built: BuiltPart, opts?: { tolerance?: number; angularT
       return { start: g.start, count: g.count, index: hit?.i ?? -1, plane, center, normal };
     });
     const edges = em.edgeGroups.map((g) => {
-      const eh = edgeByHash.get(g.edgeId); const e = eh?.e; const p = e ? e.pointAt(0.5) : null;
+      const eh = edgeByHash.get(g.edgeId); const e = eh?.e; let p: R.Vector | null = null; try { p = e ? e.pointAt(0.5) : null; } catch { p = null; }
       return { start: g.start, count: g.count, index: eh?.i ?? -1, mid: (p ? [p.x, p.y, p.z] : [0, 0, 0]) as Vec3 };
     });
     const props = R.measureShapeVolumeProperties(b.shape);
@@ -450,6 +459,9 @@ export function rebuild(part: PartDoc): CadBuildResult {
 async function blobBytes(b: Blob): Promise<Uint8Array> { return new Uint8Array(await b.arrayBuffer()); }
 
 export async function exportPart(part: PartDoc, format: "step" | "stl", opts: CadExportOptions = {}): Promise<Uint8Array> {
+  try { return await exportPartInner(part, format, opts); } catch (err) { throw err instanceof Error ? err : new Error(cleanError(err)); }
+}
+async function exportPartInner(part: PartDoc, format: "step" | "stl", opts: CadExportOptions): Promise<Uint8Array> {
   const built = buildPart({ ...part, rollback: undefined });
   if (!built.bodies.length) throw new Error("The part has no solid to export");
   const failed = Object.keys(built.errors);
