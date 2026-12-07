@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
+import { usePaintBrush } from "../../model/soft-paint";
 import { usePosing, setBoneRotation, setBonePosition, jointPinned, setJointPinned } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
@@ -144,6 +145,21 @@ function Viewport({ scene }: { scene: Scene3D }) {
       });
       let gestureOpen = false;
       v.onBoneSelect?.((objectId, bone) => usePosing.getState().set({ objectId, bone }));
+      v.onPaint?.((e) => {
+        useEditor.getState().apply(`Paint ${e.channel}`, (d) => {
+          const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
+          if (o?.kind !== "model" || !o.softBody) return;
+          o.softBody.paint ??= {};
+          if (Object.keys(e.maps).length) o.softBody.paint[e.channel] = e.maps; else delete o.softBody.paint[e.channel];
+        });
+      });
+      v.onThrow?.((e) => {
+        useEditor.getState().apply(e.spin ? "Throw spin" : "Throw", (d) => {
+          const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
+          if (o?.kind !== "model" || !o.softBody) return;
+          if (e.velocity) o.softBody.velocity = e.velocity; if (e.spin) o.softBody.spin = e.spin;
+        });
+      });
       v.onTransform((e) => {
         const st = useEditor.getState();
         if (!gestureOpen) { st.beginGesture(); gestureOpen = true; }
@@ -181,6 +197,16 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setBoneSelection?.(on, on ? posing.bone : null);
   }, [ready, posing.objectId, posing.bone, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGizmo(gizmo, space); }, [ready, gizmo, space]);
+  const brush = usePaintBrush();
+  useEffect(() => {
+    if (!ready) return;
+    const on = brush.objectId && scene.objects.some((o) => o.id === brush.objectId && o.kind === "model" && !!o.softBody?.enabled) ? brush.objectId : null;
+    vp.current?.setPaintMode?.(on ? { objectId: on, channel: brush.channel, value: brush.value, radius: brush.radius, strength: brush.strength, mode: brush.mode } : null);
+  }, [ready, brush.objectId, brush.channel, brush.value, brush.radius, brush.strength, brush.mode, scene.objects]);
+  useEffect(() => {
+    if (!ready) return;
+    vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && !!o.softBody?.enabled) ? brush.throwId : null);
+  }, [ready, brush.throwId, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {} }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);
@@ -198,6 +224,12 @@ function Viewport({ scene }: { scene: Scene3D }) {
     if (combo === "e") { setGizmo("rotate"); return true; }
     if (combo === "r") { setGizmo("scale"); return true; }
     if (combo === "q") { setGizmo("none"); return true; }
+    if (combo === "b") {
+      const pb = usePaintBrush.getState(); if (pb.objectId) { pb.set({ objectId: null }); return true; }
+      const sel = useEditor.getState().selectedObjects; const o = scene.objects.find((x) => x.id === sel[0]);
+      if (sel.length === 1 && o?.kind === "model" && o.softBody?.enabled) { pb.set({ objectId: o.id }); return true; }
+      return false;
+    }
     if (combo === "p") { const ps = usePosing.getState(); if (ps.objectId && ps.bone) { setJointPinned(ps.objectId, ps.bone, !jointPinned(ps, ps.objectId, ps.bone)); return true; } return false; }
     if (combo === "f") { vp.current?.frameObjects(useEditor.getState().selectedObjects); return true; }
     if (combo === "x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }

@@ -469,7 +469,7 @@ export class SceneGraph {
       l.materials ??= new Map();
       model.traverse((c) => {
         const mesh = c as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || mesh.userData.apexPaintOverlay) return; // the property brush's heat map is showing
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const next = mats.map((m) => {
           const orig = (m.userData.apexOriginal as THREE.Material | undefined) ?? m;

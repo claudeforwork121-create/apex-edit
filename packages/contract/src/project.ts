@@ -442,6 +442,42 @@ export interface ModelObject extends SceneObjectBase {
    * moving collider that follows its animation and poses.
    */
   collision?: ModelCollision;
+  /** Soft-body physics: the model bends, squashes and wobbles (pizza, jelly, a ball). */
+  softBody?: SoftBodyPhysics;
+}
+
+/** Values painted onto a model with the property brush. */
+export type SoftPaintChannel = "stiffness" | "jiggle" | "memory";
+
+export interface SoftBodyPhysics {
+  enabled: boolean;
+  /** "solid": filled volume (ball, jelly, face); "surface": a thin layer (pizza, cloth). */
+  kind: "solid" | "surface";
+  /** Scene time simulation starts; before it the keyframes play (and give the starting velocity). */
+  start: Flicks;
+  massKg: number;
+  /** 0 = jelly … 1 = nearly rigid (unpainted areas). */
+  stiffness: number;
+  /** 0..1: how fast wobbling dies away. */
+  damping: number;
+  /** 0..1: how strongly it keeps its volume when squashed. */
+  volume: number;
+  friction: number;
+  /** 0..1: how much of a dent stays (0 = always springs back, like flesh; 1 = clay). */
+  memory: number;
+  /** 0..1: extra wobble (unpainted areas). */
+  jiggle: number;
+  /** Detail: lattice cells along the longest side (default 8; more = finer and slower). */
+  resolution: number;
+  /** Thrown at the start: velocity (m/s, world) and spin (rad/s about a world axis through the centre). */
+  velocity?: Vec3;
+  spin?: Vec3;
+  /**
+   * Painted values per channel, per mesh (key = the mesh's index among the model's meshes in
+   * file order): base64 of one byte per vertex, 0..254 = 0..1, 255 = not painted (uses the
+   * value above).
+   */
+  paint?: Partial<Record<SoftPaintChannel, Record<string, string>>>;
 }
 
 /**

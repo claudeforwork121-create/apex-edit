@@ -108,6 +108,12 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## Dec 7 — collisions between models (engine account)
 - `ModelObject.collision?: ModelCollision` (`{ enabled, shape: CollisionShape }`, shape "auto" | "bones" | "box" | "sphere" | "capsule" | "convex" | "mesh"). Absent = collides, "auto".
 - `Scene3D.physics.modelsCollide?: boolean` (default true): dragged/posed models stop at contact (Alt passes through); in the physics bake every non-simulated model is a moving collider (bone capsules for rigged characters).
+
 ## 2026-12-07 — CAD phase 3: dragging mated parts (check-in)
 - New `dragAssembly(asm, t, instance, grab, target, opts?)` and `AssemblyDragResult` (`values` per mate and motion, `poses`, `error` in mm, `closed`): the mate values that bring a point on a part as close as the mates allow to a target, with loops kept closed and limits held. Returns null for fixed, floating or fastened-only parts.
 - Internal only: `solveAssembly()` now wraps a `solveCore()` that also returns the mate tree; its results are unchanged.
+
+## Dec 7 — soft bodies and the property brush (engine account)
+- `ModelObject.softBody?: SoftBodyPhysics` (solid | surface, start, mass, stiffness, damping, volume, friction, memory, jiggle, resolution, optional throw `velocity`/`spin`, and `paint` per channel per mesh as base64 bytes). New `SoftPaintChannel`, `encodePaint`/`decodePaint`, `PAINT_UNSET`, `SOFT_DEFAULTS`.
+- `PhysicsBake.softs` (lattice node tracks + vertex bindings).
+- Scene viewport: optional `setPaintMode`/`onPaint` (property brush, heat map) and `setThrowMode`/`onThrow` (drag to throw, Shift = spin).

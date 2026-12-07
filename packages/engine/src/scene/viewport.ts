@@ -8,6 +8,8 @@ import { beginDrag, dragJoint, isPinned, skeletonRoot, type DragState } from "./
 import { JointLimits } from "./joint-limits";
 import { DragContact, capsuleHitsSolid, snapshotSolid, type Solid } from "./collide";
 import { boneRadii, boneSegment } from "./physics/blockers";
+import { SoftPainter, type BrushSettings } from "./paint-brush";
+import type { SoftPaintChannel } from "@apex/contract";
 import { evaluate } from "@apex/contract";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
@@ -84,6 +86,12 @@ export class SceneViewportImpl implements SceneViewport {
     this.headlight.position.set(0.5, 1, 0.3);
     s.add(this.editorCam);
     this.selectBox.visible = false;
+    canvas.addEventListener("pointerdown", this.onPaintDown, { capture: true });
+    canvas.addEventListener("pointerdown", this.onThrowDown, { capture: true });
+    canvas.addEventListener("pointermove", this.onThrowMove);
+    window.addEventListener("pointerup", this.onThrowUp);
+    canvas.addEventListener("pointermove", this.onPaintMove);
+    window.addEventListener("pointerup", this.onPaintUp);
     canvas.addEventListener("pointerdown", this.onDown);
     canvas.addEventListener("pointerup", this.onUp);
     this.syncScene();
@@ -121,6 +129,113 @@ export class SceneViewportImpl implements SceneViewport {
   }
 
   onBoneSelect(cb: (objectId: Id, bone: string) => void): () => void { this.boneSelectCbs.add(cb); return () => { this.boneSelectCbs.delete(cb); }; }
+
+  /* ---------------- property brush ---------------- */
+
+  private painter: SoftPainter | null = null;
+  private paintOpts: (BrushSettings & { objectId: Id; channel: SoftPaintChannel }) | null = null;
+  private painting = false;
+  private readonly paintCbs = new Set<(e: { objectId: Id; channel: SoftPaintChannel; maps: Record<string, string> }) => void>();
+  onPaint(cb: (e: { objectId: Id; channel: SoftPaintChannel; maps: Record<string, string> }) => void): () => void { this.paintCbs.add(cb); return () => { this.paintCbs.delete(cb); }; }
+
+  setPaintMode(o: { objectId: Id; channel: SoftPaintChannel; value: number; radius: number; strength: number; mode: "paint" | "smooth" | "fill" | "erase" } | null): void {
+    const obj0 = o ? this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === o.objectId) : undefined;
+    const maps0 = obj0?.kind === "model" ? obj0.softBody?.paint?.[o!.channel] : undefined;
+    // Same model and channel, and the project still holds what the brush last painted (no undo since).
+    const same = this.painter && o && this.painter.objectId === o.objectId && this.painter.channel === o.channel && (this.painting || this.painter.matches(maps0));
+    if (!same) { this.endStroke(); this.painter?.dispose(); this.painter = null; }
+    this.paintOpts = o ? { ...o } : null;
+    if (o && !this.painter) {
+      const root = this.graph.objectNode(o.objectId); const obj = this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === o.objectId);
+      if (root && obj?.kind === "model") {
+        this.painter = new SoftPainter(o.objectId, root, o.channel, obj.softBody?.paint?.[o.channel]);
+        this.graph.scene.add(this.painter.ring);
+      }
+    }
+    this.requestRender();
+  }
+
+  private paintHit(e: PointerEvent): THREE.Intersection | null {
+    if (!this.painter) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.activeCamera());
+    return ray.intersectObjects(this.painter.meshes, false)[0] ?? null;
+  }
+  private readonly onPaintDown = (e: PointerEvent): void => {
+    if (!this.painter || !this.paintOpts || e.button !== 0) return;
+    const hit = this.paintHit(e); if (!hit) return; // off the model: orbit as usual
+    e.stopImmediatePropagation(); e.preventDefault();
+    this.painting = true; this.orbit.enabled = false;
+    this.painter.dab(hit.point, this.paintOpts); this.requestRender();
+  };
+  private readonly onPaintMove = (e: PointerEvent): void => {
+    if (!this.painter || !this.paintOpts) return;
+    const hit = this.paintHit(e); this.painter.hover(hit, this.paintOpts.radius);
+    if (this.painting && hit && this.paintOpts.mode !== "fill") this.painter.dab(hit.point, this.paintOpts);
+    this.requestRender();
+  };
+  private readonly onPaintUp = (): void => { if (this.painting) this.endStroke(); };
+  private endStroke(): void {
+    if (!this.painting || !this.painter || !this.paintOpts) { this.painting = false; return; }
+    this.painting = false; this.orbit.enabled = this.view === "editor";
+    const { maps, changed } = this.painter.take();
+    if (!changed) return;
+    const ev = { objectId: this.painter.objectId, channel: this.paintOpts.channel, maps };
+    for (const cb of [...this.paintCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onPaint listener threw", err); } }
+  }
+
+  /* ---------------- throw tool ---------------- */
+
+  private throwId: Id | null = null;
+  private throwDrag: { from: THREE.Vector3; plane: THREE.Plane; spin: boolean; size: number } | null = null;
+  private readonly throwArrow = (() => { const a = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0xffb020); a.visible = false; a.userData.apexHelper = true; a.renderOrder = 1001; return a; })();
+  private readonly throwCbs = new Set<(e: { objectId: Id; velocity?: [number, number, number]; spin?: [number, number, number] }) => void>();
+  onThrow(cb: (e: { objectId: Id; velocity?: [number, number, number]; spin?: [number, number, number] }) => void): () => void { this.throwCbs.add(cb); return () => { this.throwCbs.delete(cb); }; }
+  setThrowMode(objectId: Id | null): void {
+    this.throwId = objectId; this.throwDrag = null; this.throwArrow.visible = false;
+    if (!this.throwArrow.parent) this.graph.scene.add(this.throwArrow);
+    this.requestRender();
+  }
+  /** Dragging one object-length = 1.5 m/s (or one turn a second with Shift). */
+  private static readonly THROW_GAIN = 1.5;
+  private throwPoint(e: PointerEvent, plane: THREE.Plane): THREE.Vector3 | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.activeCamera());
+    return ray.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+  private readonly onThrowDown = (e: PointerEvent): void => {
+    if (!this.throwId || e.button !== 0) return;
+    const node = this.graph.objectNode(this.throwId); if (!node) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, this.activeCamera());
+    if (!ray.intersectObject(node, true).length) return;
+    e.stopImmediatePropagation(); e.preventDefault(); this.orbit.enabled = false;
+    const box = new THREE.Box3().setFromObject(node); const from = box.getCenter(new THREE.Vector3()); const size = Math.max(0.05, box.getSize(new THREE.Vector3()).length());
+    const n = this.activeCamera().getWorldDirection(new THREE.Vector3());
+    this.throwDrag = { from, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, from), spin: e.shiftKey, size };
+  };
+  private readonly onThrowMove = (e: PointerEvent): void => {
+    const d = this.throwDrag; if (!d) return;
+    const p = this.throwPoint(e, d.plane); if (!p) return;
+    const v = p.clone().sub(d.from); const len = v.length();
+    this.throwArrow.position.copy(d.from); this.throwArrow.setDirection(len > 1e-6 ? v.clone().normalize() : new THREE.Vector3(1, 0, 0));
+    this.throwArrow.setLength(Math.max(len, 1e-3), Math.min(0.2, len * 0.25), Math.min(0.1, len * 0.12)); this.throwArrow.setColor(d.spin ? 0x58c8ff : 0xffb020); this.throwArrow.visible = true;
+    this.requestRender();
+  };
+  private readonly onThrowUp = (e: PointerEvent): void => {
+    const d = this.throwDrag; if (!d || !this.throwId) return;
+    this.throwDrag = null; this.throwArrow.visible = false; this.orbit.enabled = this.view === "editor";
+    const p = this.throwPoint(e, d.plane); if (!p) return;
+    const v = p.sub(d.from).multiplyScalar(SceneViewportImpl.THROW_GAIN / d.size * (d.spin ? Math.PI * 2 / 1.5 : 1)); const r3 = (x: number) => Math.round(x * 100) / 100;
+    // Spin: about the axis across the drag (as if flicking the object that way).
+    const out: [number, number, number] = d.spin ? (() => { const ax = new THREE.Vector3().crossVectors(d.plane.normal, v).negate(); return [r3(ax.x), r3(ax.y), r3(ax.z)] as [number, number, number]; })() : [r3(v.x), r3(v.y), r3(v.z)];
+    const ev = d.spin ? { objectId: this.throwId, spin: out } : { objectId: this.throwId, velocity: out };
+    for (const cb of [...this.throwCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onThrow listener threw", err); } }
+    this.requestRender();
+  };
 
   /* ---------------- contact while dragging ---------------- */
 
@@ -417,6 +532,9 @@ export class SceneViewportImpl implements SceneViewport {
   }
 
   dispose(): void {
+    this.painter?.dispose(); this.painter = null;
+    this.canvas.removeEventListener("pointerdown", this.onThrowDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onThrowMove); window.removeEventListener("pointerup", this.onThrowUp);
+    this.canvas.removeEventListener("pointerdown", this.onPaintDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onPaintMove); window.removeEventListener("pointerup", this.onPaintUp);
     window.removeEventListener("keydown", this.onAltKey); window.removeEventListener("keyup", this.onAltKey); window.removeEventListener("blur", this.onBlurAlt);
     if (this.disposed) return;
     this.disposed = true;

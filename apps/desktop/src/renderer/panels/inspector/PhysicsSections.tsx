@@ -10,6 +10,7 @@ import { constant, evaluate, flicksToSeconds, secondsToFlicks } from "@apex/cont
 import { useEditor } from "../../state/store";
 import { newId } from "../../model/factory";
 import { Section, NumberProp, Row, type PropContext, type Locator } from "./props";
+import { SoftBodySection } from "./SoftBodySection";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 
@@ -47,11 +48,11 @@ function ScaleRow({ label, value, onChange, title }: { label: string; value: num
   );
 }
 
-function SecondsInput({ value, onChange, width = 64 }: { value: number; onChange: (flicks: number) => void; width?: number }) {
+export function SecondsInput({ value, onChange, width = 64 }: { value: number; onChange: (flicks: number) => void; width?: number }) {
   return <input className="input" type="number" step={0.05} min={0} style={{ width, minWidth: width, flexShrink: 0 }} value={Number(flicksToSeconds(value).toFixed(3))} onChange={(e) => onChange(secondsToFlicks(Math.max(0, Number(e.target.value) || 0)))} />;
 }
 
-function VecInput({ value, onChange, step = 0.1 }: { value: Vec3; onChange: (v: Vec3) => void; step?: number }) {
+export function VecInput({ value, onChange, step = 0.1 }: { value: Vec3; onChange: (v: Vec3) => void; step?: number }) {
   return (
     <>
       {[0, 1, 2].map((i) => (
@@ -104,7 +105,7 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
   const rdLoc: Locator<number> = (p) => { const o = sceneIn(p, scene.id)?.objects.find((x) => x.id === obj.id); return o?.kind === "model" ? o.ragdoll?.strength : undefined; };
 
   return (
-    <Section title="Physics" defaultOpen={!!(rd?.enabled || rb)} remember={`physics:${obj.id}`}>
+    <Section title="Physics" defaultOpen={!!(rd?.enabled || rb || obj.softBody?.enabled)} remember={`physics:${obj.id}`}>
       {humanoid && (
         <Row label="Ragdoll">
           <input type="checkbox" checked={!!rd?.enabled} title="Simulate the character as an active ragdoll (muscles, balance, hit reactions)"
@@ -129,11 +130,13 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
           </select>
         </Row>
       )}
-      {!rd?.enabled && (
+      {!rd?.enabled && !rb && <SoftBodySection obj={obj} scene={scene} asset={asset} sceneTime={sceneTime} apply={apply} />}
+      {!rd?.enabled && !obj.softBody?.enabled && (
         <Row label="Rigid body">
           <input type="checkbox" checked={!!rb} title="Simulate this object as a solid body: falls, collides, gets knocked around"
             onChange={(e) => apply("Rigid body", (o) => {
               if (!e.target.checked) { delete o.rigidBody; return; }
+              if (o.softBody) o.softBody.enabled = false;
               o.rigidBody = { type: "dynamic", shape: "convex", massKg: 10, friction: 0.6, restitution: 0.2, start: 0 };
             })} />
           <span className="muted">{humanoid ? "solid prop (no limbs)" : "prop, debris, projectile…"}</span>

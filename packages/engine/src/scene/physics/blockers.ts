@@ -126,7 +126,7 @@ function wholeShape(R: typeof RAPIER, world: RAPIER.World, node: THREE.Object3D,
 /** Which models become blockers: everything not simulated or a map, unless collision is off. */
 export function blockerModels(models: ModelObject[], modelsCollide: boolean): ModelObject[] {
   if (!modelsCollide) return [];
-  return models.filter((m) => !m.ragdoll?.enabled && !m.rigidBody && !m.isMap && m.collision?.enabled !== false);
+  return models.filter((m) => !m.ragdoll?.enabled && !m.rigidBody && !m.softBody?.enabled && !m.isMap && m.collision?.enabled !== false);
 }
 
 export function buildBlockers(R: typeof RAPIER, world: RAPIER.World, models: ModelObject[], graph: SimGraph, warnings: string[]): Blocker[] {

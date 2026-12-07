@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import type { Flicks, Id, Scene3D } from "@apex/contract";
 import { simulate, type PhysicsBake, type SimGraph } from "./simulate";
+import { deformVertices, softMeshes } from "./softbody";
 
 export interface PhysicsApplier {
   /** Apply baked physics at t; returns true if anything moved. */
@@ -27,9 +28,9 @@ export function physicsSignature(scene: Scene3D): string | null {
   const hit = sigCache.get(scene);
   if (hit !== undefined) return hit;
   const models = scene.objects.filter((o) => o.kind === "model");
-  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody)));
+  const any = models.some((m) => (m.kind === "model" && (m.ragdoll?.enabled || m.rigidBody || m.softBody?.enabled)));
   const sig = any ? JSON.stringify({
-    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible] : null),
+    m: models.map((m) => m.kind === "model" ? [m.id, m.mediaId, m.transform, m.animation, m.poses, m.parentId, m.parentBone, m.ragdoll, m.rigidBody, m.isMap ?? false, m.isMap ? m.visible : null, m.collision ?? null, m.ragdoll || m.rigidBody || m.isMap ? null : m.visible, m.softBody ?? null] : null),
     p: scene.physics ?? null, g: scene.environment.groundPlane.height, ge: scene.environment.groundPlane.enabled, u: scene.unitScale, d: scene.duration,
   }) : null;
   sigCache.set(scene, sig);
@@ -135,6 +136,11 @@ export class PhysicsBakery implements PhysicsApplier {
   }
 
   apply(scene: Scene3D, t: Flicks, roots: (id: Id) => { node: THREE.Object3D; model: THREE.Object3D | null } | null): boolean {
+    // Models that stopped being soft go back to their own shape.
+    for (const [id, model] of this.softModels) {
+      const o = scene.objects.find((x) => x.id === id);
+      if (!o || o.kind !== "model" || !o.softBody?.enabled || roots(id)?.model !== model) { this.restoreSoft(model); this.softModels.delete(id); }
+    }
     if (!physicsSignature(scene)) return false;
     this.status(scene);
     const r = this.entry(scene.id).result; // latest bake (may be one edit behind while re-baking)
@@ -195,6 +201,39 @@ export class PhysicsBakery implements PhysicsApplier {
       node.updateMatrixWorld(true);
       moved = true;
     }
+    for (const [id, tr] of r.softs) {
+      const rt = roots(id);
+      if (!rt?.model) continue;
+      if (t < tr.start) { this.restoreSoft(rt.model); continue; }
+      this.softModels.set(id, rt.model);
+      // Interpolated lattice for this time.
+      const n3 = tr.n * 3; const lat = new Float32Array(n3);
+      for (let j = 0; j < n3; j++) lat[j] = tr.data[i0 * n3 + j]! * (1 - a) + tr.data[i1 * n3 + j]! * a;
+      const meshes = softMeshes(rt.model); const tmp = new THREE.Vector3();
+      for (const b of tr.bindings) {
+        const mesh = meshes[b.mesh]; if (!mesh) continue;
+        const own = this.ownGeometry(mesh); const pos = own.getAttribute("position") as THREE.BufferAttribute;
+        if (pos.count * 8 !== b.idx.length) continue;
+        const world = new Float32Array(pos.count * 3); deformVertices(b, lat, world);
+        mesh.updateWorldMatrix(true, false); const inv = mesh.matrixWorld.clone().invert();
+        for (let v = 0; v < pos.count; v++) { tmp.fromArray(world, v * 3).applyMatrix4(inv); pos.setXYZ(v, tmp.x, tmp.y, tmp.z); }
+        pos.needsUpdate = true; own.computeVertexNormals(); own.computeBoundingSphere(); own.computeBoundingBox();
+        mesh.frustumCulled = false;
+      }
+      moved = true;
+    }
     return moved;
+  }
+
+  /** Soft meshes get their own copy of the geometry (models share cached geometry). */
+  private readonly softModels = new Map<Id, THREE.Object3D>();
+  private readonly softOrig = new WeakMap<THREE.Mesh, { geo: THREE.BufferGeometry; own: THREE.BufferGeometry }>();
+  private ownGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+    let e = this.softOrig.get(mesh);
+    if (!e || mesh.geometry !== e.own) { const own = mesh.geometry.clone(); e = { geo: mesh.geometry, own }; this.softOrig.set(mesh, e); mesh.geometry = own; }
+    return e.own;
+  }
+  private restoreSoft(model: THREE.Object3D): void {
+    for (const mesh of softMeshes(model)) { const e = this.softOrig.get(mesh); if (e && mesh.geometry === e.own) { mesh.geometry = e.geo; this.softOrig.delete(mesh); e.own.dispose(); } }
   }
 }

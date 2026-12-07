@@ -11,7 +11,7 @@
  *    `registerEngineMain()` exported from packages/engine/main.
  */
 import type { Flicks, Rational } from "./time";
-import type {
+import type { SoftPaintChannel,
   Id, MediaAsset, Project, ParamValue, Model3DFormat, Color,
 } from "./project";
 
@@ -232,6 +232,19 @@ export interface SceneViewport {
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
   /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
   setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean> }): void;
+  /**
+   * Property brush: paint soft-body values onto a model (null = stop). While on, the model shows
+   * a heat map, left-drag on it paints (dragging off it still orbits), and each finished stroke
+   * arrives through onPaint with the channel's full maps (store them in softBody.paint).
+   */
+  setPaintMode?(o: { objectId: Id; channel: SoftPaintChannel; value: number; radius: number; strength: number; mode: "paint" | "smooth" | "fill" | "erase" } | null): void;
+  onPaint?(cb: (e: { objectId: Id; channel: SoftPaintChannel; maps: Record<string, string> }) => void): () => void;
+  /**
+   * Throw tool: drag from a model to set how it's thrown (the arrow's length is the speed; with
+   * Shift the drag sets spin instead). null = off. Each release arrives through onThrow.
+   */
+  setThrowMode?(objectId: Id | null): void;
+  onThrow?(cb: (e: { objectId: Id; velocity?: [number, number, number]; spin?: [number, number, number] }) => void): () => void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
   /**
