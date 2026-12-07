@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { prepareCoverings } from "./coverings";
 import {
   composePose, evaluate, flicksToSeconds, invertPose, solveAssembly, type CameraObject, type Flicks, type Id, type LightObject, type MediaAsset, type ModelObject,
   type ObjectWorldPose, type Scene3D, type SceneObject, type Transform3D,
@@ -25,6 +26,8 @@ export interface ModelSource {
 }
 
 interface Live {
+  coverKey?: string;
+  coverings?: import("./coverings").CoveringReport;
   id: Id;
   data: SceneObject;
   node: THREE.Object3D; // container carrying the object's transform
@@ -296,7 +299,8 @@ export class SceneGraph {
 
   private updateModel(l: Live, o: ModelObject, t: Flicks): void {
     const asset = this.models.asset(o.mediaId);
-    if (l.modelMediaId !== o.mediaId) {
+    const coverKey = JSON.stringify(o.coverings ?? {});
+    if (l.modelMediaId !== o.mediaId || (l.model && l.coverKey !== coverKey)) {
       l.model?.removeFromParent();
       delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.mapPosed; delete l.shadowFlags; delete l.asmNodes;
       l.modelMediaId = o.mediaId;
@@ -309,6 +313,8 @@ export class SceneGraph {
       }
       const inst = cloneSkinned(m.root);
       dropBrokenHelpers(inst);
+      // Helmets stay rigid; balaclavas and masks take the face's blend shapes.
+      if (!o.isMap) { l.coverings = prepareCoverings(inst, o.coverings); l.coverKey = coverKey; }
       inst.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
@@ -408,7 +414,7 @@ export class SceneGraph {
       const dict = mesh.morphTargetDictionary, inf = mesh.morphTargetInfluences;
       if (!dict || !inf) return;
       inf.fill(0);
-      if (!o.morphs) return;
+      if (!o.morphs || mesh.userData.apexRigid) return;
       for (const [name, a] of Object.entries(o.morphs)) {
         const i = dict[name];
         if (i !== undefined) inf[i] = Math.max(-1, Math.min(2, evaluate(a, t)));

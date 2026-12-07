@@ -33,3 +33,12 @@ describe("talk motion for faceless characters", () => {
     expect(JSON.stringify(o2.poses.Head.rotation.keyframes.map((k: any) => k.v))).toBe(JSON.stringify(o.poses.Head.rotation.keyframes.map((k: any) => k.v)));
   });
 });
+
+import { coveringByName } from "@apex/contract";
+describe("face coverings", () => {
+  it("classifies hard gear as rigid and fabric as soft", () => {
+    for (const n of ["Helmet", "MK_Helmet_LOD0", "Visor_Glass", "GasMask", "Respirator", "faceplate", "Armor_Chest"]) expect(coveringByName(n), n).toBe("rigid");
+    for (const n of ["Balaclava", "ski_mask", "Shemagh", "NeckGaiter", "Scarf_01", "Beard"]) expect(coveringByName(n), n).toBe("soft");
+    expect(coveringByName("Body")).toBeNull(); expect(coveringByName("Eye_L")).toBeNull();
+  });
+});

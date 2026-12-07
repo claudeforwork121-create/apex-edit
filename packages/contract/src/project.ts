@@ -385,6 +385,12 @@ export interface ModelObject extends SceneObjectBase {
   /** Which detected speaker (index into the voice clip's `MediaAsset.speakers.names`) this character voices; lip-sync follows only their lines. */
   speaker?: number;
   /**
+   * How a mesh covering the face behaves (by part name; default comes from `coveringByName`).
+   * "rigid" (helmets, visors, metal) never deforms with the face and rides the head; "soft"
+   * (balaclavas, ski masks, scarves) gets the face's blend shapes transferred so it moves like skin.
+   */
+  coverings?: Record<string, "rigid" | "soft">;
+  /**
    * Level geometry from the map library (terrain, buildings): static, never posed or animated,
    * the surface that "Snap to ground" lands objects on. The engine may skip per-frame pose work
    * and build raycast acceleration for it. In the physics bake it is a fixed triangle-mesh
@@ -627,4 +633,12 @@ export interface Project {
   parts?: import("./cad").PartDoc[];
   /** CAD assemblies of Part Studio instances joined by mates (see assembly.ts). */
   assemblies?: import("./assembly").AssemblyDoc[];
+}
+
+/** Default covering behaviour from a part name: fabric follows the face, hard gear stays rigid; null = not a covering. */
+export function coveringByName(name: string): "rigid" | "soft" | null {
+  const n = name.toLowerCase();
+  if (/(balaclava|ski.?mask|face.?mask|neck.?gaiter|gaiter|scarf|shemagh|keffiyeh|bandana|snood|hood|cloth|fabric|knit|wool|beanie|veil|beard|moustache|mustache|eyebrow)/.test(n)) return "soft";
+  if (/(helmet|helm|visor|faceplate|face.?plate|goggle|nvg|night.?vision|gas.?mask|respirator|armou?r|plate|metal|steel|glass|lens|shield|mandible|cowl)/.test(n)) return "rigid";
+  return null;
 }

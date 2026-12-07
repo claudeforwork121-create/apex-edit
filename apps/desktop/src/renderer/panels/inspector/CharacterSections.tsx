@@ -5,6 +5,7 @@
  */
 import { useMemo, useState } from "react";
 import type { MediaAsset, ModelObject, Project, Scene3D, Vec3, Clip } from "@apex/contract";
+import { coveringByName } from "@apex/contract";
 import { evaluate, frameDuration, constant } from "@apex/contract";
 import { useEditor, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
@@ -105,6 +106,11 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
   const morphs = asset?.model?.morphTargets ?? [];
   const bones = (asset?.model?.bones ?? []).map((b) => b.name);
   const target = lipSyncTarget(morphs, bones.length ? bones : (asset?.model?.parts ?? []).map((p) => p.name));
+  const partNames = (asset?.model?.parts ?? []).map((p) => p.name);
+  const coverOf = (n: string) => obj.coverings?.[n] ?? coveringByName(n);
+  const coverParts = partNames.filter((n) => coverOf(n) || obj.coverings?.[n]);
+  // A hard helmet or mask over the face hides the mouth: perform the line with the head as well.
+  const hardFace = partNames.some((n) => /(helmet|visor|face.?plate|gas.?mask|respirator)/i.test(n) && coverOf(n) === "rigid");
   // Audio clips that play while this scene is on the timeline.
   const sceneClips = seq.videoTracks.flatMap((tr) => tr.clips).filter((c): c is Clip & { type: "scene3d" } => c.type === "scene3d" && c.sceneId === scene.id);
   const audioClips = seq.audioTracks.flatMap((tr) => tr.clips).filter((c): c is Clip & { type: "media" } => c.type === "media" && sceneClips.some((s) => c.start < s.start + s.duration && c.start + c.duration > s.start));
@@ -145,6 +151,12 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           const o = objIn(d, scene.id, obj.id);
           if (o?.kind !== "model") return;
           n = applyVisemes(o, curves, (i) => sceneTimeOf(frameSrc(i)));
+          if (hardFace) {
+            const tb = talkBones(bones); const env = new Float32Array(curves.values().next().value?.length ?? 0);
+            for (const c of curves.values()) for (let i = 0; i < env.length; i++) env[i] = Math.max(env[i]!, c[i]!);
+            let seed = 7; for (const ch of obj.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+            if (tb) n += applyTalkMotion(o, tb, env, BPS, (i) => sceneTimeOf(frameSrc(i)), seed);
+          }
         });
         st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes on ${curves.size} mouth shapes${who ? ` (${who}'s lines only)` : ""}` : who ? `${who} doesn't speak in that clip` : "No speech found in that clip",
           rig.family === "arkit" ? "Vowels, s/f and m/b/p shapes from the speech, on the ARKit mouth blend shapes." : "Vowels, s/f and m/b/p shapes from the speech, on the model's viseme blend shapes.");
@@ -202,6 +214,29 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
           {audioClips.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </Row>
+      {coverParts.length > 0 && (
+        <div className="cover-list" data-testid="coverings">
+          <div className="muted" style={{ fontSize: 11, margin: "6px 0 2px" }}>Face coverings: rigid gear (helmets, visors, metal) never bends with the face; soft gear (balaclavas, ski masks, scarves) moves like skin.{hardFace ? " A hard helmet hides the mouth, so lip-sync also moves the head." : ""}</div>
+          {coverParts.map((n) => (
+            <Row key={n} label={n}>
+              <select className="input" style={{ flex: 1 }} value={obj.coverings?.[n] ?? "auto"} title={`Auto: ${coveringByName(n) ?? "not a covering"}`}
+                onChange={(e) => apply(`Covering: ${n}`, (o) => { const v = e.target.value; o.coverings ??= {}; if (v === "auto") delete o.coverings[n]; else o.coverings[n] = v as "rigid" | "soft"; })}>
+                <option value="auto">Auto ({coveringByName(n) === "soft" ? "soft" : "rigid"})</option>
+                <option value="rigid">Rigid (helmet, metal)</option>
+                <option value="soft">Soft (fabric, follows face)</option>
+              </select>
+            </Row>
+          ))}
+        </div>
+      )}
+      {partNames.length > 0 && morphs.length > 0 && (
+        <Row label="Covering">
+          <select className="input" style={{ flex: 1 }} value="" title="Mark another part as a face covering" onChange={(e) => { const n = e.target.value; if (n) apply(`Covering: ${n}`, (o) => { (o.coverings ??= {})[n] = "soft"; }); }}>
+            <option value="">Mark a part as a face covering…</option>
+            {partNames.filter((n) => !coverParts.includes(n)).slice(0, 200).map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </Row>
+      )}
       {!morphs.length && target?.kind === "head" && <div className="muted" style={{ fontSize: 11 }}>No face shapes on this model, so lip-sync moves the head in time with the voice; body-language presets below help sell emotion. If the model should have a face rig, import its original file: converted downloads (Sketchfab's glTF/GLB, for example) often drop blend shapes, while the original FBX keeps them.</div>}
       {morphs.length > 0 && (
         <>
