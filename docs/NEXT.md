@@ -124,6 +124,11 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
+7. Apex Academy (Charles, Dec 6, approved "go"; basic to pro). Suggested owner: UI account (built Ask Apex); if unclaimed when 6 is done, the engine account takes it.
+   - In-app guided track of 3–5 min lessons. Each opens a prepared practice project; a coach card gives one step at a time and checks the real project state (e.g. "clip cut at 2.0 s", "keyframe on Scale"), hints when stuck, saves progress, ends with a challenge.
+   - Ties into Ask Apex: lessons link its articles; Ask Apex offers the matching lesson.
+   - Curriculum: 1 interface + shortcuts · 2 import, bins, proxies · 3 cutting (ripple/roll/slip/slide, J/K/L) · 4 multicam + nesting · 5 audio (mixer, rubber bands, sync) · 6 titles + captions · 7 keyframes + graph editor · 8 effects, masks, looks · 9 speed ramps + motion blur · 10 3D scenes, maps, cameras · 11 characters (posing, ragdolls, lip-sync) · 12 CAD Part Studio · 13 export + delivery · 14 capstone edit in the REFERENCE-STYLE look.
+   - Also a written handbook version (doc) of the same curriculum.
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
