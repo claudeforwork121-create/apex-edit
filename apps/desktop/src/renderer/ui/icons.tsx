@@ -60,6 +60,7 @@ const P: Record<string, ReactElement> = {
   graph: <><path d="M3 3v18h18" /><path d="M6 16c3 0 4-9 7-9s3 6 7 6" /></>,
   dope: <><path d="M3 6h18M3 12h18M3 18h18" /><path d="M7 4l2 2-2 2-2-2zM15 10l2 2-2 2-2-2zM11 16l2 2-2 2-2-2z" fill="currentColor" /></>,
   scope: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M6 15l3-4 3 2 3-6 3 5" /></>,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   map: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
   ground: <><path d="M12 3v11" /><path d="M8 10l4 4 4-4" /><path d="M3 19h18" /><path d="M5 21h2M11 21h2M17 21h2" /></>,
