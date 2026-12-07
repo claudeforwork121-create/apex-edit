@@ -9,6 +9,7 @@ import { engine } from "../../engine";
 import { addModelToScene } from "../../commands";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
+import { BADGER_REFERENCE, namesItem, type ReferenceItem } from "../../model/badger-reference";
 import {
   ALLOWED_LICENSES, ASSET_CATEGORIES, assetFolderName, minFacesFor, creditsText, filterAssets, manifestFor, mergeResults, parseSketchfabModel,
   type AssetEntry, type AssetManifest, type SketchfabResult,
@@ -19,7 +20,8 @@ const groups = [...new Set(ASSET_CATEGORIES.map((c) => c.group))];
 const kFaces = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
-  const [mode, setMode] = useState<"library" | "find">(() => (localStorage.getItem("assetsMode") === "find" ? "find" : "library"));
+  const [mode, setMode] = useState<"library" | "find" | "reference">(() => { const m = localStorage.getItem("assetsMode"); return m === "find" || m === "reference" ? m : "library"; });
+  const [refItem, setRefItem] = useState<ReferenceItem | null>(null);
   useEffect(() => { try { localStorage.setItem("assetsMode", mode); } catch { /* storage off */ } }, [mode]);
   const [library, setLibrary] = useState<AssetEntry[]>([]);
   // Ask Apex "Find helicopters" etc.: jump to the Find view on that category.
@@ -74,11 +76,14 @@ export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
       </div>
       <div className="assets-modes">
         <button className={`chip ${mode === "library" ? "active" : ""}`} data-testid="assets-mode-library" onClick={() => setMode("library")}>My assets ({library.length})</button>
-        <button className={`chip ${mode === "find" ? "active" : ""}`} data-testid="assets-mode-find" onClick={() => setMode("find")}>Find on Sketchfab</button>
+        <button className={`chip ${mode === "find" ? "active" : ""}`} data-testid="assets-mode-find" onClick={() => { setRefItem(null); setMode("find"); }}>Find on Sketchfab</button>
+        <button className={`chip ${mode === "reference" ? "active" : ""}`} data-testid="assets-mode-reference" onClick={() => setMode("reference")} title="Recognisable military items seen in TheRussianBadger's most-viewed videos">Reference list</button>
       </div>
-      {mode === "library"
+      {mode === "reference"
+        ? <ReferenceView onPick={(it) => { setRefItem(it); setFindKey((k) => k + 1); setMode("find"); }} />
+        : mode === "library"
         ? <LibraryView library={library} canAdd={!!scene} onAdd={addToScene} onFind={() => setMode("find")} />
-        : <FindView key={findKey} library={library} onDownloaded={async (dir) => { await rescan(); const fresh = (await window.apex.scanAssets?.())?.find((x) => x.dir === dir); if (fresh?.modelPath && scene) { try { await addToScene({ ...(JSON.parse(fresh.manifest) as AssetManifest), dir, modelPath: fresh.modelPath, thumbnail: fresh.thumbnail }); } catch { /* reported */ } } }} />}
+        : <FindView key={findKey} reference={refItem} library={library} onDownloaded={async (dir) => { await rescan(); const fresh = (await window.apex.scanAssets?.())?.find((x) => x.dir === dir); if (fresh?.modelPath && scene) { try { await addToScene({ ...(JSON.parse(fresh.manifest) as AssetManifest), dir, modelPath: fresh.modelPath, thumbnail: fresh.thumbnail }); } catch { /* reported */ } } }} />}
     </div>
   );
 }
@@ -142,11 +147,11 @@ function LibraryView({ library, canAdd, onAdd, onFind }: { library: AssetEntry[]
   );
 }
 
-function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownloaded: (dir: string) => Promise<void> }) {
+function FindView({ library, onDownloaded, reference }: { library: AssetEntry[]; onDownloaded: (dir: string) => Promise<void>; reference?: ReferenceItem | null }) {
   const [hasToken, setHasToken] = useState<boolean | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
-  const [cat, setCat] = useState(() => localStorage.getItem("assetsCategory") ?? "rifles");
-  const [q, setQ] = useState("");
+  const [cat, setCat] = useState(() => reference?.category || localStorage.getItem("assetsCategory") || "rifles");
+  const [q, setQ] = useState(reference?.q ?? "");
   const [sort, setSort] = useState<"likes" | "staff" | "newest">("likes");
   const [licences, setLicences] = useState<("by" | "cc0")[]>(["by", "cc0"]);
   // Realistic only (default on): hides stylised, low-poly, toy and sci-fi/fantasy models and anything too crude for its category.
@@ -174,10 +179,12 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
     try {
       const query = q.trim() ? q.trim() : category.q;
       const pages = await Promise.all(licences.filter((l) => !more || cursors[l]).map(async (license) => {
-        const minFaces = realistic ? minFacesFor(category) : undefined;
+        const minFaces = realistic ? (reference && q.trim() === reference.q ? reference.minFaces : minFacesFor(category)) : undefined;
         const r = await window.apex.sketchfabSearch!({ q: query, category: q.trim() ? undefined : category.sketchfabCategory, license, sort, cursor: more ? cursors[license] : null, minFaces });
         const parsed = r.results.map((x) => parseSketchfabModel(x, license, minFaces ? { minFaces } : undefined));
-        return { license, next: r.next, list: parsed.filter((x): x is SketchfabResult => !!x), dropped: parsed.filter((x) => !x).length };
+        // A reference item must actually be named (a "T-90" search shouldn't show a T-72).
+        const named = parsed.map((x) => (x && reference && q.trim() === reference.q && !namesItem(x.text ?? x.name, reference.q) ? null : x));
+        return { license, next: r.next, list: named.filter((x): x is SketchfabResult => !!x), dropped: named.filter((x) => !x).length };
       }));
       if (id !== reqId.current) return;
       const merged = mergeResults(pages.map((p) => p.list), sort);
@@ -291,3 +298,33 @@ function FindView({ library, onDownloaded }: { library: AssetEntry[]; onDownload
     </>
   );
 }
+
+function ReferenceView({ onPick }: { onPick: (it: ReferenceItem) => void }) {
+  const [q, setQ] = useState("");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = BADGER_REFERENCE.filter((it) => words.every((w) => `${it.name} ${it.q}`.toLowerCase().includes(w)));
+  const groupOf = (it: ReferenceItem) => ASSET_CATEGORIES.find((c) => c.id === it.category)?.label ?? it.category;
+  const groupsShown = [...new Set(shown.map(groupOf))];
+  return (
+    <>
+      <div className="bin-toolbar"><input className="input" placeholder="Search the reference list" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} /></div>
+      <div className="muted assets-note" style={{ padding: "0 8px 6px" }}>{BADGER_REFERENCE.length} recognisable vehicles, aircraft, weapons, gear and props from TheRussianBadger's most-viewed videos. Click one to find realistic free models of it.</div>
+      <div className="panel-body">
+        {groupsShown.map((g) => (
+          <div key={g} className="ref-group">
+            <div className="ref-head">{g}</div>
+            {shown.filter((it) => groupOf(it) === g).map((it) => (
+              <button key={it.name} className="ref-item" data-testid="reference-item" onClick={() => onPick(it)}
+                title={it.verified ? `Realistic free models found (checked Dec 7, 2026)` : "No realistic free model found yet; search anyway"}>
+                <span className="nm">{it.name}</span><span className="spacer" />
+                <span className={`ref-badge ${it.verified ? "ok" : "none"}`}>{it.verified ? "Models found" : "None yet"}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {!shown.length && <div className="empty-state">Nothing matches.</div>}
+      </div>
+    </>
+  );
+}
+

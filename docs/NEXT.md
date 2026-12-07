@@ -129,6 +129,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - expression presets for emotion on unmasked models
 6. CAD phase 3 (assemblies v1 done, see Done): closed-loop solving (four-bar linkages), cylindrical/planar/ball mates, drag a mated part to change its value in the view, subassemblies, an Academy lesson on assemblies.
 7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
+5c. Badger-style compositing (from docs/research/badger-analysis.md, Dec 7): text behind the subject (matte from 3D character alpha or person segmentation on footage); sticker/glow outline around a subject with a tracked name label; "Screen" 3D prop that shows any image/clip (signs in hands, TVs, phones, whiteboards), attachable to a bone; list-card, GOOD/BAD NEWS split-card, strike-through and date-label templates; PIP-with-border preset; "pose per beat" (stepped whole-pose keys on markers).
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`

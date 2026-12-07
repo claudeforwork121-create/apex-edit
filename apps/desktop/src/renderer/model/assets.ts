@@ -98,6 +98,8 @@ export interface SketchfabResult {
   staffPick: boolean;
   animated: boolean;
   rigged: boolean;
+  /** Name + tags, for checking the model really is the item searched for. */
+  text?: string;
 }
 
 /** Raw search/model JSON → a result we show, or null if it should be hidden. */
@@ -135,6 +137,7 @@ export function parseSketchfabModel(raw: unknown, licenseHint?: string, realisti
     staffPick: !!m.staffpickedAt,
     animated: (m.animationCount ?? 0) > 0,
     rigged: !!m.isRigged,
+    text: `${m.name} ${tags}`,
   };
 }
 
