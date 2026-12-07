@@ -3,7 +3,7 @@
  * reactions, cartoon launches), rigid-body props, and the scene's hits and
  * explosions. The engine bakes the simulation whenever any of this changes.
  */
-import type {
+import type { CollisionShape,
   MediaAsset, ModelObject, PhysicsBehaviour, Project, RagdollPhysics, RigidBodyPhysics, Scene3D, ScenePhysicsEvent, Vec3,
 } from "@apex/contract";
 import { constant, evaluate, flicksToSeconds, secondsToFlicks } from "@apex/contract";
@@ -118,6 +118,17 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
           <span className="muted">active ragdoll</span>
         </Row>
       )}
+      {!rd?.enabled && !rb && (
+        <Row label="Collides">
+          <input type="checkbox" checked={obj.collision?.enabled !== false} title="Other models stop at this one when dragged or posed, and simulated objects bounce off it"
+            onChange={(e) => apply("Collides", (o) => { o.collision = { enabled: e.target.checked, shape: o.collision?.shape ?? "auto" }; })} />
+          <select className="input" style={{ flex: 1 }} disabled={obj.collision?.enabled === false} value={obj.collision?.shape ?? "auto"} title="Collision shape"
+            onChange={(e) => apply("Collision shape", (o) => { o.collision = { enabled: o.collision?.enabled ?? true, shape: e.target.value as CollisionShape }; })}>
+            <option value="auto">Auto (bones for characters)</option><option value="bones">Capsules on bones</option><option value="convex">Convex hull</option>
+            <option value="mesh">Exact mesh</option><option value="box">Box</option><option value="sphere">Sphere</option><option value="capsule">Capsule</option>
+          </select>
+        </Row>
+      )}
       {!rd?.enabled && (
         <Row label="Rigid body">
           <input type="checkbox" checked={!!rb} title="Simulate this object as a solid body: falls, collides, gets knocked around"
@@ -226,6 +237,11 @@ export function ScenePhysicsSection({ scene, ctx }: { scene: Scene3D; ctx: PropC
   return (
     <Section title={`Physics${events.length ? ` (${events.length})` : ""}`} defaultOpen={any} remember={`scene-physics:${scene.id}`}>
       {!any && <div className="muted" style={{ fontSize: 11 }}>Turn on Ragdoll or Rigid body on a model (Inspector → Physics), then add hits and explosions here.</div>}
+      <Row label="Models collide">
+        <input type="checkbox" checked={scene.physics?.modelsCollide !== false} title="Dragged and posed models stop at contact (hold Alt to pass through); simulated objects bounce off every model"
+          onChange={(e) => applyScene(scene.id, "Models collide", (s) => { s.physics ??= { gravity: [0, -9.81, 0], events: [] }; if (e.target.checked) delete s.physics.modelsCollide; else s.physics.modelsCollide = false; })} />
+        <span className="muted">hold Alt while dragging to pass through</span>
+      </Row>
       <Row label="Gravity"><VecInput value={gravity} onChange={(g) => applyScene(scene.id, "Gravity", (s) => { s.physics ??= { gravity: [0, -9.81, 0], events: [] }; s.physics.gravity = g; })} /> <span className="muted">m/s²</span></Row>
       {events.map((e) => {
         const target = targets.find((t) => t.id === e.objectId) ?? scene.objects.find((o) => o.id === e.objectId);

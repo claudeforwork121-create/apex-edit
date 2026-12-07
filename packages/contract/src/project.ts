@@ -436,6 +436,22 @@ export interface ModelObject extends SceneObjectBase {
   ragdoll?: RagdollPhysics;
   /** Rigid-body physics for props (dropped weapons, debris). */
   rigidBody?: RigidBodyPhysics;
+  /**
+   * How this model collides with other models (absent = collides, shape "auto"). While dragging
+   * in the viewport it stops at contact; in the physics bake a model that isn't simulated is a
+   * moving collider that follows its animation and poses.
+   */
+  collision?: ModelCollision;
+}
+
+/**
+ * "auto": capsules on the bones for rigged characters, the convex hull for anything else;
+ * "bones": capsules on the bones; the others fit one shape to the whole model.
+ */
+export type CollisionShape = "auto" | "bones" | "box" | "sphere" | "capsule" | "convex" | "mesh";
+export interface ModelCollision {
+  enabled: boolean;
+  shape: CollisionShape;
 }
 
 /* ---------------------------- 3D physics ---------------------------- */
@@ -612,6 +628,8 @@ export interface Scene3D {
     /** m/s² (converted to scene units with unitScale). Default [0, -9.81, 0]. */
     gravity: Vec3;
     events: ScenePhysicsEvent[];
+    /** Models collide with each other (viewport drags and the physics bake). Default true. */
+    modelsCollide?: boolean;
   };
 }
 

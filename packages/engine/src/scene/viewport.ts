@@ -6,6 +6,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { beginDrag, dragJoint, isPinned, skeletonRoot, type DragState } from "./ik";
 import { JointLimits } from "./joint-limits";
+import { DragContact, capsuleHitsSolid, snapshotSolid, type Solid } from "./collide";
+import { boneRadii, boneSegment } from "./physics/blockers";
 import { evaluate } from "@apex/contract";
 import type { Flicks, GizmoMode, Id, ObjectWorldPose, Project, SceneViewport, ViewportShading } from "@apex/contract";
 import { applyRenderSettings, fitCamera, focalFromFov, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
@@ -58,15 +60,21 @@ export class SceneViewportImpl implements SceneViewport {
       const on = Boolean((e as unknown as { value: boolean }).value);
       if (on && this.gizmo.object) { this.gizmo.object.userData.apexDragStart = this.gizmo.object.quaternion.clone(); if (this.bone) this.bone.base = null; }
       if (on && this.gizmo.object === this.ikHandle) this.startIk();
+      else if (on && this.gizmo.object && this.graph.objectIdOf(this.gizmo.object) && !(this.gizmo.object as THREE.Bone).isBone) this.startContact(this.gizmo.object);
       else if (on && this.bone && (this.gizmo.object as THREE.Bone | null)?.isBone) {
         const b = this.gizmo.object as THREE.Bone; const hips = skeletonRoot(b);
         this.fkLimits = this.useLimits ? new JointLimits(hips, new Map([...this.restMap(hips)].map(([k, v]) => [k, v.q]))) : null;
-      } else if (!on) this.fkLimits = null;
+      } else if (!on) { this.fkLimits = null; this.contact = null; }
       this.orbit.enabled = !on;
       if (this.dragging && !on) this.emitTransform(true);
       this.dragging = on;
     });
-    this.gizmo.addEventListener("objectChange", () => { this.emitTransform(false); this.requestRender(); });
+    this.gizmo.addEventListener("objectChange", () => {
+      // Stop at contact with other models (hold Alt to pass through).
+      if (this.contact && !this.altHeld) this.contact.resolve();
+      this.emitTransform(false); this.requestRender();
+    });
+    window.addEventListener("keydown", this.onAltKey); window.addEventListener("keyup", this.onAltKey); window.addEventListener("blur", this.onBlurAlt);
     this.gizmo.addEventListener("change", () => this.requestRender());
     this.grid = new THREE.GridHelper(20, 20, 0x6a6a6a, 0x3a3a3a);
     this.grid.userData.apexHelper = true;
@@ -114,6 +122,32 @@ export class SceneViewportImpl implements SceneViewport {
 
   onBoneSelect(cb: (objectId: Id, bone: string) => void): () => void { this.boneSelectCbs.add(cb); return () => { this.boneSelectCbs.delete(cb); }; }
 
+  /* ---------------- contact while dragging ---------------- */
+
+  private contact: DragContact | null = null;
+  private altHeld = false;
+  private readonly onAltKey = (e: KeyboardEvent): void => { this.altHeld = e.altKey; };
+  private readonly onBlurAlt = (): void => { this.altHeld = false; };
+
+  private startContact(node: THREE.Object3D): void {
+    this.contact = null;
+    const scene = this.project()?.scenes.find((s) => s.id === this.sceneId);
+    if (!scene || scene.physics?.modelsCollide === false) return;
+    const id = this.graph.objectIdOf(node); const me = scene.objects.find((o) => o.id === id);
+    if (!me || me.kind !== "model" || me.collision?.enabled === false) return;
+    const vis = (m: THREE.Mesh) => this.visibleInScene(m, true);
+    const self = snapshotSolid(me.id, node, vis); if (!self) return;
+    const related = (o: THREE.Object3D) => { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (x === node) return true; for (let x: THREE.Object3D | null = node; x; x = x.parent) if (x === o) return true; return false; };
+    const others: Solid[] = [];
+    for (const o of scene.objects) {
+      if (o.kind !== "model" || o.id === me.id || o.collision?.enabled === false) continue;
+      const n = this.graph.objectNode(o.id); if (!n || !this.visibleInScene(n) || related(n)) continue;
+      const sd = snapshotSolid(o.id, n, vis); if (sd) others.push(sd);
+    }
+    const gp = scene.environment.groundPlane;
+    this.contact = new DragContact(self, others, gp.enabled ? gp.height : null);
+  }
+
   /* ---------------- pull/push posing (IK) ---------------- */
 
   private readonly ikHandle = new THREE.Object3D();
@@ -142,7 +176,7 @@ export class SceneViewportImpl implements SceneViewport {
     });
     return base;
   }
-  private ik: { st: DragState; bone: THREE.Bone; base: Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }> } | null = null;
+  private ik: { st: DragState; bone: THREE.Bone; base: Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }>; touched: Set<THREE.Bone> } | null = null;
 
   /** At the start of a move drag: remember every bone's pose without its override, and pin the feet. */
   private startIk(): void {
@@ -150,14 +184,63 @@ export class SceneViewportImpl implements SceneViewport {
     if (!n || !(n as THREE.Bone).isBone) { this.ik = null; return; }
     const base = this.restMap(skeletonRoot(n as THREE.Bone));
     const st = beginDrag(n as THREE.Bone, { pinFeet: this.pinFeet, limits: this.useLimits, rest: new Map([...base].map(([k, v]) => [k, v.q])), pins: this.pins });
-    this.ik = { st, bone: n as THREE.Bone, base };
+    this.ik = { st, bone: n as THREE.Bone, base, touched: new Set() };
+    this.ikContact = this.altHeld ? null : this.poseContact(n as THREE.Bone);
+  }
+
+  /** Other models (and the floor) a pose drag must not push this character's limbs into. */
+  private ikContact: { radii: Map<THREE.Bone, number>; others: Solid[]; ground: number | null; skip: Set<THREE.Bone>; last: THREE.Vector3 } | null = null;
+  private poseContact(bone: THREE.Bone): typeof this.ikContact {
+    const scene = this.project()?.scenes.find((s) => s.id === this.sceneId);
+    if (!scene || scene.physics?.modelsCollide === false || !this.bone) return null;
+    const me = scene.objects.find((o) => o.id === this.bone!.objectId); const root = this.graph.objectNode(this.bone.objectId);
+    if (!me || me.kind !== "model" || me.collision?.enabled === false || !root) return null;
+    const radii = boneRadii(root); if (!radii.size) return null;
+    const vis = (m: THREE.Mesh) => this.visibleInScene(m, true); const others: Solid[] = [];
+    for (const o of scene.objects) {
+      if (o.kind !== "model" || o.id === me.id || o.collision?.enabled === false) continue;
+      const n = this.graph.objectNode(o.id); if (!n || !this.visibleInScene(n)) continue;
+      let inside = false; for (let x: THREE.Object3D | null = n; x; x = x.parent) if (x === root) inside = true; if (inside) continue;
+      const sd = snapshotSolid(o.id, n, vis); if (sd) others.push(sd);
+    }
+    const gp = scene.environment.groundPlane;
+    const c = { radii, others, ground: gp.enabled ? gp.height : null, skip: new Set<THREE.Bone>(), last: bone.getWorldPosition(new THREE.Vector3()) };
+    // Limbs already touching something when the drag starts (feet on the floor) are left alone.
+    for (const b of radii.keys()) if (this.boneTouches(b, c)) c.skip.add(b);
+    return c;
+  }
+  private boneTouches(b: THREE.Bone, c: NonNullable<typeof this.ikContact>): boolean {
+    const r = c.radii.get(b)!; const [a, e] = boneSegment(b);
+    if (c.ground !== null && Math.min(a.y, e.y) - r < c.ground) return true;
+    return c.others.some((s) => capsuleHitsSolid(a, e, r, s));
+  }
+  private poseTouches(c: NonNullable<typeof this.ikContact>): boolean {
+    for (const b of c.radii.keys()) if (!c.skip.has(b) && this.boneTouches(b, c)) return true;
+    return false;
   }
 
   private emitIk(final: boolean): void {
     if (!this.ik || !this.bone) { if (final) this.ik = null; return; }
-    const { changed, hipsMoved } = dragJoint(this.ik.bone, this.ikHandle.getWorldPosition(new THREE.Vector3()), this.ik.st);
+    const target = this.ikHandle.getWorldPosition(new THREE.Vector3());
+    const skel: THREE.Bone[] = []; this.ik.st.hips.traverse((o) => { if ((o as THREE.Bone).isBone) skel.push(o as THREE.Bone); });
+    const save = () => ({ q: skel.map((b) => b.quaternion.clone()), p: this.ik!.st.hips.position.clone() });
+    const load = (s: { q: THREE.Quaternion[]; p: THREE.Vector3 }) => { skel.forEach((b, i) => b.quaternion.copy(s.q[i]!)); this.ik!.st.hips.position.copy(s.p); this.ik!.st.hips.updateMatrixWorld(true); };
+    const before = save();
+    let { changed, hipsMoved } = dragJoint(this.ik.bone, target, this.ik.st);
+    const c = this.altHeld ? null : this.ikContact;
+    if (c && this.poseTouches(c)) {
+      // Stop the limb where it meets another model or the floor (furthest contact-free point).
+      let lo = 0, hi = 1, good = before;
+      for (let i = 0; i < 8; i++) {
+        const m = (lo + hi) / 2; load(before); const r = dragJoint(this.ik.bone, c.last.clone().lerp(target, m), this.ik.st);
+        r.changed.forEach((b) => changed.add(b)); hipsMoved ||= r.hipsMoved;
+        if (this.poseTouches(c)) hi = m; else { lo = m; good = save(); }
+      }
+      load(good); c.last.lerp(target, lo);
+    } else if (c) c.last.copy(target);
+    changed.forEach((b) => this.ik!.touched.add(b)); if (hipsMoved) this.ik.touched.add(this.ik.st.hips);
     const bones: { bone: string; rotation: [number, number, number]; position?: [number, number, number] }[] = [];
-    const all = new Set<THREE.Bone>(changed); if (hipsMoved) all.add(this.ik.st.hips);
+    const all = this.ik.touched; hipsMoved = this.ik.st.hips.position.distanceToSquared(this.ik.base.get(this.ik.st.hips)?.p ?? this.ik.st.hips.position) > 1e-12;
     for (const b of all) {
       const base = this.ik.base.get(b); if (!base) continue;
       const e = new THREE.Euler().setFromQuaternion(base.q.clone().invert().multiply(b.quaternion), "XYZ");
@@ -334,6 +417,7 @@ export class SceneViewportImpl implements SceneViewport {
   }
 
   dispose(): void {
+    window.removeEventListener("keydown", this.onAltKey); window.removeEventListener("keyup", this.onAltKey); window.removeEventListener("blur", this.onBlurAlt);
     if (this.disposed) return;
     this.disposed = true;
     if (this.raf) cancelAnimationFrame(this.raf);

@@ -22,6 +22,7 @@ import * as THREE from "three";
 import { FLICKS_PER_SECOND, evaluate, type Flicks, type Id, type ModelObject, type PhysicsBehaviour, type Scene3D, type ScenePhysicsEvent } from "@apex/contract";
 import { mapHumanoid, SEGMENTS, type Role, type SegmentId, type SegmentSpec } from "./humanoid";
 import { buildMapColliders, driveMapMovers, makeGroundQuery, type GroundQuery } from "./map-colliders";
+import { blockerModels, buildBlockers, driveBlockers } from "./blockers";
 
 export const SIM_HZ = 240;
 export const BAKE_HZ = 120;
@@ -289,6 +290,8 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
         characters.push(c);
       }
     });
+    // Everything else in the scene collides too, following its animation and poses.
+    const blockers = buildBlockers(R, world, blockerModels(models, scene.physics?.modelsCollide !== false), graph, warnings);
     const props: Prop[] = [];
     for (const m of propObjs) {
       const p = buildProp(R, world, m, graph, prevPoses, dtPrev, t0, firstHit(m.id));
@@ -307,13 +310,14 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     const propByCollider = new Map<number, Prop>();
     for (const p of props) for (let k = 0; k < p.body.numColliders(); k++) propByCollider.set(p.body.collider(k).handle, p);
     const lastImpact = new Map<string, number>();
-    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic);
+    const needsAnim = () => maps.movers.length > 0 || characters.some((c) => !c.dynamic || usesAnimation(c)) || props.some((p) => p.type === "kinematic" || !p.dynamic) || blockers.length > 0;
     let ev = 0;
     for (let i = 0; i <= steps; i++) {
       const t = t0 + i * STEP_FLICKS;
       const tSec = t / FLICKS_PER_SECOND;
       if (i > 0 && needsAnim()) graph.update(t);
       if (i > 0) driveMapMovers(maps.movers);
+      if (i > 0) driveBlockers(blockers);
       readStates(characters);
       for (const c of characters) {
         const pv = c.byId.get("pelvis")!;
