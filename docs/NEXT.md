@@ -121,13 +121,14 @@ A live session and the 6-hourly check-ins both work from this queue. Before star
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
-2. Character animation, part 2: spectral visemes done (see Done). Left: test on Charles's face-rig model when he attaches it.
+2. Character animation, part 2: spectral visemes done (see Done). Verified Dec 7 on three rig families without his model (ARKit facecap, Ready Player Me/Oculus visemes, VRM 1.0/VRoid; `e2e-visemes.ts?model=`). Left: a final check on Charles's own face rig when he attaches it.
    Original brief (Dec 6):
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 6. CAD phase 3 (more mates, closed loops and the Academy lesson done, see Done). Left: drag a mated part in the view to change its mate values (solve for the drag target through the same loop solver), subassemblies (an assembly inserted as an instance), gear/rack and screw relations between mates.
 7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
+5c. Badger-style compositing (from docs/research/badger-analysis.md, Dec 7): text behind the subject (matte from 3D character alpha or person segmentation on footage); sticker/glow outline around a subject with a tracked name label; "Screen" 3D prop that shows any image/clip (signs in hands, TVs, phones, whiteboards), attachable to a bone; list-card, GOOD/BAD NEWS split-card, strike-through and date-label templates; PIP-with-border preset; "pose per beat" (stepped whole-pose keys on markers).
 
 ## How to verify before pushing
 - `npm run typecheck && npx vitest run`
