@@ -209,6 +209,125 @@ export function applyLipSync(o: ModelObject, target: LipSyncTarget, env: Float32
   return keys.length;
 }
 
+/* -------------------- talk motion (helmets, masks, no face) -------------------- */
+
+export interface TalkBones { head: string; neck?: string; chest?: string }
+
+/** Head, neck and upper-chest bones for talk motion (Mixamo, Unreal, VRM, Blender rigify names). */
+export function talkBones(bones: string[]): TalkBones | null {
+  const c = (b: string) => canonicalBone(b);
+  const head = bones.find((b) => /^head$/i.test(c(b))) ?? bones.find((b) => /head(?!.*(end|top|nub))/i.test(c(b)));
+  if (!head) return null;
+  const neck = bones.find((b) => /^neck$/i.test(c(b))) ?? bones.find((b) => /neck(?!.*(end|twist))/i.test(c(b)));
+  const chest = bones.find((b) => /^(spine2|upperchest|chest|spine_03|spine\.003)$/i.test(c(b))) ?? bones.find((b) => /(upper.?chest|spine2|spine_03)/i.test(c(b)));
+  return { head, ...(neck ? { neck } : {}), ...(chest ? { chest } : {}) };
+}
+
+/**
+ * Speech-driven performance for characters whose face can't move (helmets, gas masks,
+ * robots): the head nods on stressed syllables, turns and tilts a little per phrase and
+ * settles in pauses, with the neck and upper chest following, the way actors in sealed
+ * armour sell dialogue. `env` is the speech envelope at `bps` buckets per second;
+ * `toScene(i)` maps bucket i to scene time (or null). Angles are degrees on the bones'
+ * local axes (X nods, Y turns, Z tilts on Y-up rigs such as Mixamo, VRM and Unreal).
+ * Deterministic for a given `seed`. Returns the number of keys written.
+ */
+export function applyTalkMotion(o: ModelObject, bones: TalkBones, env: Float32Array, bps: number, toScene: (i: number) => Flicks | null, seed = 1, intensity = 1): number {
+  const n = env.length; if (!n) return 0;
+  let rs = (seed >>> 0) || 1; const rand = () => { rs ^= rs << 13; rs >>>= 0; rs ^= rs >> 17; rs ^= rs << 5; rs >>>= 0; return rs / 4294967296; };
+  // Phrases: runs of speech, joining gaps under 0.3 s and dropping blips under 0.12 s.
+  const on = 0.08, gapJoin = Math.round(0.3 * bps), minLen = Math.round(0.12 * bps);
+  const phrases: [number, number][] = [];
+  for (let i = 0; i < n;) {
+    if (env[i]! <= on) { i++; continue; }
+    let j = i; while (j < n && env[j]! > on) j++;
+    const last = phrases[phrases.length - 1];
+    if (last && i - last[1] < gapJoin) last[1] = j; else phrases.push([i, j]);
+    i = j;
+  }
+  const ph = phrases.filter(([a, b]) => b - a >= minLen);
+  if (!ph.length) return 0;
+  // Stressed syllables: prominent local peaks, at least 0.16 s apart; the loudest ~half nod.
+  const peaks: { i: number; v: number }[] = [];
+  const win = Math.max(1, Math.round(0.12 * bps)), sep = Math.round(0.16 * bps);
+  for (const [a, b] of ph) for (let i = a + 1; i < b - 1; i++) {
+    const v = env[i]!; if (v < env[i - 1]! || v < env[i + 1]!) continue;
+    let lo = v; for (let k = Math.max(a, i - win); k < i; k++) lo = Math.min(lo, env[k]!);
+    if (v - lo < 0.12) continue;
+    const prev = peaks[peaks.length - 1];
+    if (prev && i - prev.i < sep) { if (v > prev.v) peaks[peaks.length - 1] = { i, v }; continue; }
+    peaks.push({ i, v });
+  }
+  const cut = [...peaks].map((p) => p.v).sort((x, y) => y - x)[Math.floor(peaks.length * 0.5)] ?? 0;
+  const stressed = peaks.filter((p) => p.v >= cut);
+  // Per-phrase head direction (turn and tilt), held through the phrase.
+  const look = ph.map(() => ({ yaw: (rand() * 2 - 1) * 5, roll: (rand() * 2 - 1) * 2.5 }));
+  const phraseAt = (i: number) => ph.findIndex(([a, b]) => i >= a && i < b + Math.round(0.5 * bps));
+  // Signals at the envelope rate.
+  const pitch = new Float32Array(n), yaw = new Float32Array(n), roll = new Float32Array(n), lean = new Float32Array(n);
+  const sec = (i: number) => i / bps;
+  for (const p of stressed) {
+    const amp = (2.5 + 4 * p.v) * intensity, t0 = sec(p.i) - 0.04;
+    for (let i = Math.max(0, p.i - Math.round(0.1 * bps)); i < Math.min(n, p.i + Math.round(1.2 * bps)); i++) {
+      const dt = sec(i) - t0; if (dt < 0) continue;
+      pitch[i]! += amp * (dt < 0.09 ? Math.sin((dt / 0.09) * Math.PI / 2) : Math.exp(-(dt - 0.09) / 0.2));
+    }
+  }
+  let y = 0, r = 0, l = 0;
+  const k = 1 - Math.exp(-1 / (0.35 * bps)); // ~0.35 s glide between looks
+  for (let i = 0; i < n; i++) {
+    const q = phraseAt(i); const speaking = q >= 0;
+    const ty = speaking ? look[q]!.yaw * intensity : 0, tr = speaking ? look[q]!.roll * intensity : 0;
+    y += (ty - y) * k; r += (tr - r) * k;
+    // A slight lift into each phrase, and the chest leaning in while talking.
+    const start = speaking ? sec(i) - sec(ph[q]![0]) : 99;
+    const lift = start < 0.35 ? -1.5 * Math.sin((start / 0.35) * Math.PI) * intensity : 0;
+    l += ((speaking ? 1.5 * intensity : 0) - l) * k * 0.6;
+    pitch[i] = pitch[i]! + lift; yaw[i] = y; roll[i] = r; lean[i] = l;
+  }
+  // Settle fully after the last line: ease everything to rest over 0.4 s, starting 0.5 s after it ends.
+  const endAt = ph[ph.length - 1]![1] + Math.round(0.5 * bps), fadeLen = Math.round(0.4 * bps);
+  for (let i = endAt; i < n; i++) {
+    const f = Math.max(0, 1 - (i - endAt) / fadeLen); const e = f * f * (3 - 2 * f);
+    pitch[i] = pitch[i]! * e; yaw[i] = yaw[i]! * e; roll[i] = roll[i]! * e; lean[i] = lean[i]! * e;
+  }
+  // Key at 15 fps, dropping keys that barely move.
+  const step = Math.max(1, Math.round(bps / 15));
+  type Key = { t: Flicks; v: Vec3 };
+  const tracks = new Map<string, Key[]>();
+  const share = bones.neck ? 0.65 : 1;
+  const held = new Map<string, Flicks>();
+  const push = (bone: string | undefined, t: Flicks, v: Vec3) => {
+    if (!bone) return; const ks = tracks.get(bone) ?? []; const last = ks[ks.length - 1];
+    if (last && Math.max(Math.abs(last.v[0] - v[0]), Math.abs(last.v[1] - v[1]), Math.abs(last.v[2] - v[2])) < 0.12) { held.set(bone, t); return; }
+    // Hold through a thinned stretch so motion doesn't start creeping long before it should.
+    const h = held.get(bone); if (last && h !== undefined && h > last.t) ks.push({ t: h, v: last.v });
+    held.delete(bone);
+    ks.push({ t, v }); tracks.set(bone, ks);
+  };
+  let first: Flicks | null = null, lastT: Flicks | null = null;
+  for (let i = 0; i < n; i += step) {
+    const t = toScene(i); if (t === null) continue;
+    first ??= t; lastT = t;
+    push(bones.head, t, [pitch[i]! * share, yaw[i]! * share, roll[i]!]);
+    push(bones.neck, t, [pitch[i]! * 0.35, yaw[i]! * 0.35, roll[i]! * 0.3]);
+    push(bones.chest, t, [lean[i]! + pitch[i]! * 0.08, yaw[i]! * 0.15, 0]);
+  }
+  if (first === null || lastT === null) return 0;
+  let count = 0;
+  for (const [bone, ks] of tracks) {
+    const rot = poseOf(o, bone).rotation;
+    const rest = (rot.keyframes?.length ? evaluate(rot, first) : rot.value) as Vec3;
+    const kept = (rot.keyframes ?? []).filter((x) => x.t < first! - 1 || x.t > lastT! + 1);
+    if (!kept.some((x) => x.t < first!)) kept.push({ id: newId(), t: Math.max(0, first - 1), v: rest, interp: "linear" } as Keyframe<Vec3>);
+    if (!kept.some((x) => x.t > lastT!)) kept.push({ id: newId(), t: lastT + 1, v: rest, interp: "linear" } as Keyframe<Vec3>);
+    const add = ks.map((x) => ({ id: newId(), t: x.t, v: [rest[0] + x.v[0], rest[1] + x.v[1], rest[2] + x.v[2]] as Vec3, interp: "linear" }) as Keyframe<Vec3>);
+    rot.keyframes = [...kept, ...add].sort((a, b) => a.t - b.t);
+    count += add.length;
+  }
+  return count;
+}
+
 /**
  * Key several blend-shape curves (0..1 per analysis frame) at once, bracketing the
  * speech with each shape's own value and thinning keys where it barely moves.

@@ -11,7 +11,7 @@ import { engine } from "../../engine";
 import { Section, NumberProp, VecProp, Row, type PropContext, type Locator } from "./props";
 import {
   usePosing, poseOf, mirrorName, mirrorRotation, capturePose, keyWholePose, EXPRESSIONS, applyExpression,
-  lipSyncTarget, speechEnvelope, applyLipSync, BODY_PRESETS, applyBodyPreset, setBoneRotation,
+  lipSyncTarget, speechEnvelope, applyLipSync, talkBones, applyTalkMotion, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
 import { analyzeVisemes, applyVisemes, gateCurves, morphCurves, speakerGate, visemeRig } from "../../model/visemes";
 
@@ -152,13 +152,16 @@ export function FaceSection({ obj, scene, asset, ctx, apply }: { obj: ModelObjec
         const peaks = await engine.getWaveform(ac.mediaId, BPS);
         const env = speechEnvelope(peaks);
         if (segs) { const g = speakerGate(segs, obj.speaker!, env.length, (i) => (i / BPS) * F, BPS); for (let i = 0; i < env.length; i++) env[i] = env[i]! * g[i]!; }
+        const tb = target.kind === "head" ? talkBones(bones.length ? bones : (asset?.model?.parts ?? []).map((p) => p.name)) : null;
+        let seed = 7; for (const ch of obj.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
         st.apply("Lip-sync", (d) => {
           const o = objIn(d, scene.id, obj.id);
           if (o?.kind !== "model") return;
-          n = applyLipSync(o, target, env, (i) => sceneTimeOf((i / BPS) * F));
+          // No face to move (helmet, mask, robot): perform the line with the head, neck and chest instead.
+          n = tb ? applyTalkMotion(o, tb, env, BPS, (i) => sceneTimeOf((i / BPS) * F), seed) : applyLipSync(o, target, env, (i) => sceneTimeOf((i / BPS) * F));
         });
         st.toast(n ? "success" : "warning", n ? `Lip-sync: ${n} keyframes` : "No speech found in that clip",
-          target.kind === "head" ? "This model has no face rig, so its head moves with the speech instead." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""} (it has no separate vowel shapes, so the mouth follows loudness).`);
+          target.kind === "head" ? "No face to animate, so the head nods on stressed words and turns per phrase, with the neck and chest following." : target.kind === "jaw" ? `Animated the ${target.bone} bone.` : `Animated ${target.name}${target.kind === "morph" && target.secondary ? ` and ${target.secondary}` : ""} (it has no separate vowel shapes, so the mouth follows loudness).`);
       }
     } catch (e) {
       st.toast("error", "Lip-sync failed", e instanceof Error ? e.message : String(e));
