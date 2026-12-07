@@ -54,6 +54,9 @@ async function lumaAt(engine: any, t: number): Promise<number> {
 }
 
 (async () => {
+  // Real sizes of the local test files (they differ between FFmpeg builds).
+  for (const n of ["test.mp4", "test.f32"]) sizes[`/m/${n}`] = Number((await fetch(`/media/${n}`, { method: "HEAD" })).headers.get("content-length")) || sizes[`/m/${n}`]!;
+  (asset as { sizeBytes: number }).sizeBytes = sizes["/m/test.mp4"]!;
   // Add ?gl to the page URL to force the WebGL2 backend.
   if (location.search.includes("gl")) Object.defineProperty(navigator, "gpu", { value: undefined });
   try {

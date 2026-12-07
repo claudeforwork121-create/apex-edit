@@ -14,6 +14,9 @@ export class GenericDemuxer implements VideoDemuxer<EncodedVideoChunk> {
   get decoderConfig(): VideoDecoderConfig { return this.config; }
 
   static async open(url: string, wasmUrl: string): Promise<GenericDemuxer> {
+    // The demuxer reads from a worker, which can't resolve page-relative URLs.
+    const base = typeof location !== "undefined" ? location.href : undefined;
+    if (base) { try { url = new URL(url, base).href; wasmUrl = new URL(wasmUrl, base).href; } catch { /* keep as is */ } }
     const demuxer = new WebDemuxer({ wasmFilePath: wasmUrl });
     try {
       await demuxer.load(url);

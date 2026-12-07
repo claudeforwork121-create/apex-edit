@@ -88,10 +88,12 @@ export class VideoSource<C, F extends FrameLike> {
   /** Last decoder error (the source keeps working after a restart). */
   lastError: Error | null = null;
   onError: ((e: Error) => void) | null = null;
+  /** Close the demuxer with the source (streaming demuxers are per source). */
+  ownsDemuxer = false;
 
   constructor(
     readonly demuxer: VideoDemuxer<C>,
-    private readonly config: VideoDecoderConfig,
+    private config: VideoDecoderConfig,
     private readonly makeDecoder: DecoderFactory<C, F>,
     private readonly opts: VideoSourceOptions = DEFAULT_SOURCE_OPTIONS,
     private readonly now: () => number = () => performance.now(),
@@ -180,6 +182,7 @@ export class VideoSource<C, F extends FrameLike> {
     this.generation++;
     this.cursor?.cancel();
     this.cursor = null;
+    if (this.ownsDemuxer) { try { this.demuxer.close(); } catch { /* already closed */ } }
     for (const f of this.frames) f.frame.close();
     this.frames = [];
     try { this.decoder?.close(); } catch { /* already closed */ }
@@ -202,6 +205,16 @@ export class VideoSource<C, F extends FrameLike> {
   }
 
   private onDecoderError(e: Error): void {
+    // Hardware decoders can claim support and then fail on the first frames (common with
+    // Linux drivers). Fall back to software once, quietly, and remember it for this codec.
+    if (this.config.hardwareAcceleration === "prefer-hardware" && !this.closed) {
+      hardwareDecodeFailed(this.config.codec);
+      this.config = { ...this.config, hardwareAcceleration: "prefer-software" };
+      this.decoder = null;
+      this.restart(this.targetUs);
+      void this.pump();
+      return;
+    }
     this.lastError = e;
     this.onError?.(e);
     // WebCodecs closes the decoder on error; rebuild on the next request.
@@ -414,6 +427,11 @@ export class VideoSource<C, F extends FrameLike> {
 }
 
 /** Real WebCodecs decoder factory. */
+/** Codecs whose hardware decoder failed on this machine: decoded in software from then on. */
+const hwFailed = new Set<string>();
+export function hardwareDecodeFailed(codec: string): void { hwFailed.add(codec.split(".")[0]!); }
+export function hardwareDecodeBroken(codec: string): boolean { return hwFailed.has(codec.split(".")[0]!); }
+
 export const webCodecsDecoder: DecoderFactory<EncodedVideoChunk, VideoFrame> = (h) => {
   const d = new VideoDecoder({ output: h.output, error: (e) => h.error(e instanceof Error ? e : new Error(String(e))) });
   d.addEventListener("dequeue", () => h.dequeue());

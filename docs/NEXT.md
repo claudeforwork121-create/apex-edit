@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- Final integration check (Dec 7): CI, unit, smoke and every headless e2e on both GPU paths pass; full in-app workflow exports a verified MP4. Fixed WebM black frames, decoder fallback, protocol range/MIME. Report: docs/INTEGRATION.md
 - History panel + crash recovery, media bins, audio mixer + volume rubber bands, title templates, speed ramps
 - Masks: the engine effect `utility.mask` (rectangle, ellipse, pen path, feather, expansion, invert) with e2e checks on WebGPU. The WebGPU auto-layout bug that hit effects not using every binding is fixed in `wgslEffect` / `wgslTransition`.
 
@@ -112,7 +113,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-- CLAIMED 5 (final integration check) by live session (engine account) 2026-12-07T03:06Z
 - CLAIMED 5b (Ask Apex help search) by live session (UI account) 2026-12-07T03:30Z
 
 ## Next, in order
@@ -123,7 +123,6 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
 5b. Ask Apex (Charles, Dec 6): built-in help that is "not a real LLM, just a smarter search engine". Plain-language search over articles for every feature, matching commands with a Do it button (undoable), and troubleshooting checks that inspect the project, media, engine and last errors. It may operate the editor (explain and operate).
-5. Final integration check.
 6. CAD Part Studio on OpenCascade, then assemblies with mates.
 
 ## How to verify before pushing

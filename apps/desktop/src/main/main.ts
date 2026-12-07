@@ -61,6 +61,7 @@ function sendOpenFile(file: string) {
 /* ---------------- apex-media:// protocol (range-capable local file streaming) ---------------- */
 
 const MIME: Record<string, string> = {
+  ".wasm": "application/wasm", ".js": "text/javascript", ".mjs": "text/javascript",
   ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
   ".webm": "video/webm", ".avi": "video/x-msvideo", ".mp3": "audio/mpeg", ".wav": "audio/wav",
   ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg",
@@ -88,8 +89,11 @@ function registerMediaProtocol() {
         const m = /bytes=(\d*)-(\d*)/.exec(range);
         let start = m && m[1] ? parseInt(m[1], 10) : 0;
         let end = m && m[2] ? parseInt(m[2], 10) : size - 1;
-        if (m && !m[1] && m[2]) { start = size - parseInt(m[2], 10); end = size - 1; } // suffix range
-        if (start >= size || end >= size || start > end) {
+        if (m && !m[1] && m[2]) { start = Math.max(0, size - parseInt(m[2], 10)); end = size - 1; } // suffix range
+        // A range running past the end is clamped to the last byte (RFC 9110 §14.1.2); demuxers
+        // read in fixed-size blocks and ask past EOF all the time. Only a start past the end fails.
+        end = Math.min(end, size - 1);
+        if (start >= size || start > end) {
           return new Response(null, { status: 416, headers: { ...common, "Content-Range": `bytes */${size}` } });
         }
         const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 4 * 1024 * 1024 });

@@ -15,7 +15,7 @@ import { GenericDemuxer } from "./demux/generic";
 import { Mp4Demuxer, webCodecsChunk } from "./demux/mp4";
 import type { VideoDemuxer } from "./demux/types";
 import { RangeReader } from "./range-reader";
-import { DEFAULT_SOURCE_OPTIONS, VideoSource, webCodecsDecoder } from "./video-source";
+import { DEFAULT_SOURCE_OPTIONS, VideoSource, hardwareDecodeBroken, webCodecsDecoder } from "./video-source";
 import wasmUrl from "web-demuxer/wasm?url";
 
 export type Variant = "original" | "proxy" | "intermediate";
@@ -577,13 +577,22 @@ export class MediaManager {
     if (!d) return null;
     const sup = await checkSupport(d.config);
     if (!sup) return null;
+    // A streaming demuxer (web-demuxer) reads from one position in one worker: two sources
+    // sharing it (monitor + export) corrupt each other's reads. Each source gets its own.
+    let demuxer = d.demuxer, owned = false;
+    if (demuxer.table === null) {
+      const g = await GenericDemuxer.open(mediaUrl(path), assetUrl(wasmUrl)).catch(() => null);
+      if (!g) return null;
+      demuxer = g; owned = true;
+    }
     const v = s.asset.video;
     const big = (v?.width ?? 0) * (v?.height ?? 0) > 2560 * 1440;
-    const source = new VideoSource(d.demuxer, sup.config, webCodecsDecoder, {
+    const source = new VideoSource(demuxer, sup.config, webCodecsDecoder, {
       ...DEFAULT_SOURCE_OPTIONS,
       maxQueue: purpose === "offline" ? 4 : big ? 8 : 12,
       maxDecodeQueue: big ? 4 : 6,
     });
+    if (owned) source.ownsDemuxer = true;
     return { source, variant, path };
   }
 
@@ -717,11 +726,12 @@ const supportCache = new Map<string, Promise<DecodeInfo | null>>();
 /** Hardware first, then any decoder; null when WebCodecs can't decode the stream at all. */
 export function checkSupport(config: VideoDecoderConfig): Promise<DecodeInfo | null> {
   if (typeof VideoDecoder === "undefined") return Promise.resolve(null);
-  const key = `${config.codec}|${config.codedWidth}x${config.codedHeight}|${config.description ? (config.description as ArrayBufferView).byteLength : 0}`;
+  const hwBroken = hardwareDecodeBroken(config.codec);
+  const key = `${config.codec}|${config.codedWidth}x${config.codedHeight}|${config.description ? (config.description as ArrayBufferView).byteLength : 0}|${hwBroken ? "sw" : ""}`;
   let p = supportCache.get(key);
   if (!p) {
     p = (async () => {
-      for (const hardwareAcceleration of ["prefer-hardware", "no-preference"] as const) {
+      for (const hardwareAcceleration of hwBroken ? ["prefer-software", "no-preference"] as const : ["prefer-hardware", "no-preference"] as const) {
         try {
           const r = await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration });
           if (r.supported) return { config: { ...config, hardwareAcceleration }, hardware: hardwareAcceleration === "prefer-hardware" };
