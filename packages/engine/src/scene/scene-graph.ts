@@ -306,6 +306,7 @@ export class SceneGraph {
         return;
       }
       const inst = cloneSkinned(m.root);
+      dropBrokenHelpers(inst);
       inst.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
@@ -612,4 +613,15 @@ function findBone(root: THREE.Object3D, name: string): THREE.Object3D | undefine
   let hit: THREE.Object3D | undefined;
   root.traverse((c) => { if (!hit && c.name && norm(c.name) === want) hit = c; });
   return hit;
+}
+
+/**
+ * Cloning copies helper objects through their no-argument constructors. VRM spring-bone colliders
+ * then have no shape and throw from updateWorldMatrix (any bounding-box or framing call). They
+ * only matter to the VRM runtime, which the clone doesn't use, so drop them.
+ */
+function dropBrokenHelpers(root: THREE.Object3D): void {
+  const dead: THREE.Object3D[] = [];
+  root.traverse((o) => { const x = o as THREE.Object3D & { colliderMatrix?: unknown; shape?: unknown }; if (x.colliderMatrix !== undefined && !x.shape) dead.push(o); });
+  for (const o of dead) o.parent?.remove(o);
 }
