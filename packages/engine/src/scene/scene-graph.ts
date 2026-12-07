@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
-  evaluate, flicksToSeconds, type CameraObject, type Flicks, type Id, type LightObject, type MediaAsset, type ModelObject,
+  composePose, evaluate, flicksToSeconds, invertPose, solveAssembly, type CameraObject, type Flicks, type Id, type LightObject, type MediaAsset, type ModelObject,
   type ObjectWorldPose, type Scene3D, type SceneObject, type Transform3D,
 } from "@apex/contract";
 import type { LoadedModel } from "./model-loader";
@@ -43,6 +43,8 @@ interface Live {
   /** Parts of a map posed last frame (reset when their pose goes away). */
   mapPosed?: Set<string>;
   shadowFlags?: string;
+  /** CAD assembly: model node per instance node name (found once per loaded model). */
+  asmNodes?: Map<string, THREE.Object3D | null>;
 }
 
 /** Vertical FOV (degrees) of a full-frame (36x24 mm) camera at this focal length. */
@@ -296,7 +298,7 @@ export class SceneGraph {
     const asset = this.models.asset(o.mediaId);
     if (l.modelMediaId !== o.mediaId) {
       l.model?.removeFromParent();
-      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.mapPosed; delete l.shadowFlags;
+      delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.mapPosed; delete l.shadowFlags; delete l.asmNodes;
       l.modelMediaId = o.mediaId;
     }
     if (!l.model) {
@@ -388,6 +390,8 @@ export class SceneGraph {
       l.mixer.stopAllAction();
       delete l.action; delete l.actionClip;
     }
+    // CAD assembly: move each part where the mates put it at this time (pose overrides add on top).
+    if (o.assembly) this.applyAssembly(l, o.assembly, model, t);
     // Pose overrides (bones or parts by name), applied on top of the animation.
     for (const [name, tr] of Object.entries(o.poses)) {
       const target = model.getObjectByName(name);
@@ -424,6 +428,33 @@ export class SceneGraph {
       for (const [c, dir] of l.explodeBase) c.position.addScaledVector(dir, explode);
     }
     this.applyMaterialOverrides(l, o, model, t);
+  }
+
+  /**
+   * Each instance node was baked into the file at `rest`; its parent is the model root (file
+   * space), so moving it to the solved placement is a premultiply by solved · rest⁻¹.
+   */
+  private applyAssembly(l: Live, a: NonNullable<ModelObject["assembly"]>, model: THREE.Object3D, t: Flicks): void {
+    const sol = solveAssembly(a, t);
+    l.asmNodes ??= new Map();
+    const q = new THREE.Quaternion(), p = new THREE.Vector3();
+    for (const inst of a.instances) {
+      const name = a.nodes[inst.id], rest = a.rest[inst.id], at = sol.poses[inst.id];
+      if (!name || !rest || !at) continue;
+      let node = l.asmNodes.get(name);
+      if (node === undefined) {
+        node = null;
+        // Children first, so an instance that shares the root's name still finds its own node.
+        for (const c of model.children) { const hit = c.name === name ? c : c.getObjectByName(name); if (hit) { node = hit; break; } }
+        l.asmNodes.set(name, node);
+      }
+      if (!node) continue;
+      const d = composePose(at, invertPose(rest));
+      q.set(d.q[0], d.q[1], d.q[2], d.q[3]); p.set(d.p[0], d.p[1], d.p[2]);
+      node.position.applyQuaternion(q).add(p);
+      node.quaternion.premultiply(q);
+      node.visible = !inst.hidden;
+    }
   }
 
   private applyMaterialOverrides(l: Live, o: ModelObject, model: THREE.Object3D, t: Flicks): void {

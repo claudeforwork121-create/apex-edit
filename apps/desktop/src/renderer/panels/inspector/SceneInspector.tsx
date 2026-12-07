@@ -246,6 +246,16 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             {!obj.explode && (asset?.model?.parts.length ?? 0) > 1 && <button className="btn" onClick={() => apply("Enable exploded view", (o) => { if (o.kind === "model") o.explode = constant(0); })}>Enable exploded view</button>}
           </Section>
 
+          {obj.assembly && obj.assembly.mates.some((m) => m.type !== "fastened" && !m.suppressed) && (
+            <Section title="Mates">
+              {obj.assembly.mates.map((m, i) => m.type === "fastened" || m.suppressed || !m.value ? null : (
+                <NumberProp key={m.id} label={m.name} a={m.value} locate={loc((o) => o.kind === "model" ? o.assembly?.mates[i]?.value : undefined) as Locator<number>} ctx={ctx}
+                  step={m.type === "revolute" ? 1 : 0.1} decimals={m.type === "revolute" ? 1 : 2} unit={m.type === "revolute" ? "°" : "mm"}
+                  {...(m.limits ? { min: Math.min(m.limits.min, m.limits.max), max: Math.max(m.limits.min, m.limits.max), slider: [Math.min(m.limits.min, m.limits.max), Math.max(m.limits.min, m.limits.max)] as [number, number] } : m.type === "revolute" ? { slider: [-180, 180] as [number, number] } : {})} />
+              ))}
+            </Section>
+          )}
+
           {(asset?.model?.animations.length ?? 0) > 0 && (
             <Section title="Animation">
               <Row label="Clip">

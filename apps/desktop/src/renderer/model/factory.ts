@@ -4,7 +4,7 @@ import {
   PROJECT_FORMAT_VERSION, type Project, type Sequence, type SequenceSettings, type Track, type ClipTransform,
   type MediaAsset, type MediaClip, type TextClip, type SolidClip, type AdjustmentClip, type Scene3D, type Scene3DClip,
   type CameraObject, type LightObject, type EmptyObject, type ModelObject, type Transform3D, type Flicks,
-  type Color, type AudioSettings, type Vec3, secondsToFlicks, constant,
+  type Color, type AudioSettings, type Vec3, type AssemblyDoc, secondsToFlicks, constant,
 } from "@apex/contract";
 
 export const newId = (): string => nanoid(12);
@@ -98,7 +98,11 @@ export const newEmpty = (name = "Empty"): EmptyObject => ({
   id: newId(), kind: "empty", name, transform: transform3D(), visible: constant(true), locked: false,
 });
 
-export const newModelObject = (asset: MediaAsset): ModelObject => {
+/**
+ * A model object for an asset. When the asset is the file an assembly was last sent to 3D as,
+ * the object carries that assembly's mates (snapshot), so its parts move with them at scene time.
+ */
+export const newModelObject = (asset: MediaAsset, assemblies?: readonly AssemblyDoc[]): ModelObject => {
   const cad = asset.model?.format === "step" || asset.model?.format === "iges" || asset.model?.format === "stl" || asset.model?.format === "3mf";
   const s = cad ? 0.001 : 1; // CAD files are in millimetres
   const anim = asset.model?.animations[0];
@@ -108,8 +112,16 @@ export const newModelObject = (asset: MediaAsset): ModelObject => {
     materials: [], castShadow: true, receiveShadow: true, poses: {},
     ...(anim ? { animation: { clipName: anim.name, offset: 0, speed: constant(1), loop: true, weight: constant(1) } } : {}),
     ...(asset.model && asset.model.parts.length > 1 ? { explode: constant(0) } : {}),
+    ...assemblyLink(asset, assemblies),
   };
 };
+
+function assemblyLink(asset: MediaAsset, assemblies?: readonly AssemblyDoc[]): Pick<ModelObject, "assembly"> {
+  const a = assemblies?.find((x) => x.sent && x.sent.path === asset.path);
+  if (!a?.sent) return {};
+  const s = JSON.parse(JSON.stringify(a.sent)) as NonNullable<AssemblyDoc["sent"]>;
+  return { assembly: { sourceId: a.id, instances: s.instances, mates: s.mates, nodes: s.nodes, rest: s.rest } };
+}
 
 export const newScene = (name = "Scene 1"): Scene3D => {
   const cam = newCamera();

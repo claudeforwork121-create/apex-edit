@@ -195,4 +195,17 @@ export interface CadService {
   exportPart(part: PartDoc, format: CadExportFormat, opts?: CadExportOptions): Promise<Uint8Array>;
   /** Read a STEP file back and measure it (volume mm³, bbox) — used to verify exports. */
   measureStep(data: Uint8Array): Promise<{ volume: number; bbox: { min: Vec3; max: Vec3 }; solids: number }>;
+  /**
+   * Exact export of several placed parts (an assembly). STEP keeps one named, coloured product
+   * per item; STL merges them into one mesh. Optional: older engines lack it.
+   */
+  exportAssembly?(items: CadAssemblyItem[], format: CadExportFormat, opts?: CadExportOptions): Promise<Uint8Array>;
+}
+
+/** One placed part for `exportAssembly`. Names should be unique (they become STEP product names). */
+export interface CadAssemblyItem {
+  part: PartDoc;
+  name: string;
+  color?: string;
+  pose: import("./assembly").RigidPose;
 }

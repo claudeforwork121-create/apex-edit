@@ -4,3 +4,4 @@ export * from "./engine";
 export * from "./ipc";
 export * from "./animation";
 export * from "./cad";
+export * from "./assembly";

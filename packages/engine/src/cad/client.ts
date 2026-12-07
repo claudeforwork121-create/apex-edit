@@ -1,5 +1,5 @@
 /** Engine.cad: talks to the OpenCascade worker. Rebuilds of the same part coalesce (latest wins). */
-import type { CadBuildResult, CadExportFormat, CadExportOptions, CadService, PartDoc, Vec3 } from "@apex/contract";
+import type { CadAssemblyItem, CadBuildResult, CadExportFormat, CadExportOptions, CadService, PartDoc, Vec3 } from "@apex/contract";
 import type { CadReply, CadRequest } from "./protocol";
 import cadWorkerUrl from "./cad.worker.ts?worker&url";
 
@@ -41,6 +41,7 @@ export function createCadService(): CadService {
       return r;
     },
     exportPart: (part: PartDoc, format: CadExportFormat, opts?: CadExportOptions) => call<Uint8Array>({ kind: "export", part, format, ...(opts ? { opts } : {}) }),
+    exportAssembly: (items: CadAssemblyItem[], format: CadExportFormat, opts?: CadExportOptions) => call<Uint8Array>({ kind: "exportAssembly", items, format, ...(opts ? { opts } : {}) }),
     measureStep: (data: Uint8Array) => call<{ volume: number; bbox: { min: Vec3; max: Vec3 }; solids: number }>({ kind: "measure", data }),
   };
 }

@@ -23,12 +23,14 @@ function collectChannels(o: SceneObject): Channel[] {
     const a = v as Partial<Animatable>;
     if ("value" in a && (typeof a.value === "number" || typeof a.value === "boolean" || Array.isArray(a.value))) {
       const comps = typeof a.value === "number" ? 1 : Array.isArray(a.value) ? a.value.length : 0;
-      out.push({ id: `${o.id}:${path.join(".")}`, objId: o.id, objName: o.name, path, label: prettyPath(path), anim: a as Animatable, components: comps });
+      // Assembly mates read by their name ("Hinge"), not "assembly › mates › #2 › value".
+      const mate = path[0] === "assembly" && path[1] === "mates" && typeof path[2] === "number" ? (o.kind === "model" ? o.assembly?.mates[path[2]] : undefined) : undefined;
+      out.push({ id: `${o.id}:${path.join(".")}`, objId: o.id, objName: o.name, path, label: mate ? `mate › ${mate.name}` : prettyPath(path), anim: a as Animatable, components: comps });
       return;
     }
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) visit(x, [...path, Array.isArray(v) ? Number(k) : k]);
   };
-  for (const key of ["transform", "visible", "focalLengthMm", "orthoHeight", "depthOfField", "color", "intensity", "range", "spotAngle", "spotPenumbra", "materials", "animation", "poses", "explode"] as const) {
+  for (const key of ["transform", "visible", "focalLengthMm", "orthoHeight", "depthOfField", "color", "intensity", "range", "spotAngle", "spotPenumbra", "materials", "animation", "poses", "explode", "assembly"] as const) {
     const v = (o as unknown as Record<string, unknown>)[key];
     if (v !== undefined) visit(v, [key]);
   }

@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-06 (map physics)._
+_Last updated 2026-12-07 (CAD assemblies)._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -26,6 +26,8 @@ _Last updated 2026-12-06 (map physics)._
 - **3D camera shots** (3D viewport → Shots ▾, on the selected model): gun-locked, vehicle-mounted, low tracking and shallow-focus close-up presets, placed from the model's live pose and bones. Camera inspector: "Ground track" for bone-attached objects (follows the bone along the ground only). Turning on depth of field focuses on the camera's look-at target by default; the focus distance field hides while a focus target is set.
 
 - **Map library** (3D workspace → Maps tab): browse maps with thumbnails, search and tags; import any 3D model or .zip as a map; six original starter maps (desert compound, urban street, forest, airfield, office/warehouse interior, beach landing) generated on demand. "Add to scene" places the map locked with its look and lights. Spawn points place characters and cameras on the ground; the toolbar's ground button (End) snaps the selection onto the surface below. Maps are solid in physics: ragdolls and props land on floors, roofs and stairs, and keyed doors push things.
+
+- **CAD assemblies** (CAD workspace → + Assembly): instances of Part Studios joined by fastened, revolute and slider mates picked on faces, cylinders and edges; keyframed mate values with playback; exact multi-part STEP export; Send to 3D keeps the mates live, so joints animate on the scene timeline (Inspector → Mates). See docs/CAD.md.
 
 ## Engine (merged into main)
 Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.

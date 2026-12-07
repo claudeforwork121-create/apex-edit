@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { createRequire } from "node:module";
 import type { CadFeature, CadSketchFeature, PartDoc, SketchConstraint, SketchCurve, SketchPoint } from "@apex/contract";
-import { buildPart, exportPart, initKernel, measureStep, rebuild, sketchInfo } from "../src/cad/kernel";
+import { buildPart, exportAssembly, exportPart, initKernel, measureStep, rebuild, sketchInfo } from "../src/cad/kernel";
 import { measureVolume } from "replicad";
 
 const require = createRequire(import.meta.url);
@@ -193,5 +193,48 @@ describe("CAD export", () => {
   it("refuses to export a part with failing features", async () => {
     const pocket = new Sk("s0"); pocket.rect(0, 0, 5, 5);
     await expect(exportPart(part([pocket.done(), extrude("bad", "s0", 3, "remove"), block(), extrude("e1", "s1", 10)]), "step")).rejects.toThrow(/Fix the failing/);
+  });
+});
+
+describe("CAD kernel: assembly export", () => {
+  it("places each instance, keeps one named product per instance, and reads back exactly", async () => {
+    const { solveAssembly } = await import("@apex/contract");
+    const base = part([block(), extrude("e1", "s1", 10)], { id: "base", name: "Base" });
+    const armSk = new Sk("a1"); armSk.rect(0, -5, 40, 5);
+    const arm = part([armSk.done(), extrude("e2", "a1", 4)], { id: "arm", name: "Arm", color: "#ff8c42" });
+    // Arm pinned to the base's top centre by a revolute mate at 90°.
+    const sol = solveAssembly({
+      instances: [
+        { id: "i1", partId: "base", name: "Base", pose: { p: [0, 0, 0], q: [0, 0, 0, 1] }, fixed: true },
+        { id: "i2", partId: "arm", name: "Arm", pose: { p: [0, 0, 0], q: [0, 0, 0, 1] } },
+      ],
+      mates: [{ id: "m", name: "Pin", type: "revolute", flip: true, value: { value: 90 },
+        a: { instance: "i1", connector: { origin: [0, 0, 10], z: [0, 0, 1], x: [1, 0, 0] } },
+        b: { instance: "i2", connector: { origin: [0, 0, 0], z: [0, 0, -1], x: [1, 0, 0] } } }],
+    });
+    // Flip puts the arm's bottom (connector Z down) face to face with the base's top; the
+    // connectors' X axes then differ by the 90° value, so the arm (along its X) points along +Y.
+    const items = [{ part: base, name: "Base", pose: sol.poses.i1! }, { part: arm, name: "Arm", pose: sol.poses.i2! }];
+    const step = await exportAssembly(items, "step");
+    const m = await measureStep(step);
+    expect(m.solids).toBe(2);
+    expect(m.volume).toBeCloseTo(15000 + 40 * 10 * 4, 4);
+    // Arm: 40 long along its X, which now lies along assembly ±Y; sits on z 10..14.
+    expect(m.bbox.max[2]).toBeCloseTo(14, 6);
+    expect(m.bbox.max[1]).toBeCloseTo(40, 6);
+    expect(m.bbox.min[1]).toBeCloseTo(-15, 6);
+    // The names survive as nodes for the 3D import.
+    const occt = await ((await import("occt-import-js")) as unknown as { default: () => Promise<{ ReadStepFile(d: Uint8Array, p: null): unknown }> }).default();
+    const res = occt.ReadStepFile(step, null) as { success: boolean; root: { name: string; children: { name: string; meshes: number[] }[] } };
+    expect(res.success).toBe(true);
+    const names: string[] = [];
+    const walk = (n: { name: string; children?: { name: string }[] }) => { names.push(n.name); for (const c of (n.children ?? []) as never[]) walk(c); };
+    walk(res.root);
+    // Products sit directly under the root, so the importer makes one group per instance.
+    expect(res.root.children.map((c) => c.name).sort()).toEqual(["Arm", "Base"]);
+    expect(names).toContain("Base"); expect(names).toContain("Arm");
+    // STL merges into one mesh.
+    const stl = await exportAssembly(items, "stl");
+    expect(new DataView(stl.buffer, stl.byteOffset).getUint32(80, true)).toBeGreaterThan(12);
   });
 });

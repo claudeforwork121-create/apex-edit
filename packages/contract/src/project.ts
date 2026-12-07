@@ -412,6 +412,19 @@ export interface ModelObject extends SceneObjectBase {
   morphs?: Record<string, Animatable<number>>;
   /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */
   explode?: Animatable<number>;
+  /**
+   * A CAD assembly sent to 3D (snapshot taken when sent). Its parts move with the mates at
+   * scene time: mate values (`mates[].value`) are keyframed in scene time. Each instance is the
+   * node named `nodes[instanceId]` in the model file, baked there at `rest[instanceId]` (mm,
+   * file space).
+   */
+  assembly?: {
+    sourceId?: Id;
+    instances: import("./assembly").AssemblyInstance[];
+    mates: import("./assembly").AssemblyMate[];
+    nodes: Record<Id, string>;
+    rest: Record<Id, import("./assembly").RigidPose>;
+  };
   /** Active ragdoll physics for a humanoid rig (Endorphin-style). */
   ragdoll?: RagdollPhysics;
   /** Rigid-body physics for props (dropped weapons, debris). */
@@ -612,4 +625,6 @@ export interface Project {
   activeSequenceId: Id;
   /** CAD Part Studios (see cad.ts). */
   parts?: import("./cad").PartDoc[];
+  /** CAD assemblies of Part Studio instances joined by mates (see assembly.ts). */
+  assemblies?: import("./assembly").AssemblyDoc[];
 }

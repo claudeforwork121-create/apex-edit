@@ -3,8 +3,9 @@
  * Runs in a worker in the app and directly in Node for tests. All lengths mm, angles degrees.
  */
 import * as R from "replicad";
+import { quatToAxisAngle } from "@apex/contract";
 import type {
-  CadBuildResult, CadExportOptions, CadFeature, CadMeshBody, CadPlane, CadPlaneRef, CadSketchFeature,
+  CadAssemblyItem, CadBuildResult, CadExportOptions, CadFeature, CadMeshBody, CadPlane, CadPlaneRef, CadSketchFeature,
   CadSketchInfo, CadOp, PartDoc, SketchCurve, Vec3,
 } from "@apex/contract";
 
@@ -481,6 +482,41 @@ async function exportPartInner(part: PartDoc, format: "step" | "stl", opts: CadE
   }
   let all = built.bodies[0]!.shape;
   for (const b of built.bodies.slice(1)) all = all.fuse(b.shape);
+  return blobBytes(all.blobSTL({ tolerance: opts.tolerance ?? 0.01, angularTolerance: opts.angularTolerance ?? 0.1, binary: opts.binary ?? true }));
+}
+
+/**
+ * Several placed parts in one file. Each distinct Part Studio is built once; every item gets a
+ * placed copy. STEP: one named, coloured product per item (the names come back as the node names
+ * when the file is imported). STL: everything fused into one mesh.
+ */
+export async function exportAssembly(items: CadAssemblyItem[], format: "step" | "stl", opts: CadExportOptions = {}): Promise<Uint8Array> {
+  try { return await exportAssemblyInner(items, format, opts); } catch (err) { throw err instanceof Error ? err : new Error(cleanError(err)); }
+}
+async function exportAssemblyInner(items: CadAssemblyItem[], format: "step" | "stl", opts: CadExportOptions): Promise<Uint8Array> {
+  if (!items.length) throw new Error("The assembly has no parts");
+  const built = new Map<string, BuiltPart>();
+  for (const it of items) {
+    if (built.has(it.part.id)) continue;
+    const b = buildPart({ ...it.part, rollback: undefined });
+    const failed = Object.keys(b.errors);
+    if (failed.length) throw new Error(`Fix the failing features in ${it.part.name} first (${failed.map((id) => it.part.features.find((f) => f.id === id)?.name ?? id).join(", ")})`);
+    if (!b.bodies.length) throw new Error(`${it.part.name} has no solid`);
+    built.set(it.part.id, b);
+  }
+  const placed = items.map((it) => {
+    const bodies = built.get(it.part.id)!.bodies;
+    let shape = bodies[0]!.shape.clone();
+    for (const b of bodies.slice(1)) shape = shape.fuse(b.shape.clone());
+    const { axis, deg } = quatToAxisAngle(it.pose.q);
+    if (deg > 1e-12) shape = shape.rotate(deg, [0, 0, 0], axis);
+    const [x, y, z] = it.pose.p;
+    if (x || y || z) shape = shape.translate(x, y, z);
+    return { shape, name: it.name, color: it.color ?? it.part.color ?? "#9aa4ae" };
+  });
+  if (format === "step") return blobBytes(R.exportSTEP(placed, { unit: opts.unit === "in" ? "inch" : "mm", modelUnit: "mm" }));
+  let all = placed[0]!.shape;
+  for (const p of placed.slice(1)) all = all.fuse(p.shape);
   return blobBytes(all.blobSTL({ tolerance: opts.tolerance ?? 0.01, angularTolerance: opts.angularTolerance ?? 0.1, binary: opts.binary ?? true }));
 }
 

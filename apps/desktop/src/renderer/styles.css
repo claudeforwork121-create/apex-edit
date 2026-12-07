@@ -565,6 +565,35 @@ svg[aria-hidden="true"] { width: 16px; height: 16px; flex: none; }
 .cad-empty { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-1); }
 .cad-empty-card { max-width: 380px; text-align: center; color: var(--text-1); }
 .cad-empty-card h2 { color: #fff; margin: 0 0 8px; }
+/* CAD assemblies */
+.cad-part.asm { display: inline-flex; align-items: center; gap: 4px; }
+.asm-tab-ico { color: var(--text-2); font-size: 10px; }
+.cad-part.asm.active .asm-tab-ico { color: var(--accent); }
+.asm-list { flex: 0 1 auto; max-height: 40%; border-bottom: 1px solid var(--bg-4); }
+.asm-list + .asm-list { flex: 1 1 auto; max-height: none; }
+.asm-head { font-size: 10px; letter-spacing: 0.04em; color: var(--text-2); padding: 4px 10px 2px; }
+.asm-empty { padding: 2px 10px 6px; }
+.asm-row .spacer { flex: 1; }
+.asm-tag { font-size: 10px; color: var(--text-2); border: 1px solid var(--bg-4); border-radius: 8px; padding: 0 5px; }
+.asm-val { font-size: 11px; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.asm-mini { background: transparent; border: 0; color: var(--text-2); cursor: pointer; font-size: 10px; padding: 0 2px; }
+.asm-mini:hover { color: var(--text-0); }
+.asm-key { background: transparent; border: 0; color: var(--text-3); cursor: pointer; font-size: 11px; padding: 0 2px; }
+.asm-key.keyed { color: var(--text-1); }
+.asm-key.on, .asm-key:hover { color: var(--key); }
+.asm-bad { color: #ff8a8a; }
+.asm-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: var(--bg-3); border: 1px solid var(--bg-4); border-radius: 5px; padding: 6px 8px; color: var(--text-0); font-size: 12px; cursor: pointer; text-align: left; }
+.asm-slot.active { border-color: var(--accent); background: var(--accent-soft); }
+.asm-slot-label { font-size: 10px; color: var(--text-2); }
+.asm-slot .muted { color: var(--text-2); }
+.asm-center { flex-direction: column; }
+.asm-anim { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--bg-4); background: var(--bg-2); }
+.asm-time { font-size: 11px; color: var(--text-1); font-variant-numeric: tabular-nums; width: 52px; text-align: right; }
+.asm-track { position: relative; flex: 1; display: flex; align-items: center; height: 22px; }
+.asm-track input[type=range] { width: 100%; accent-color: var(--accent); }
+.asm-tick { position: absolute; top: 1px; width: 7px; height: 7px; margin-left: -3.5px; background: var(--key); transform: rotate(45deg); cursor: pointer; }
+.asm-dur { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-2); }
+.asm-dur input { width: 52px; background: var(--bg-3); color: var(--text-0); border: 1px solid var(--bg-4); border-radius: 4px; padding: 2px 4px; font-size: 11px; }
 
 /* ---------------- Apex Academy ---------------- */
 .academy-lede { color: var(--text-1); font-size: 13px; margin: 0 0 12px; }
