@@ -61,11 +61,14 @@ export function normBone(name: string): string {
 
 const SIDE_FORMS: Record<string, string[]> = {
   upperArm: ["{L}arm", "{L}upperarm", "upperarm{l}", "{l}upperarm", "upperarm{L}", "arm{l}"],
-  foreArm: ["{L}forearm", "{L}lowerarm", "lowerarm{l}", "{l}forearm", "forearm{l}", "forearm{L}", "elbow{l}"],
-  hand: ["{L}hand", "hand{l}", "{l}hand", "hand{L}", "wrist{l}"],
-  thigh: ["{L}upleg", "{L}upperleg", "thigh{l}", "{l}thigh", "upperleg{l}", "thigh{L}", "upleg{l}"],
-  shin: ["{L}leg", "{L}lowerleg", "calf{l}", "{l}calf", "shin{l}", "lowerleg{l}", "shin{L}", "knee{l}", "leg{l}"],
-  foot: ["{L}foot", "foot{l}", "{l}foot", "foot{L}", "ankle{l}"],
+  // Joint-named rigs (Halo, BVH): each bone is named after the joint it starts at, so the
+  // elbow bone is the forearm, the wrist bone the hand, the knee bone the shin, the ankle the foot.
+  foreArm: ["{L}forearm", "{L}lowerarm", "lowerarm{l}", "{l}forearm", "forearm{l}", "forearm{L}", "elbow{l}", "{L}elbow", "{l}elbow", "elbow{L}"],
+  hand: ["{L}hand", "hand{l}", "{l}hand", "hand{L}", "wrist{l}", "{L}wrist", "{l}wrist", "wrist{L}"],
+  thigh: ["{L}upleg", "{L}upperleg", "thigh{l}", "{l}thigh", "upperleg{l}", "thigh{L}", "upleg{l}", "{L}thigh", "{L}hip", "hip{l}", "hip{L}"],
+  // A knee bone, when there is one, is the shin (and "Left_leg" is then the thigh, below).
+  shin: ["{L}knee", "knee{L}", "{L}leg", "{L}lowerleg", "calf{l}", "{l}calf", "shin{l}", "lowerleg{l}", "shin{L}", "knee{l}", "{l}knee", "leg{l}", "{L}calf", "{L}shin"],
+  foot: ["{L}foot", "foot{l}", "{l}foot", "foot{L}", "ankle{l}", "{L}ankle", "{l}ankle", "ankle{L}"],
   toe: ["{L}toebase", "{L}toes", "{L}toe", "ball{l}", "{l}toe0", "{l}toe", "toe{l}", "toes{l}", "toebase{l}", "{l}toe00"],
 };
 
@@ -108,6 +111,15 @@ export function mapHumanoid(names: readonly string[]): Partial<Record<Role, stri
     for (const [part, forms] of Object.entries(SIDE_FORMS)) {
       const v = pick(sideNames(forms, side));
       if (v) (out as Record<string, string>)[`${part}${S}`] = v;
+    }
+  }
+  // Joint-named legs: with a knee bone as the shin, "Left_leg" is the bone above it (the thigh).
+  for (const S of ["L", "R"] as const) {
+    const o = out as Record<string, string | undefined>;
+    if (o[`shin${S}`] && o[`shin${S}`] === o[`thigh${S}`]) delete o[`thigh${S}`];
+    if (!o[`thigh${S}`] && o[`shin${S}`] && /knee/.test(normBone(o[`shin${S}`]!))) {
+      const leg = pick(sideNames(["{L}leg", "leg{l}", "{l}leg", "leg{L}"], S === "L" ? "l" : "r"));
+      if (leg && leg !== o[`shin${S}`]) o[`thigh${S}`] = leg;
     }
   }
   if (!out.chest && out.spine) out.chest = out.spine;

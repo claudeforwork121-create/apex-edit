@@ -89,6 +89,14 @@ describe("humanoid rig mapping", () => {
     const biped = ["Bip01 Pelvis", "Bip01 Spine", "Bip01 Spine1", "Bip01 Neck", "Bip01 Head", "Bip01 L UpperArm", "Bip01 L Forearm", "Bip01 L Hand", "Bip01 R UpperArm", "Bip01 R Forearm", "Bip01 R Hand", "Bip01 L Thigh", "Bip01 L Calf", "Bip01 L Foot", "Bip01 R Thigh", "Bip01 R Calf", "Bip01 R Foot"];
     expect(mapHumanoid(biped)).toMatchObject({ hips: "Bip01 Pelvis", upperArmL: "Bip01 L UpperArm", shinR: "Bip01 R Calf" });
     expect(mapHumanoid(["Cube", "Light"])).toBeNull();
+    // Joint-named rigs (Charles's Halo armour, BVH): bones named after the joint they start at.
+    const side = (n: string[]) => [...n.map((x) => `Left_${x}`), ...n.map((x) => `Right_${x}`)];
+    const halo = ["Hips", "Spine", "Chest", "Neck", "Head", ...side(["shoulder", "arm", "elbow", "wrist", "leg", "knee", "ankle", "toe"])];
+    expect(mapHumanoid(halo)).toMatchObject({ upperArmL: "Left_arm", foreArmL: "Left_elbow", handR: "Right_wrist", thighL: "Left_leg", shinL: "Left_knee", footR: "Right_ankle", toeL: "Left_toe", chest: "Chest" });
+    const haloThigh = ["Hips", "Spine", "Neck", "Head", ...side(["arm", "elbow", "wrist", "thigh", "knee", "ankle"])];
+    expect(mapHumanoid(haloThigh)).toMatchObject({ thighR: "Right_thigh", shinR: "Right_knee", footL: "Left_ankle" });
+    const bvh = ["Hips", "Spine", "Neck", "Head", "LeftArm", "LeftElbow", "LeftWrist", "RightArm", "RightElbow", "RightWrist", "LeftHip", "LeftKnee", "LeftAnkle", "RightHip", "RightKnee", "RightAnkle"];
+    expect(mapHumanoid(bvh)).toMatchObject({ thighL: "LeftHip", shinL: "LeftKnee", footL: "LeftAnkle", foreArmR: "RightElbow" });
   });
 
   it("two-bone IK reaches the target with the knee toward the pole", () => {
