@@ -272,10 +272,12 @@ export class SceneViewportImpl implements SceneViewport {
   private fkLimits: JointLimits | null = null;
   /** Posing options: keep the feet planted while pulling; keep joints within natural ranges. */
   private pins: Record<string, boolean> = {};
-  setIkOptions(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean> }): void {
+  private showHelperBones = false;
+  setIkOptions(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean>; helpers?: boolean }): void {
     if (o.pinFeet !== undefined) this.pinFeet = o.pinFeet; if (o.limits !== undefined) this.useLimits = o.limits;
     if (o.pins) this.pins = { ...o.pins };
-    if (o.pinFeet !== undefined || o.pins) { this.rebuildJoints(); this.requestRender(); }
+    if (o.helpers !== undefined) this.showHelperBones = o.helpers;
+    if (o.pinFeet !== undefined || o.pins || o.helpers !== undefined) { this.rebuildJoints(); this.requestRender(); }
   }
 
   /** Every bone of the skeleton as it is without its pose override (its rest or animated pose). */
@@ -415,6 +417,9 @@ export class SceneViewportImpl implements SceneViewport {
     const bones: THREE.Object3D[] = [];
     root.traverse((o) => { if ((o as THREE.Bone).isBone && o.name && !/_end$|end$/i.test(o.name)) bones.push(o); });
     if (!bones.length) return;
+    // Only joints that actually move the mesh (helper, IK-target, attachment and root bones that
+    // bend nothing are hidden unless asked for).
+    if (!this.showHelperBones) { const live = deformingBones(root); if (live.size) bones.splice(0, bones.length, ...bones.filter((b) => live.has(b))); }
     const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
     const geo = new THREE.SphereGeometry(size * 0.008, 8, 6);
     const pinGeo = new THREE.OctahedronGeometry(size * 0.014);
@@ -727,4 +732,19 @@ export class SceneViewportImpl implements SceneViewport {
     } else this.renderer.render(s, cam);
     s.background = bg;
   }
+}
+
+/** Bones that move some vertex of a skinned mesh under `root` (skin weight above 1%). Empty when nothing is skinned. */
+function deformingBones(root: THREE.Object3D): Set<THREE.Object3D> {
+  const out = new Set<THREE.Object3D>();
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh || !m.skeleton) return;
+    const si = m.geometry.getAttribute("skinIndex"), sw = m.geometry.getAttribute("skinWeight"); if (!si || !sw) return;
+    const used = new Uint8Array(m.skeleton.bones.length);
+    for (let v = 0; v < si.count; v++) for (let k = 0; k < si.itemSize; k++) if (sw.getComponent(v, k) > 0.01) used[si.getComponent(v, k)] = 1;
+    m.skeleton.bones.forEach((b, i) => { if (used[i]) out.add(b); });
+  });
+  // Rigid rigs (meshes parented to bones, no skinning): bones carrying a mesh, and their parents.
+  if (!out.size) root.traverse((o) => { if ((o as THREE.Mesh).isMesh && (o.parent as THREE.Bone | null)?.isBone) out.add(o.parent!); });
+  return out;
 }

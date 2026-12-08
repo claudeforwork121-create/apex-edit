@@ -231,7 +231,8 @@ export interface SceneViewport {
    */
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
   /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
-  setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean> }): void;
+  /** `helpers`: also show bones that move no part of the mesh (IK targets, attachment points, the armature root). Default off. */
+  setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean>; helpers?: boolean }): void;
   /**
    * Property brush: paint soft-body values onto a model (null = stop). While on, the model shows
    * a heat map, left-drag on it paints (dragging off it still orbits), and each finished stroke

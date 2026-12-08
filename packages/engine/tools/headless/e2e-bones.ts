@@ -28,7 +28,7 @@ const z = (v: unknown) => ({ value: v });
     const m = await loadModelFile("/x/RobotExpressive.glb");
     const info = modelInfo("glb", m);
     const asset: any = { id: "r", kind: "model3d", name: "RobotExpressive.glb", path: "/x/RobotExpressive.glb", sizeBytes: 1, duration: 0, importedAt: "", model: info };
-    const bone = info.bones!.find((b) => /^LowerArmR$|ArmR|Arm\.R|Arm_R/i.test(b.name))?.name ?? info.bones![10]!.name;
+    const bone = (info.bones!.find((b) => /^LowerArmR$/i.test(b.name)) ?? info.bones!.find((b) => /ArmR|Arm\.R|Arm_R/i.test(b.name)))?.name ?? info.bones![10]!.name;
     out.bone = bone;
     const obj: any = { id: "bot", name: "Bot", kind: "model", mediaId: "r", transform: { position: z([0, 0, 0]), rotation: z([0, 0, 0]), scale: z([1, 1, 1]) }, visible: z(true), locked: false, materials: [], castShadow: true, receiveShadow: true, poses: {} };
     let project: any = { formatVersion: 1, id: "p", name: "p", createdAt: "", modifiedAt: "", bins: [], media: [asset], activeSequenceId: "s",
@@ -41,8 +41,9 @@ const z = (v: unknown) => ({ value: v });
     const cv = document.createElement("canvas"); cv.width = 800; cv.height = 600; cv.style.width = "800px"; cv.style.height = "600px"; document.body.appendChild(cv);
     const vp: any = await engine.createSceneViewport(cv, "sc");
     vp.resize(800, 600, 1);
-    await new Promise((r) => setTimeout(r, 500));
+    for (let k = 0; k < 100 && !vp.graph.boneNode("bot", bone); k++) await new Promise((r) => setTimeout(r, 100)); // wait for the model to load
     vp.frameObjects(["bot"]);
+    vp.setGizmo("rotate", "local"); // the translate gizmo on a bone is the pull/push (IK) handle; this checks rotation
     vp.setBoneSelection("bot", bone);
     const events: any[] = [];
     vp.onTransform((e: any) => events.push(e));

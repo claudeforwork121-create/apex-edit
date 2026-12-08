@@ -208,7 +208,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     if (!ready) return;
     vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && !!o.softBody?.enabled) ? brush.throwId : null);
   }, [ready, brush.throwId, scene.objects]);
-  useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {} }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId]);
+  useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {}, helpers: posing.helpers }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId, posing.helpers]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);
   useEffect(() => { if (ready) vp.current?.setSnap(snapOn ? { translate: 0.05, rotateDeg: 15, scale: 0.1 } : null); }, [ready, snapOn]);
