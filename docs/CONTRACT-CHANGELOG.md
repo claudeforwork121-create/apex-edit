@@ -152,3 +152,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - Scene viewport (optional): `setViewOptions({ background, grid, gridSize, jointSize, gizmoSize, hoverColor, fps })`, `onFps(cb)`.
 - Renderer: `state/layout.ts` (section modes docked/minimized/closed/popped, saved layouts, look prefs) and `ui/sections.tsx` (persistent section hosts moved between slots, pop-out windows and the bottom strip). `showContextMenu` opens in the window its event came from. `Split` collapses to one pane when a side is empty.
 - Main: `window.open("about:blank", "apex-section-<id>")` is allowed (pop-out windows inherit the main window's preferences); they close with the main window.
+
+## Dec 8 — screen content (engine account)
+- `ModelObject.screen?: ScreenContent` — `{ mediaId?, target? ("screen"), fit? ("cover"|"stretch"), brightness?, start?, offset?, speed?, loop? (default true) }`. The scene graph shows the image/video on meshes whose name or material name contains the target; videos are seeked frame-exactly and the scene reports pending while a frame loads (exports wait).

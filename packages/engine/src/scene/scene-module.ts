@@ -255,7 +255,7 @@ class ClipFrames implements SceneProvider {
     if (prev && prev.key === key) return this.layer(clip, prev.bmp, prev.version);
     r.g.update(t);
     const envReady = applyHdri(r.g.scene, r.scene, this.hdri);
-    if ((r.g.pending > 0 || !envReady) && (final || !prev)) return "pending";
+    if ((r.g.pending > 0 || r.g.screens.busy || !envReady) && (final || !prev)) return "pending";
     const camId = clip.cameraId ?? r.scene.activeCameraId;
     const cam = r.g.cameraOf(camId) ?? r.g.frameAuto(w / h);
     const camData = r.scene.objects.find((o) => o.id === camId);
@@ -305,7 +305,7 @@ class ClipFrames implements SceneProvider {
     }
     prev?.bmp.close();
     const version = ++this.version;
-    this.last.set(clip.id, { key: r.g.pending > 0 ? "" : key, bmp, version });
+    this.last.set(clip.id, { key: r.g.pending > 0 || r.g.screens.busy ? "" : key, bmp, version });
     return this.layer(clip, bmp, version);
   }
 

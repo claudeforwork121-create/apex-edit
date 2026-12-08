@@ -15,7 +15,7 @@ export interface PropSpec {
 }
 
 /** Bump when the generators change so installed copies are rewritten. */
-export const BUILTIN_PROPS_VERSION = 1;
+export const BUILTIN_PROPS_VERSION = 2;
 
 const mat = (color: number, rough = 0.7, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: [number, number, number] = [0, 0, 0], r: [number, number, number] = [0, 0, 0]) => {
@@ -134,6 +134,9 @@ export const SHOW_PROPS: PropSpec[] = [
   { id: "tablet", label: "Tablet", group: "Presenter", build: () => group("Tablet", box(0.25, 0.17, 0.007, mat(0x1a1a1a, 0.3), [0, 0.085, 0]), screen(0.235, 0.155, [0, 0.085, 0.0036])), physics: { rigid: { shape: "box", massKg: 0.5 } } },
   { id: "photo-card", label: "Photo card sign (handheld)", group: "Presenter", build: () => group("Photo card", box(0.3, 0.21, 0.004, white, [0, 0.105, 0]), screen(0.27, 0.18, [0, 0.105, 0.0021])), physics: { rigid: { shape: "box", massKg: 0.1 } } },
   { id: "photo-cutout", label: "Photo cut-out (standing)", group: "Presenter", build: () => group("Cut-out", box(0.6, 1.8, 0.01, white, [0, 0.9, 0]), screen(0.58, 1.78, [0, 0.9, 0.0051]), box(0.05, 0.6, 0.3, mat(0xb08a5a), [0, 0.3, -0.15])), physics: { rigid: { shape: "box", massKg: 2 } } },
+  { id: "screen", label: "Screen (shows a picture or clip)", group: "Presenter", build: () => group("Screen", box(1.64, 0.94, 0.04, mat(0x111111, 0.3), [0, 1.35, 0]), screen(1.6, 0.9, [0, 1.35, 0.0205]), cyl(0.03, 0.03, 0.9, mat(0x222222, 0.4, 0.6), [0, 0.45, -0.03]), box(0.6, 0.03, 0.4, mat(0x222222, 0.4, 0.6), [0, 0.015, -0.03])), physics: { rigid: { shape: "box", massKg: 25 } } },
+  { id: "projector-screen", label: "Projector screen (tripod)", group: "Presenter", build: () => group("Projector screen", screen(2.4, 1.35, [0, 1.6, 0.006]), box(2.44, 1.39, 0.01, white, [0, 1.6, 0]), cyl(0.015, 0.015, 2.3, steel, [0, 1.15, -0.04]), ...[0, 2.094, 4.189].map((a) => mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.9, 8), steel, [Math.sin(a) * 0.3, 0.38, -0.04 + Math.cos(a) * 0.3], [Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35]))) },
+  { id: "billboard", label: "Billboard / video wall", group: "Presenter", build: () => group("Billboard", box(6.2, 3.6, 0.2, mat(0x1b1b1b, 0.5, 0.4), [0, 4.8, 0]), screen(6, 3.375, [0, 4.8, 0.101]), box(0.3, 3.2, 0.3, mat(0x3a3a3a, 0.6, 0.6), [0, 1.6, -0.05])), physics: { rigid: { type: "static", shape: "box", massKg: 2000 } } },
   { id: "interview-mic", label: "Handheld interview mic", group: "Presenter", build: () => group("Mic", cyl(0.016, 0.012, 0.18, mat(0x111111, 0.4), [0, 0.09, 0]), mesh(new THREE.SphereGeometry(0.026, 16, 12), mat(0x777777, 0.6, 0.6), [0, 0.2, 0]), box(0.05, 0.05, 0.05, mat(0x2b55a8, 0.5), [0, 0.14, 0])), physics: { rigid: { shape: "convex", massKg: 0.3 } } },
   { id: "megaphone", label: "Megaphone", group: "Presenter", build: () => group("Megaphone", mesh(new THREE.CylinderGeometry(0.12, 0.04, 0.3, 20, 1, true), white, [0, 0.15, 0.12], [Math.PI / 2, 0, 0]), box(0.04, 0.12, 0.05, red, [0, 0.08, 0])), physics: { rigid: { shape: "convex", massKg: 1 } } },
   // Everyday items, unbranded (scale them up for the giant-product gag)

@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- Dec 8: Screen content (Inspector → Screen): image or video on a model's screen faces, frame-exact in renders; new built-in props Screen, Projector screen, Billboard (props v2). e2e-screen checks image, video frames by time, busy-while-seeking, and screen off.
 - Dec 8: viewport-only pop-outs (3D view, Program monitor): picture fills the window, Show UI / Full screen / Dock back fade in on pointer move. Scroll in the 3D dope sheet/graph editor steps time a frame (Shift = 10); Ctrl/Cmd+scroll or pinch zooms, Alt+scroll zooms graph values.
 - Dec 8: every section has a title bar (– minimize to the bottom strip, ⧉ pop out into its own window, ⋯ / right-click menu: open others, layouts, customize). View → Sections / Layouts / Customize… (theme, accent, UI size, spacing, 3D viewer options, saved layouts). Cmd+V etc. work in text fields on macOS. Smoke covers pop-out/dock/minimize/theme.
 - Dec 8: right-drag orbits like CAD (click still opens the menu); hovering a bone in the Skeleton list highlights it in the view; actions/posing recognise Maya/Sketchfab-named rigs (Master Chief) and keep thick boots and fingers above the floor.

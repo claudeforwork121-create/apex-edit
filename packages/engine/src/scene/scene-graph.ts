@@ -5,6 +5,7 @@
  * per-bone pose overrides, CAD explode, environment and render settings.
  */
 import * as THREE from "three";
+import { ScreenMedia, applyScreen } from "./screens";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { prepareCoverings } from "./coverings";
 import {
@@ -360,6 +361,7 @@ export class SceneGraph {
       }
       l.mapPosed = posed;
       this.applyMaterialOverrides(l, o, model, t);
+      this.applyScreenContent(o, model, t);
       return;
     }
     if (l.frozen) {
@@ -436,6 +438,7 @@ export class SceneGraph {
       for (const [c, dir] of l.explodeBase) c.position.addScaledVector(dir, explode);
     }
     this.applyMaterialOverrides(l, o, model, t);
+    this.applyScreenContent(o, model, t);
   }
 
   /**
@@ -463,6 +466,17 @@ export class SceneGraph {
       node.quaternion.premultiply(q);
       node.visible = !inst.hidden;
     }
+  }
+
+  /** Pictures and clips on screen faces (TVs, monitors, phones…). */
+  readonly screens = new ScreenMedia(() => this.onModelLoaded());
+  private applyScreenContent(o: ModelObject, model: THREE.Object3D, t: Flicks): void {
+    const sc = o.screen;
+    if (!sc?.mediaId && !model.userData.apexHasScreen) return;
+    const asset = sc?.mediaId ? this.models.asset(sc.mediaId) : undefined;
+    const media = asset ? this.screens.get(asset) : null;
+    if (media && sc) this.screens.sync(media, sc, t);
+    model.userData.apexHasScreen = applyScreen(model, sc, media) > 0;
   }
 
   private applyMaterialOverrides(l: Live, o: ModelObject, model: THREE.Object3D, t: Flicks): void {
@@ -530,6 +544,7 @@ export class SceneGraph {
 
   dispose(): void {
     for (const l of [...this.live.values()]) this.remove(l);
+    this.screens.dispose();
   }
 }
 

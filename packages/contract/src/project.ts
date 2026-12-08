@@ -70,6 +70,26 @@ export interface AudioStreamInfo {
   channelLayout?: string;
 }
 
+/** What a model's screen shows. */
+export interface ScreenContent {
+  /** Image or video from the media bin; empty = screen off. */
+  mediaId?: Id;
+  /** Faces to use: mesh or material names containing this text (case-insensitive). Default "screen". */
+  target?: string;
+  /** cover: fill the screen and crop; stretch: squash to fit exactly. */
+  fit?: "cover" | "stretch";
+  /** Glow of the picture (1 = normal). */
+  brightness?: number;
+  /** Video: scene time the clip starts playing. */
+  start?: Flicks;
+  /** Video: seconds into the clip at that moment. */
+  offset?: number;
+  /** Video: playback speed (1 = normal). */
+  speed?: number;
+  /** Video: loop when it ends (otherwise hold the last frame). */
+  loop?: boolean;
+}
+
 export interface Model3DInfo {
   format: Model3DFormat;
   meshCount: number;
@@ -448,6 +468,8 @@ export interface ModelObject extends SceneObjectBase {
   softBody?: SoftBodyPhysics;
   /** Joints the user deleted: their mesh follows the nearest kept parent and they can't be posed. */
   deletedBones?: string[];
+  /** Picture or clip shown on the model's screen faces (TVs, monitors, phones, billboards). */
+  screen?: ScreenContent;
   /**
    * Soft flesh on a rigged character: the skeleton still drives the skin; painted regions wobble
    * when the body moves (bellies, arms, cheeks) and dent when something hits them (a fist on a
