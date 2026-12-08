@@ -56,6 +56,10 @@ export class SceneViewportImpl implements SceneViewport {
     this.editorCam.lookAt(0, 0, 0);
     this.orbit = new OrbitControls(this.editorCam, canvas);
     this.orbit.enableDamping = false;
+    // Left button selects and moves things, never the view: middle-drag orbits (Shift = pan),
+    // the wheel/trackpad is handled below (rotate the selection, orbit, zoom).
+    this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null as unknown as THREE.MOUSE };
+    this.orbit.enableZoom = false;
     this.orbit.addEventListener("change", () => this.requestRender());
     this.gizmo = new TransformControls(this.editorCam, canvas);
     this.gizmo.addEventListener("dragging-changed", (e) => {
@@ -92,6 +96,11 @@ export class SceneViewportImpl implements SceneViewport {
     window.addEventListener("pointerup", this.onThrowUp);
     canvas.addEventListener("pointermove", this.onPaintMove);
     window.addEventListener("pointerup", this.onPaintUp);
+    canvas.addEventListener("pointerdown", this.onDirectDown, { capture: true });
+    canvas.addEventListener("pointermove", this.onDirectMove);
+    window.addEventListener("pointerup", this.onDirectUp);
+    canvas.addEventListener("wheel", this.onWheel, { passive: false, capture: true });
+    canvas.addEventListener("contextmenu", this.onContext);
     canvas.addEventListener("pointerdown", this.onDown);
     canvas.addEventListener("pointerup", this.onUp);
     this.syncScene();
@@ -235,6 +244,232 @@ export class SceneViewportImpl implements SceneViewport {
     const ev = d.spin ? { objectId: this.throwId, spin: out } : { objectId: this.throwId, velocity: out };
     for (const cb of [...this.throwCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onThrow listener threw", err); } }
     this.requestRender();
+  };
+
+  /* ---------------- direct controls: click, then drag; wheel rotates; right-click menu ---------------- */
+
+  /** What the wheel, the arrow keys and the menu rotate around. */
+  private rotAxis: "view" | "x" | "y" | "z" | "twist" = "view";
+  /** Dragging a selected joint: pull the limb (IK) or turn only its parent bone ("joint"). */
+  private jointDrag: "limb" | "joint" = "limb";
+  private direct: { kind: "joint" | "object" | "box"; plane: THREE.Plane; offset: THREE.Vector3; start: { x: number; y: number }; node?: THREE.Object3D; moved: boolean } | null = null;
+  private boxEl: HTMLDivElement | null = null;
+  private readonly contextCbs = new Set<(e: { x: number; y: number; objectId: Id | null; bone: string | null }) => void>();
+  onContextMenu(cb: (e: { x: number; y: number; objectId: Id | null; bone: string | null }) => void): () => void { this.contextCbs.add(cb); return () => { this.contextCbs.delete(cb); }; }
+  setRotateAxis(axis: "view" | "x" | "y" | "z" | "twist"): void { this.rotAxis = axis; }
+  setJointDrag(mode: "limb" | "joint"): void { this.jointDrag = mode; }
+  /** Joints of a model that move no part of its mesh (IK targets, attachment points, roots). */
+  helperBones(objectId: Id): string[] {
+    const root = this.graph.objectNode(objectId); if (!root) return [];
+    const live = deformingBones(root); if (!live.size) return [];
+    const out: string[] = []; root.traverse((o) => { if ((o as THREE.Bone).isBone && !live.has(o) && !o.userData.apexDeleted && !/_end$|end$/i.test(o.name)) out.push(o.name); });
+    return out;
+  }
+
+  private ndcOf(e: { clientX: number; clientY: number }): THREE.Vector2 {
+    const r = this.canvas.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1, -((e.clientY - r.top) / Math.max(1, r.height)) * 2 + 1);
+  }
+  private rayPoint(e: { clientX: number; clientY: number }, plane: THREE.Plane): THREE.Vector3 | null {
+    const ray = new THREE.Raycaster(); ray.setFromCamera(this.ndcOf(e), this.activeCamera());
+    return ray.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+  private selectedNode(): THREE.Object3D | null {
+    if (this.bone) return this.graph.boneNode(this.bone.objectId, this.bone.name);
+    return this.selection.length === 1 ? this.graph.objectNode(this.selection[0]!) : null;
+  }
+  private gizmoHot(): boolean { return (this.gizmo as unknown as { axis: string | null }).axis !== null && !!this.gizmo.object; }
+
+  private readonly onDirectDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || this.view !== "editor" || this.painter || this.throwId || this.gizmoHot()) return;
+    const r = this.canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
+    const cam = this.activeCamera(); const camDir = cam.getWorldDirection(new THREE.Vector3());
+    const joint = this.pickJoint(x, y);
+    // Click first, then drag: only what's already selected moves.
+    if (joint && this.bone && joint.objectId === this.bone.objectId && joint.name === this.bone.name) {
+      const n = this.graph.boneNode(joint.objectId, joint.name); if (!n) return;
+      const p = n.getWorldPosition(new THREE.Vector3());
+      this.direct = { kind: "joint", plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, p), offset: new THREE.Vector3(), start: { x: e.clientX, y: e.clientY }, node: n, moved: false };
+    } else if (!joint) {
+      const id = this.pick(x, y); const node = id && this.selection.includes(id) && !this.bone ? this.graph.objectNode(id) : null;
+      if (node) {
+        const ray = new THREE.Raycaster(); ray.setFromCamera(this.ndcOf(e), cam);
+        const hit = ray.intersectObject(node, true)[0]; const at = hit?.point ?? node.getWorldPosition(new THREE.Vector3());
+        // Slide along the floor (a horizontal plane through the grabbed point); Shift lifts.
+        const plane = e.shiftKey ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(camDir.x, 0, camDir.z).normalize(), at) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -at.y);
+        this.direct = { kind: "object", plane, offset: node.getWorldPosition(new THREE.Vector3()).sub(at), start: { x: e.clientX, y: e.clientY }, node, moved: false };
+      } else if (!id) this.direct = { kind: "box", plane: new THREE.Plane(), offset: new THREE.Vector3(), start: { x: e.clientX, y: e.clientY }, moved: false };
+      else return;
+    } else return;
+    if (this.direct.kind !== "box") { e.stopImmediatePropagation(); e.preventDefault(); }
+    this.canvas.setPointerCapture?.(e.pointerId);
+  };
+
+  private readonly onDirectMove = (e: PointerEvent): void => {
+    const d = this.direct; if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.start.x, e.clientY - d.start.y) < 4) return;
+    if (!d.moved) {
+      d.moved = true; this.dragging = true;
+      if (d.kind === "joint") {
+        d.node!.userData.apexDragStart = d.node!.quaternion.clone(); if (this.bone) this.bone.base = null;
+        d.node!.getWorldPosition(this.ikHandle.position); this.ikHandle.updateMatrixWorld(true);
+        if (this.jointDrag === "limb") this.startIk(); else this.startJointOnly(d.node as THREE.Bone);
+      } else if (d.kind === "object") this.startContact(d.node!);
+    }
+    if (d.kind === "box") { this.drawBox(d.start, { x: e.clientX, y: e.clientY }); return; }
+    const p = this.rayPoint(e, d.plane); if (!p) return;
+    if (d.kind === "joint") {
+      this.ikHandle.position.copy(p); this.ikHandle.updateMatrixWorld(true);
+      if (this.jointDrag === "limb") this.emitIk(false); else this.dragJointOnly(p, false);
+    } else {
+      const n = d.node!; const want = p.add(d.offset);
+      if (n.parent) { n.parent.updateWorldMatrix(true, false); n.position.copy(n.parent.worldToLocal(want)); } else n.position.copy(want);
+      n.updateMatrixWorld(true);
+      if (this.contact && !this.altHeld && !e.altKey) this.contact.resolve();
+      this.emitTransform(false, n);
+    }
+    this.requestRender();
+  };
+
+  private readonly onDirectUp = (e: PointerEvent): void => {
+    const d = this.direct; if (!d) return; this.direct = null;
+    if (d.kind === "box") {
+      this.boxEl && (this.boxEl.style.display = "none");
+      if (d.moved) {
+        const r = this.canvas.getBoundingClientRect(); const cam = this.activeCamera();
+        const x0 = Math.min(d.start.x, e.clientX) - r.left, x1 = Math.max(d.start.x, e.clientX) - r.left, y0 = Math.min(d.start.y, e.clientY) - r.top, y1 = Math.max(d.start.y, e.clientY) - r.top;
+        const ids: Id[] = [];
+        for (const o of this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects ?? []) {
+          const n = this.graph.objectNode(o.id); if (!n || !n.visible) continue;
+          const c = new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3()).project(cam); if (c.z > 1) continue;
+          const sx = (c.x + 1) / 2 * r.width, sy = (1 - c.y) / 2 * r.height;
+          if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) ids.push(o.id);
+        }
+        this.downAt = null; // not a click
+        for (const cb of [...this.selectCbs]) { try { cb(ids, e.shiftKey || e.ctrlKey || e.metaKey); } catch (err) { console.warn("[engine] onSelect listener threw", err); } }
+      }
+      return;
+    }
+    if (!d.moved) return; // a plain click: selection is handled on pointerup elsewhere
+    this.downAt = null;
+    if (d.kind === "joint") { if (this.jointDrag === "limb") this.emitIk(true); else this.dragJointOnly(null, true); }
+    else { this.emitTransform(true, d.node); this.contact = null; }
+    this.dragging = false; this.attachGizmo(); this.requestRender();
+  };
+
+  private drawBox(a: { x: number; y: number }, b: { x: number; y: number }): void {
+    if (!this.boxEl) {
+      this.boxEl = document.createElement("div");
+      this.boxEl.style.cssText = "position:fixed;border:1px solid #58c8ff;background:rgba(88,200,255,0.12);pointer-events:none;z-index:50;display:none";
+      document.body.appendChild(this.boxEl);
+    }
+    const s = this.boxEl.style; s.display = "block";
+    s.left = `${Math.min(a.x, b.x)}px`; s.top = `${Math.min(a.y, b.y)}px`; s.width = `${Math.abs(a.x - b.x)}px`; s.height = `${Math.abs(a.y - b.y)}px`;
+  }
+
+  /** "Move this joint only": turn just the parent bone so this joint follows the pointer. */
+  private jointOnly: { bone: THREE.Bone; parent: THREE.Bone } | null = null;
+  private startJointOnly(b: THREE.Bone): void {
+    const parent = b.parent as THREE.Bone | null;
+    if (!parent?.isBone) { this.jointOnly = null; return; }
+    parent.userData.apexDragStart = parent.quaternion.clone();
+    this.jointOnly = { bone: b, parent };
+    const hips = skeletonRoot(b);
+    this.fkLimits = this.useLimits ? new JointLimits(hips, new Map([...this.restMap(hips)].map(([k, v]) => [k, v.q]))) : null;
+  }
+  private dragJointOnly(p: THREE.Vector3 | null, final: boolean): void {
+    const j = this.jointOnly; if (!j || !this.bone) return;
+    if (p) {
+      const pw = j.parent.getWorldPosition(new THREE.Vector3()); const cur = j.bone.getWorldPosition(new THREE.Vector3()).sub(pw).normalize(); const want = p.clone().sub(pw).normalize();
+      const turn = new THREE.Quaternion().setFromUnitVectors(cur, want);
+      const wq = j.parent.getWorldQuaternion(new THREE.Quaternion()); const gp = j.parent.parent!.getWorldQuaternion(new THREE.Quaternion());
+      j.parent.quaternion.copy(gp.invert().multiply(turn.multiply(wq))); j.parent.updateMatrixWorld(true);
+      this.fkLimits?.clamp(j.parent);
+    }
+    // Report it as the parent bone's rotation (the pose that changed).
+    const saved = this.bone; this.bone = { objectId: saved.objectId, name: j.parent.name, base: null };
+    this.emitTransform(final, j.parent); this.bone = saved;
+    if (final) { this.jointOnly = null; this.fkLimits = null; }
+    this.rebuildJoints();
+  }
+
+  /** Rotate the selected joint or object around the current axis (wheel, arrow keys, menu). */
+  private wheelGesture: { node: THREE.Object3D; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  rotateSelection(axis: "view" | "x" | "y" | "z" | "twist" | "tilt" | "current", deg: number, final = true): void {
+    const node = this.selectedNode(); if (!node) return;
+    const a = axis === "current" ? this.rotAxis : axis;
+    const cam = this.activeCamera();
+    let v: THREE.Vector3;
+    if (a === "x") v = new THREE.Vector3(1, 0, 0); else if (a === "y") v = new THREE.Vector3(0, 1, 0); else if (a === "z") v = new THREE.Vector3(0, 0, 1);
+    else if (a === "tilt") v = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    else if (a === "twist" && (node as THREE.Bone).isBone) { const kid = node.children.find((k) => (k as THREE.Bone).isBone); v = kid ? kid.getWorldPosition(new THREE.Vector3()).sub(node.getWorldPosition(new THREE.Vector3())).normalize() : new THREE.Vector3(0, 1, 0).applyQuaternion(node.getWorldQuaternion(new THREE.Quaternion())); }
+    else v = cam.getWorldDirection(new THREE.Vector3()).negate();
+    // Start a gesture (one undo step for a burst of wheel ticks or key presses).
+    if (!this.wheelGesture || this.wheelGesture.node !== node) {
+      this.endRotateGesture();
+      node.userData.apexDragStart = node.quaternion.clone(); if (this.bone) this.bone.base = null;
+      if ((node as THREE.Bone).isBone) { const hips = skeletonRoot(node as THREE.Bone); this.fkLimits = this.useLimits ? new JointLimits(hips, new Map([...this.restMap(hips)].map(([k, vv]) => [k, vv.q]))) : null; }
+      this.wheelGesture = { node, timer: null };
+    }
+    const wq = node.getWorldQuaternion(new THREE.Quaternion()); const pq = node.parent ? node.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    const turned = new THREE.Quaternion().setFromAxisAngle(v, deg * DEG).multiply(wq);
+    node.quaternion.copy(pq.invert().multiply(turned)); node.updateMatrixWorld(true);
+    this.emitTransform(false, node);
+    const g = this.wheelGesture; if (g.timer) clearTimeout(g.timer);
+    g.timer = setTimeout(() => this.endRotateGesture(), final ? 350 : 600);
+    this.requestRender();
+  }
+  private endRotateGesture(): void {
+    const g = this.wheelGesture; if (!g) return; this.wheelGesture = null; if (g.timer) clearTimeout(g.timer);
+    this.emitTransform(true, g.node); this.fkLimits = null; this.attachGizmo(); this.requestRender();
+  }
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    if (this.view !== "editor") return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const trackpad = e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 30);
+    // Pinch (trackpad) or Ctrl/Cmd + wheel: zoom toward the orbit centre.
+    if (e.ctrlKey || e.metaKey) { this.dolly(Math.exp(e.deltaY * (trackpad ? 0.01 : 0.002))); return; }
+    const r = this.canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
+    const node = this.selectedNode();
+    const over = node && (this.bone ? (this.pickJoint(x, y) !== null || this.pick(x, y) === this.bone.objectId) : this.pick(x, y) === this.selection[0]);
+    if (node && over) {
+      // Over the selection: rotate it. Shift = fine steps. (macOS turns Shift+wheel into deltaX.)
+      const dy = e.deltaY !== 0 ? e.deltaY : e.deltaX; const fine = e.shiftKey ? 0.2 : 1;
+      const step = trackpad ? -dy * 0.35 : -Math.sign(dy) * 5;
+      if (trackpad && e.deltaX !== 0 && e.deltaY !== 0 && !e.shiftKey) this.rotateSelection("tilt", -e.deltaX * 0.35 * fine, false);
+      this.rotateSelection("current", step * fine, false);
+      return;
+    }
+    if (trackpad) {
+      // Two-finger swipe: orbit; with Shift: pan.
+      if (e.shiftKey) this.panBy(e.deltaX, e.deltaY); else this.orbitBy(e.deltaX * 0.005, e.deltaY * 0.005);
+    } else this.dolly(Math.exp(e.deltaY * 0.0015));
+  };
+
+  private dolly(f: number): void {
+    const t = this.orbit.target; const off = this.editorCam.position.clone().sub(t);
+    off.multiplyScalar(THREE.MathUtils.clamp(f, 0.5, 2)); if (off.length() < 0.02) off.setLength(0.02);
+    this.editorCam.position.copy(t).add(off); this.orbit.update(); this.requestRender();
+  }
+  private orbitBy(dAz: number, dPol: number): void {
+    const t = this.orbit.target; const off = this.editorCam.position.clone().sub(t); const sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta -= dAz; sph.phi = THREE.MathUtils.clamp(sph.phi - dPol, 0.02, Math.PI - 0.02);
+    this.editorCam.position.copy(t).add(new THREE.Vector3().setFromSpherical(sph)); this.editorCam.lookAt(t); this.orbit.update(); this.requestRender();
+  }
+  private panBy(dx: number, dy: number): void {
+    const dist = this.editorCam.position.distanceTo(this.orbit.target); const k = dist * 0.0015;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.editorCam.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.editorCam.quaternion);
+    const move = right.multiplyScalar(dx * k).add(up.multiplyScalar(-dy * k));
+    this.editorCam.position.add(move); this.orbit.target.add(move); this.orbit.update(); this.requestRender();
+  }
+
+  private readonly onContext = (e: MouseEvent): void => {
+    e.preventDefault();
+    const r = this.canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
+    const joint = this.pickJoint(x, y); const id = joint ? joint.objectId : this.pick(x, y);
+    const ev = { x: e.clientX, y: e.clientY, objectId: id, bone: joint?.name ?? null };
+    for (const cb of [...this.contextCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onContextMenu listener threw", err); } }
   };
 
   /* ---------------- contact while dragging ---------------- */
@@ -415,7 +650,7 @@ export class SceneViewportImpl implements SceneViewport {
     const root = this.graph.objectNode(this.boneMode);
     if (!root) return;
     const bones: THREE.Object3D[] = [];
-    root.traverse((o) => { if ((o as THREE.Bone).isBone && o.name && !/_end$|end$/i.test(o.name)) bones.push(o); });
+    root.traverse((o) => { if ((o as THREE.Bone).isBone && o.name && !o.userData.apexDeleted && !/_end$|end$/i.test(o.name)) bones.push(o); });
     if (!bones.length) return;
     // Only joints that actually move the mesh (helper, IK-target, attachment and root bones that
     // bend nothing are hidden unless asked for).
@@ -559,6 +794,8 @@ export class SceneViewportImpl implements SceneViewport {
 
   dispose(): void {
     this.painter?.dispose(); this.painter = null;
+    this.canvas.removeEventListener("pointerdown", this.onDirectDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onDirectMove); window.removeEventListener("pointerup", this.onDirectUp);
+    this.canvas.removeEventListener("wheel", this.onWheel, { capture: true }); this.canvas.removeEventListener("contextmenu", this.onContext); this.boxEl?.remove();
     this.canvas.removeEventListener("pointerdown", this.onThrowDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onThrowMove); window.removeEventListener("pointerup", this.onThrowUp);
     this.canvas.removeEventListener("pointerdown", this.onPaintDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onPaintMove); window.removeEventListener("pointerup", this.onPaintUp);
     window.removeEventListener("keydown", this.onAltKey); window.removeEventListener("keyup", this.onAltKey); window.removeEventListener("blur", this.onBlurAlt);
@@ -628,8 +865,8 @@ export class SceneViewportImpl implements SceneViewport {
     if (node) { this.selectBox.setFromObject(node); this.selectBox.visible = true; } else this.selectBox.visible = false;
   }
 
-  private emitTransform(final: boolean): void {
-    const node = this.gizmo.object;
+  private emitTransform(final: boolean, nodeArg?: THREE.Object3D | null): void {
+    const node = nodeArg ?? this.gizmo.object;
     if (!node) return;
     if (node === this.ikHandle) { this.emitIk(final); return; }
     if (this.bone && node.name === this.bone.name && !(node.userData.apexId)) {

@@ -245,6 +245,21 @@ export interface SceneViewport {
    * Shift the drag sets spin instead). null = off. Each release arrives through onThrow.
    */
   setThrowMode?(objectId: Id | null): void;
+  /**
+   * Direct controls (always on in the editor camera): click selects, then dragging the selected
+   * joint pulls it (or turns only its parent, see setJointDrag) and dragging the selected model
+   * slides it on the floor (Shift lifts); dragging empty space box-selects. Wheel or two-finger
+   * swipe over the selection rotates it around the current axis (Shift = fine); elsewhere a
+   * trackpad orbits (Shift pans) and a mouse wheel zooms; pinch / Ctrl/Cmd+wheel zooms; middle-drag
+   * orbits (Shift pans). Right-click arrives through onContextMenu.
+   */
+  setRotateAxis?(axis: "view" | "x" | "y" | "z" | "twist"): void;
+  setJointDrag?(mode: "limb" | "joint"): void;
+  /** Rotate the selected joint or object (arrow keys): "current" = the axis set above; "tilt" = across the screen. */
+  rotateSelection?(axis: "view" | "x" | "y" | "z" | "twist" | "tilt" | "current", deg: number, final?: boolean): void;
+  onContextMenu?(cb: (e: { x: number; y: number; objectId: Id | null; bone: string | null }) => void): () => void;
+  /** Joints of a model that move no part of its mesh. */
+  helperBones?(objectId: Id): string[];
   onThrow?(cb: (e: { objectId: Id; velocity?: [number, number, number]; spin?: [number, number, number] }) => void): () => void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;

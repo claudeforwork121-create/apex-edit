@@ -17,6 +17,7 @@ import { MapsPanel } from "./MapsPanel";
 import { AssetsPanel } from "./AssetsPanel";
 import { snapSelectionToGround } from "./ground-snap";
 import { activeViewport } from "./viewport-ref";
+import { sceneMenu, setRotAxis, rotateState } from "./scene-menu";
 
 const KIND_ICON: Record<SceneObject["kind"], IconName> = { model: "cube", camera: "camera", light: "light", empty: "empty" };
 
@@ -145,6 +146,11 @@ function Viewport({ scene }: { scene: Scene3D }) {
       });
       let gestureOpen = false;
       v.onBoneSelect?.((objectId, bone) => usePosing.getState().set({ objectId, bone }));
+      v.setRotateAxis?.(rotateState.axis); v.setJointDrag?.(rotateState.jointDrag);
+      v.onContextMenu?.((e) => {
+        const items = sceneMenu(v, e);
+        if (items.length) showContextMenu({ clientX: e.x, clientY: e.y, preventDefault: () => undefined }, items);
+      });
       v.onPaint?.((e) => {
         useEditor.getState().apply(`Paint ${e.channel}`, (d) => {
           const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
@@ -157,8 +163,16 @@ function Viewport({ scene }: { scene: Scene3D }) {
       v.onThrow?.((e) => {
         useEditor.getState().apply(e.spin ? "Throw spin" : "Throw", (d) => {
           const o = d.scenes.find((x) => x.id === scene.id)?.objects.find((x) => x.id === e.objectId);
-          if (o?.kind !== "model" || !o.softBody) return;
-          if (e.velocity) o.softBody.velocity = e.velocity; if (e.spin) o.softBody.spin = e.spin;
+          if (o?.kind !== "model") return;
+          if (o.softBody?.enabled) { if (e.velocity) o.softBody.velocity = e.velocity; if (e.spin) o.softBody.spin = e.spin; return; }
+          if (o.rigidBody) { if (e.velocity) o.rigidBody.velocity = e.velocity; if (e.spin) o.rigidBody.spin = e.spin; return; }
+          if (o.ragdoll?.enabled && e.velocity) {
+            // A character: one push at the moment it goes limp (mass × speed), replacing an earlier throw.
+            const sc = d.scenes.find((x) => x.id === scene.id)!; sc.physics ??= { gravity: [0, -9.81, 0], events: [] };
+            const id = `throw-${o.id}`; const speed = Math.hypot(...e.velocity);
+            sc.physics.events = sc.physics.events.filter((x) => x.id !== id);
+            if (speed > 0.01) sc.physics.events.push({ id, time: o.ragdoll.start, kind: "impulse", objectId: o.id, direction: e.velocity.map((v) => v / speed) as [number, number, number], magnitude: speed * o.ragdoll.massKg });
+          }
         });
       });
       v.onTransform((e) => {
@@ -206,7 +220,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
   }, [ready, brush.objectId, brush.channel, brush.value, brush.radius, brush.strength, brush.mode, scene.objects]);
   useEffect(() => {
     if (!ready) return;
-    vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && !!o.softBody?.enabled) ? brush.throwId : null);
+    vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && (!!o.softBody?.enabled || !!o.rigidBody || !!o.ragdoll?.enabled)) ? brush.throwId : null);
   }, [ready, brush.throwId, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {}, helpers: posing.helpers }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId, posing.helpers]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
@@ -219,6 +233,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
   }, [ready, viewCam, scene.objects]);
 
   // W/E/R gizmo keys, F to frame, Q for none, P to pin/unpin the selected joint — only while the scene workspace is up.
+  const lastArrow = useRef({ t: 0, combo: "", n: 0 });
   useEffect(() => pushKeyHandler((combo) => {
     if (useEditor.getState().workspace !== "scene") return false;
     if (combo === "w") { setGizmo("translate"); return true; }
@@ -233,7 +248,20 @@ function Viewport({ scene }: { scene: Scene3D }) {
     }
     if (combo === "p") { const ps = usePosing.getState(); if (ps.objectId && ps.bone) { setJointPinned(ps.objectId, ps.bone, !jointPinned(ps, ps.objectId, ps.bone)); return true; } return false; }
     if (combo === "f") { vp.current?.frameObjects(useEditor.getState().selectedObjects); return true; }
-    if (combo === "x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }
+    const hasSel = !!usePosing.getState().bone || useEditor.getState().selectedObjects.length > 0;
+    // X / Y / Z pick the axis that scroll and the arrow keys rotate around.
+    if (hasSel && (combo === "x" || combo === "y" || combo === "z")) { setRotAxis(vp.current, combo); return true; }
+    if (combo === "x" || combo === "shift+x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }
+    if (combo === "escape" && hasSel) { usePosing.getState().set({ bone: null }); useEditor.setState({ selectedObjects: [] }); return true; }
+    // Arrow keys nudge-rotate the selection: 0.5° steps; Shift = 5° and speeds up while held.
+    const arrow = /^(shift\+)?arrow(left|right|up|down)$/.exec(combo);
+    if (arrow && hasSel) {
+      const now = performance.now(); const held = now - lastArrow.current.t < 140 && lastArrow.current.combo === combo; lastArrow.current = { t: now, combo, n: held ? lastArrow.current.n + 1 : 0 };
+      const step = arrow[1] ? Math.min(30, 5 * (1 + lastArrow.current.n * 0.12)) : 0.5;
+      const dir = arrow[2] === "left" || arrow[2] === "down" ? -1 : 1;
+      vp.current?.rotateSelection?.(arrow[2] === "up" || arrow[2] === "down" ? "tilt" : "current", step * dir);
+      return true;
+    }
     if (combo === "end") { snapSelectionToGround(); return true; }
     if (combo === "s" || combo === "ctrl+k") return true; // no razor in the 3D view
     if (combo === "arrowleft" || combo === "arrowright") {

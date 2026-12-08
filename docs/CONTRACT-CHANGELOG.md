@@ -131,3 +131,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `AssemblyDoc.relations?`, `AssemblyDoc.sent.relations?` and `ModelObject.assembly.relations?` (a sent assembly's relations, so 3D objects move gears with their drivers).
 - `AssemblySolution.relations?` (status per relation) and `followed?` (mate → motion → relation that sets it); `dof` subtracts one per active relation.
 - `solveAssembly()`, `assemblyDof()` and `dragAssembly()` read `relations` (their input type now includes it as an optional field). With no relations, results are unchanged. With relations, mates in a relation join the mate tree before others, so a relation rarely runs through a loop-closing mate (that case is a "conflict").
+
+## Dec 8 — direct controls, delete joints, throw for props (engine account)
+- Scene viewport (all optional): `setRotateAxis`, `setJointDrag`, `rotateSelection`, `onContextMenu`, `helperBones`; `setIkOptions` takes `helpers`.
+- `ModelObject.deletedBones?: string[]` (mesh follows the nearest kept parent; posing skips them).
+- `RigidBodyPhysics.velocity?` / `spin?` (thrown at the start, added to the keyframes' velocity).

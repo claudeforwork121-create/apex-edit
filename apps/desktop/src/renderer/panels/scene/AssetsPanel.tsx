@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useEditor, editingScene } from "../../state/store";
 import { engine } from "../../engine";
 import { addModelToScene } from "../../commands";
+import { BUILTIN_PROPS, BUILTIN_PROPS_VERSION, applyPropPhysics, type PropSpec } from "../../model/builtin-props";
+import { exportGlb } from "../../model/starter-maps/install";
 import { Icon } from "../../ui/icons";
 import { showContextMenu } from "../../ui/common";
 import { BADGER_REFERENCE, namesItem, type ReferenceItem } from "../../model/badger-reference";
@@ -20,7 +22,7 @@ const groups = [...new Set(ASSET_CATEGORIES.map((c) => c.group))];
 const kFaces = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
-  const [mode, setMode] = useState<"library" | "find" | "reference">(() => { const m = localStorage.getItem("assetsMode"); return m === "find" || m === "reference" ? m : "library"; });
+  const [mode, setMode] = useState<"props" | "library" | "find" | "reference">(() => { const m = localStorage.getItem("assetsMode"); return m === "find" || m === "reference" || m === "library" ? m : "props"; });
   const [refItem, setRefItem] = useState<ReferenceItem | null>(null);
   useEffect(() => { try { localStorage.setItem("assetsMode", mode); } catch { /* storage off */ } }, [mode]);
   const [library, setLibrary] = useState<AssetEntry[]>([]);
@@ -75,12 +77,15 @@ export function AssetsPanel({ tabs }: { tabs: ReactNode }) {
         ])}><Icon name="settings" /></button>
       </div>
       <div className="assets-modes">
+        <button className={`chip ${mode === "props" ? "active" : ""}`} data-testid="assets-mode-props" onClick={() => setMode("props")} title="Ready-made props, no download or account needed">Built-in props</button>
         <button className={`chip ${mode === "library" ? "active" : ""}`} data-testid="assets-mode-library" onClick={() => setMode("library")}>My assets ({library.length})</button>
         <button className={`chip ${mode === "find" ? "active" : ""}`} data-testid="assets-mode-find" onClick={() => { setRefItem(null); setMode("find"); }}>Find on Sketchfab</button>
         <button className={`chip ${mode === "reference" ? "active" : ""}`} data-testid="assets-mode-reference" onClick={() => setMode("reference")} title="Recognisable military items seen in TheRussianBadger's most-viewed videos">Reference list</button>
       </div>
       {mode === "reference"
         ? <ReferenceView onPick={(it) => { setRefItem(it); setFindKey((k) => k + 1); setMode("find"); }} />
+        : mode === "props"
+        ? <BuiltinPropsView canAdd={!!scene} />
         : mode === "library"
         ? <LibraryView library={library} canAdd={!!scene} onAdd={addToScene} onFind={() => setMode("find")} />
         : <FindView key={findKey} reference={refItem} library={library} onDownloaded={async (dir) => { await rescan(); const fresh = (await window.apex.scanAssets?.())?.find((x) => x.dir === dir); if (fresh?.modelPath && scene) { try { await addToScene({ ...(JSON.parse(fresh.manifest) as AssetManifest), dir, modelPath: fresh.modelPath, thumbnail: fresh.thumbnail }); } catch { /* reported */ } } }} />}
@@ -328,3 +333,40 @@ function ReferenceView({ onPick }: { onPick: (it: ReferenceItem) => void }) {
   );
 }
 
+
+/** Built-in props: written to the asset library once, then imported and dropped into the scene. */
+function BuiltinPropsView({ canAdd }: { canAdd: boolean }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const add = async (spec: PropSpec) => {
+    const st = useEditor.getState(); const sc = editingScene(st);
+    if (!sc) { toast("warning", "Open a 3D scene first"); return; }
+    setBusy(spec.id);
+    try {
+      const dir = await window.apex.assetLibraryDir?.(); if (!dir) throw new Error("No asset library folder");
+      const file = await window.apex.pathResolve(dir, "Built-in props", `${spec.id}-v${BUILTIN_PROPS_VERSION}.glb`);
+      if (!(await window.apex.fileExists(file))) { const bytes = await exportGlb(spec.build()); await window.apex.writeBinaryFile(file, bytes); }
+      const asset = st.project.media.find((m) => m.path === file && m.kind === "model3d") ?? await engine.importFile(file);
+      if (!st.project.media.some((m) => m.id === asset.id)) st.apply(`Import ${spec.label}`, (d) => { d.media.push(asset); });
+      addModelToScene(asset);
+      const id = useEditor.getState().selectedObjects[0];
+      if (id && spec.physics) useEditor.getState().apply(`${spec.label} physics`, (d) => { const o = d.scenes.find((x) => x.id === sc.id)?.objects.find((x) => x.id === id); if (o?.kind === "model") { o.name = spec.label; applyPropPhysics(o, spec); } });
+    } catch (err) { toast("error", `Couldn't add ${spec.label}`, String((err as Error).message ?? err)); }
+    finally { setBusy(null); }
+  };
+  const byGroup = [...new Set(BUILTIN_PROPS.map((p) => p.group))];
+  return (
+    <div style={{ padding: 8, overflow: "auto" }}>
+      <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Made in the app: no download or account. Each comes with physics set up (throw it, knock it over, squash the soft ones). Sizes are real-world.</div>
+      {byGroup.map((g) => (
+        <div key={g} style={{ marginBottom: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, margin: "4px 0" }}>{g}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            {BUILTIN_PROPS.filter((p) => p.group === g).map((p) => (
+              <button key={p.id} className="btn" data-testid={`prop-${p.id}`} disabled={!canAdd || busy !== null} title={p.physics?.soft ? "Soft body" : p.physics?.rigid ? (p.physics.rigid.type === "kinematic" ? "Moves with keyframes, pushes things" : "Rigid body") : "Static (walls, cover)"} onClick={() => void add(p)}>{busy === p.id ? "Adding…" : p.label}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

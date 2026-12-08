@@ -446,6 +446,8 @@ export interface ModelObject extends SceneObjectBase {
   collision?: ModelCollision;
   /** Soft-body physics: the model bends, squashes and wobbles (pizza, jelly, a ball). */
   softBody?: SoftBodyPhysics;
+  /** Joints the user deleted: their mesh follows the nearest kept parent and they can't be posed. */
+  deletedBones?: string[];
   /**
    * Soft flesh on a rigged character: the skeleton still drives the skin; painted regions wobble
    * when the body moves (bellies, arms, cheeks) and dent when something hits them (a fist on a
@@ -592,6 +594,9 @@ export interface RigidBodyPhysics {
   restitution: number;
   /** dynamic: scene time simulation starts; before it the keyframes play. Initial velocity comes from the keyframes. */
   start: Flicks;
+  /** Thrown at the start (added to the keyframes' velocity): m/s and rad/s, world space. */
+  velocity?: Vec3;
+  spin?: Vec3;
   /**
    * Multiplies the push this object gives anything it hits (on top of the target's own
    * impactScale). 1 = realistic; 20 = a home-run bat. Default 1.

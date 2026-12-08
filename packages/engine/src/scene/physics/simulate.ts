@@ -193,6 +193,8 @@ interface Character {
 
 interface Prop {
   id: Id;
+  /** Thrown at the start (scene units/s, rad/s). */
+  throwV?: THREE.Vector3; throwW?: THREE.Vector3;
   body: RAPIER.RigidBody;
   type: "dynamic" | "static" | "kinematic";
   start: Flicks;
@@ -326,7 +328,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
     });
     const props: Prop[] = [];
     for (const m of propObjs) {
-      const p = buildProp(R, world, m, graph, prevPoses, dtPrev, t0, firstHit(m.id));
+      const p = buildProp(R, world, m, graph, prevPoses, dtPrev, t0, firstHit(m.id), unit);
       if (p) props.push(p);
       else warnings.push(`${m.name}: couldn't build a collision shape`);
     }
@@ -394,6 +396,7 @@ export async function simulate(scene: Scene3D, graph: SimGraph, opts: SimOptions
               p.body.setLinvel(plain(pos.clone().sub(p.prevP).divideScalar(DT)), true);
               p.body.setAngvel(plain(rotErr(q, p.prevQ).divideScalar(DT)), true);
             }
+            addThrow(p.body, p.throwV, p.throwW);
           } else {
             const { p: pos, q } = worldPose(p.node);
             p.body.setNextKinematicTranslation(plain(pos));
@@ -594,7 +597,7 @@ function buildCharacter(R: typeof RAPIER, world: RAPIER.World, obj: ModelObject,
 }
 
 function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph: SimGraph, prev: Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion }>,
-  dtPrev: number, t0: Flicks, hit: number): Prop | null {
+  dtPrev: number, t0: Flicks, hit: number, unit = 1): Prop | null {
   const rb = m.rigidBody!;
   const node = graph.objectNode(m.id);
   const root = graph.modelRootOf(m.id);
@@ -651,6 +654,8 @@ function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph:
   const pp = prev.get(node);
   const vel0 = pp && dtPrev > 0 ? p.clone().sub(pp.p).divideScalar(dtPrev) : v3();
   const prop: Prop = { id: m.id, body, type: rb.type, start, node, dynamic: false, impactScale: Math.max(0, rb.impactScale ?? 1), vel: vel0, drift: v3(), ...(pp ? { prevP: pp.p, prevQ: pp.q } : {}) };
+  if (rb.velocity) prop.throwV = new THREE.Vector3(...rb.velocity).divideScalar(unit);
+  if (rb.spin) prop.throwW = new THREE.Vector3(...rb.spin);
   if (rb.type === "dynamic" && start <= t0) {
     prop.dynamic = true;
     body.setBodyType(R.RigidBodyType.Dynamic, true);
@@ -658,6 +663,7 @@ function buildProp(R: typeof RAPIER, world: RAPIER.World, m: ModelObject, graph:
       body.setLinvel(plain(p.clone().sub(pp.p).divideScalar(dtPrev)), true);
       body.setAngvel(plain(rotErr(q, pp.q).divideScalar(dtPrev)), true);
     }
+    addThrow(body, prop.throwV, prop.throwW);
   }
   return prop;
 }
@@ -673,6 +679,12 @@ function poseFromRagdoll(c: Character): void {
     else { bone.quaternion.copy(q); if (j === 0) bone.position.copy(p); }
     bone.updateMatrixWorld(true);
   });
+}
+
+/** Add a thrown start velocity and spin to a body that just became dynamic. */
+function addThrow(body: RAPIER.RigidBody, v?: THREE.Vector3, w?: THREE.Vector3): void {
+  if (v) body.setLinvel(plain(tv(body.linvel()).add(v)), true);
+  if (w) body.setAngvel(plain(tv(body.angvel()).add(w)), true);
 }
 
 function readStates(chars: Character[]): void {

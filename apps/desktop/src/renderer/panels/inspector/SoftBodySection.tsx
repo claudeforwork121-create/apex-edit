@@ -156,3 +156,15 @@ export function SpringsSection({ obj, asset, apply }: { obj: ModelObject; asset:
     </div>
   );
 }
+
+/** "Drag to throw" for rigid bodies and ragdolls (soft bodies have their own row). */
+export function ThrowRow({ obj }: { obj: ModelObject }) {
+  const brush = usePaintBrush(); const on = brush.throwId === obj.id;
+  const v = obj.rigidBody?.velocity;
+  return (
+    <Row label="Throw tool">
+      <button className={`btn ${on ? "primary" : ""}`} title="Drag from the model in the 3D view: the arrow sets the throw (longer = faster). Shift-drag sets spin (props)." onClick={() => brush.set({ throwId: on ? null : obj.id, objectId: null })}>{on ? "Done" : "Drag to throw"}</button>
+      <span className="muted">{v ? `${Math.hypot(...v).toFixed(1)} m/s` : obj.ragdoll?.enabled ? "pushes it as it goes limp" : "Shift-drag = spin"}</span>
+    </Row>
+  );
+}

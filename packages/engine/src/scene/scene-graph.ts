@@ -299,7 +299,7 @@ export class SceneGraph {
 
   private updateModel(l: Live, o: ModelObject, t: Flicks): void {
     const asset = this.models.asset(o.mediaId);
-    const coverKey = JSON.stringify(o.coverings ?? {});
+    const coverKey = JSON.stringify(o.coverings ?? {}) + JSON.stringify(o.deletedBones ?? []);
     if (l.modelMediaId !== o.mediaId || (l.model && l.coverKey !== coverKey)) {
       l.model?.removeFromParent();
       delete l.model; delete l.mixer; delete l.action; delete l.actionClip; delete l.materials; delete l.explodeBase; delete l.restPose; delete l.frozen; delete l.mapPosed; delete l.shadowFlags; delete l.asmNodes;
@@ -315,6 +315,7 @@ export class SceneGraph {
       dropBrokenHelpers(inst);
       // Helmets stay rigid; balaclavas and masks take the face's blend shapes.
       if (!o.isMap) { l.coverings = prepareCoverings(inst, o.coverings); l.coverKey = coverKey; }
+      if (o.deletedBones?.length) removeBones(inst, o.deletedBones);
       inst.traverse((c) => {
         const mesh = c as THREE.Mesh;
         if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
@@ -661,4 +662,32 @@ function dropBrokenHelpers(root: THREE.Object3D): void {
   const dead: THREE.Object3D[] = [];
   root.traverse((o) => { const x = o as THREE.Object3D & { colliderMatrix?: unknown; shape?: unknown }; if (x.colliderMatrix !== undefined && !x.shape) dead.push(o); });
   for (const o of dead) o.parent?.remove(o);
+}
+
+/**
+ * "Delete joint": the mesh a deleted bone moved now follows its nearest kept parent (its skin
+ * weights move there), and the bone is marked so posing skips it. Its child bones keep hanging
+ * off it, so animations and the rest of the skeleton are untouched.
+ */
+export function removeBones(root: THREE.Object3D, names: string[]): void {
+  const gone = new Set(names);
+  root.traverse((o) => { if ((o as THREE.Bone).isBone && gone.has(o.name)) o.userData.apexDeleted = true; });
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh || !m.skeleton) return;
+    const bones = m.skeleton.bones; const target = bones.map((b, i) => {
+      if (!gone.has(b.name)) return i;
+      let x: THREE.Object3D | null = b.parent; while (x && (x as THREE.Bone).isBone && gone.has(x.name)) x = x.parent;
+      const j = x ? bones.indexOf(x as THREE.Bone) : -1; return j >= 0 ? j : i;
+    });
+    if (target.every((t, i) => t === i)) return;
+    const geo = m.geometry.clone(); const si = geo.getAttribute("skinIndex") as THREE.BufferAttribute, sw = geo.getAttribute("skinWeight") as THREE.BufferAttribute;
+    if (!si || !sw) return;
+    for (let v = 0; v < si.count; v++) {
+      const acc = new Map<number, number>();
+      for (let k = 0; k < si.itemSize; k++) { const w = sw.getComponent(v, k); if (w > 0) { const t = target[si.getComponent(v, k)] ?? 0; acc.set(t, (acc.get(t) ?? 0) + w); } }
+      const e = [...acc.entries()].sort((a, b) => b[1] - a[1]);
+      for (let k = 0; k < si.itemSize; k++) { si.setComponent(v, k, e[k]?.[0] ?? 0); sw.setComponent(v, k, e[k]?.[1] ?? 0); }
+    }
+    si.needsUpdate = true; sw.needsUpdate = true; m.geometry = geo;
+  });
 }

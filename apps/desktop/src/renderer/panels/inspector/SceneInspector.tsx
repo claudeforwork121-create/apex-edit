@@ -7,6 +7,7 @@ import { colorToHex, hexToColor } from "../../ui/common";
 import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
 import { PhysicsSection, ScenePhysicsSection } from "./PhysicsSections";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
+import { LensRow } from "./LensRow";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
 const objIn = (p: Project, sceneId: string | null, objId: string): SceneObject | undefined => sceneIn(p, sceneId)?.objects.find((o) => o.id === objId);
@@ -178,7 +179,10 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             </select>
           </Row>
           {obj.projection === "perspective"
-            ? <NumberProp label="Focal length" a={obj.focalLengthMm} locate={loc((o) => o.kind === "camera" ? o.focalLengthMm : undefined) as Locator<number>} ctx={ctx} step={0.5} min={4} max={1200} decimals={1} unit="mm" slider={[10, 200]} />
+            ? <>
+              <NumberProp label="Focal length" a={obj.focalLengthMm} locate={loc((o) => o.kind === "camera" ? o.focalLengthMm : undefined) as Locator<number>} ctx={ctx} step={0.5} min={4} max={1200} decimals={1} unit="mm" slider={[10, 200]} />
+              <LensRow obj={obj} />
+            </>
             : <NumberProp label="Ortho height" a={obj.orthoHeight} locate={loc((o) => o.kind === "camera" ? o.orthoHeight : undefined) as Locator<number>} ctx={ctx} step={0.05} min={0.01} decimals={2} unit="m" />}
           <Row label="Clip near / far">
             <input className="input" type="number" step={0.01} style={{ width: 70 }} value={obj.near} onChange={(e) => apply("Near", (o) => { if (o.kind === "camera") o.near = Math.max(0.0001, Number(e.target.value)); })} />

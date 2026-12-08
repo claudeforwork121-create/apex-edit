@@ -10,7 +10,7 @@ import { constant, evaluate, flicksToSeconds, secondsToFlicks } from "@apex/cont
 import { useEditor } from "../../state/store";
 import { newId } from "../../model/factory";
 import { Section, NumberProp, Row, type PropContext, type Locator } from "./props";
-import { FleshSection, SoftBodySection, SpringsSection } from "./SoftBodySection";
+import { FleshSection, SoftBodySection, SpringsSection, ThrowRow } from "./SoftBodySection";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 
@@ -132,6 +132,7 @@ export function PhysicsSection({ obj, scene, asset, ctx, apply }: { obj: ModelOb
       )}
       {humanoid && <FleshSection obj={obj} apply={apply} />}
       {!rd?.enabled && <SpringsSection obj={obj} asset={asset} apply={apply} />}
+      {(rd?.enabled || (rb && rb.type === "dynamic")) && <ThrowRow obj={obj} />}
       {!rd?.enabled && !rb && <SoftBodySection obj={obj} scene={scene} asset={asset} sceneTime={sceneTime} apply={apply} />}
       {!rd?.enabled && !obj.softBody?.enabled && (
         <Row label="Rigid body">
