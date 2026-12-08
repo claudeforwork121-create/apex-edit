@@ -56,9 +56,10 @@ export class SceneViewportImpl implements SceneViewport {
     this.editorCam.lookAt(0, 0, 0);
     this.orbit = new OrbitControls(this.editorCam, canvas);
     this.orbit.enableDamping = false;
-    // Left button selects and moves things, never the view: middle-drag orbits (Shift = pan),
-    // the wheel/trackpad is handled below (rotate the selection, orbit, zoom).
-    this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null as unknown as THREE.MOUSE };
+    // Like the CAD views: right-drag orbits (Shift/Ctrl = pan), middle-drag pans; the left button
+    // only selects and moves things. A right click without dragging opens the menu instead.
+    // The wheel/trackpad is handled below (rotate the selection, orbit, zoom).
+    this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.orbit.enableZoom = false;
     this.orbit.addEventListener("change", () => this.requestRender());
     this.gizmo = new TransformControls(this.editorCam, canvas);
@@ -101,6 +102,9 @@ export class SceneViewportImpl implements SceneViewport {
     window.addEventListener("pointerup", this.onDirectUp);
     canvas.addEventListener("wheel", this.onWheel, { passive: false, capture: true });
     canvas.addEventListener("contextmenu", this.onContext);
+    canvas.addEventListener("pointerdown", this.onRightDown, { capture: true });
+    window.addEventListener("pointermove", this.onRightMove);
+    window.addEventListener("pointerup", this.onRightUp);
     canvas.addEventListener("pointerdown", this.onDown);
     canvas.addEventListener("pointerup", this.onUp);
     this.syncScene();
@@ -464,13 +468,31 @@ export class SceneViewportImpl implements SceneViewport {
     this.editorCam.position.add(move); this.orbit.target.add(move); this.orbit.update(); this.requestRender();
   }
 
+  /** Right button: a drag orbits the view; a click (moved under 5 px) opens the menu on release. */
+  private right: { x: number; y: number; moved: boolean; up: boolean; pending: MouseEvent | null } | null = null;
+  private readonly onRightDown = (e: PointerEvent): void => { if (e.button === 2) this.right = { x: e.clientX, y: e.clientY, moved: false, up: false, pending: null }; };
+  private readonly onRightMove = (e: PointerEvent): void => { const r = this.right; if (r && !r.up && Math.hypot(e.clientX - r.x, e.clientY - r.y) > 5) r.moved = true; };
+  private readonly onRightUp = (e: PointerEvent): void => {
+    const r = this.right; if (!r || e.button !== 2) return;
+    r.up = true;
+    if (r.moved) { this.right = null; return; }
+    // macOS sends the menu event on press (held until release here); Windows/Linux send it after release.
+    if (r.pending) { const ev = r.pending; this.right = null; this.openContext(ev); }
+    else setTimeout(() => { if (this.right === r) this.right = null; }, 300);
+  };
   private readonly onContext = (e: MouseEvent): void => {
     e.preventDefault();
+    const r = this.right;
+    if (r && !r.up) { r.pending = e; return; } // still held: wait to see if it becomes a drag
+    if (r?.moved) return;
+    this.right = null; this.openContext(e);
+  };
+  private openContext(e: MouseEvent): void {
     const r = this.canvas.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top;
     const joint = this.pickJoint(x, y); const id = joint ? joint.objectId : this.pick(x, y);
     const ev = { x: e.clientX, y: e.clientY, objectId: id, bone: joint?.name ?? null };
     for (const cb of [...this.contextCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onContextMenu listener threw", err); } }
-  };
+  }
 
   /* ---------------- ghost poses (onion skin) ---------------- */
 
@@ -672,7 +694,36 @@ export class SceneViewportImpl implements SceneViewport {
   }
 
   /** Small pickable spheres on every bone of the model being posed. */
+  /* ---------------- hover highlight (bone list → viewport) ---------------- */
+
+  private hoverBone: { objectId: string; name: string } | null = null;
+  private readonly hoverGroup = (() => { const g = new THREE.Group(); g.userData.apexHelper = true; return g; })();
+  /** Highlight one bone (a bright joint plus its bone out to the child joints) while the bone list is hovered; null clears. */
+  highlightBone(objectId: string | null, name: string | null): void {
+    this.hoverBone = objectId && name ? { objectId, name } : null; this.refreshHover(); this.requestRender();
+  }
+  private refreshHover(): void {
+    for (const c of [...this.hoverGroup.children]) { c.removeFromParent(); const m = c as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); }
+    if (!this.hoverGroup.parent) this.graph.scene.add(this.hoverGroup);
+    const h = this.hoverBone; if (!h) return;
+    const b = this.graph.boneNode(h.objectId, h.name); const root = this.graph.objectNode(h.objectId); if (!b || !root) return;
+    const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
+    const mat = () => new THREE.MeshBasicMaterial({ color: 0xff3df0, depthTest: false, transparent: true, opacity: 0.95 });
+    const p = b.getWorldPosition(new THREE.Vector3());
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(size * 0.018, 14, 10), mat()); ball.position.copy(p); ball.renderOrder = 1000; this.hoverGroup.add(ball);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(size * 0.032, size * 0.004, 6, 28), mat()); ring.position.copy(p); ring.quaternion.copy(this.activeCamera().quaternion); ring.renderOrder = 1000; this.hoverGroup.add(ring);
+    // The bone itself: a tapered rod from this joint to each child joint (or along its length if it's an end bone).
+    const kids = b.children.filter((c) => (c as THREE.Bone).isBone);
+    const ends = kids.length ? kids.map((c) => c.getWorldPosition(new THREE.Vector3())) : [];
+    for (const q of ends) {
+      const d = q.clone().sub(p); const len = d.length(); if (len < 1e-6) continue;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.003, size * 0.009, len, 8), mat());
+      rod.position.copy(p).addScaledVector(d, 0.5); rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); rod.renderOrder = 1000; this.hoverGroup.add(rod);
+    }
+  }
+
   private rebuildJoints(): void {
+    if (this.hoverBone) this.refreshHover();
     for (const j of [...this.joints.children]) { j.removeFromParent(); ((j as THREE.Mesh).geometry as THREE.BufferGeometry | undefined)?.dispose(); }
     if (!this.boneMode) return;
     const root = this.graph.objectNode(this.boneMode);
@@ -823,7 +874,7 @@ export class SceneViewportImpl implements SceneViewport {
   dispose(): void {
     this.painter?.dispose(); this.painter = null;
     this.canvas.removeEventListener("pointerdown", this.onDirectDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onDirectMove); window.removeEventListener("pointerup", this.onDirectUp);
-    this.canvas.removeEventListener("wheel", this.onWheel, { capture: true }); this.canvas.removeEventListener("contextmenu", this.onContext); this.boxEl?.remove();
+    this.canvas.removeEventListener("wheel", this.onWheel, { capture: true }); this.canvas.removeEventListener("contextmenu", this.onContext); this.canvas.removeEventListener("pointerdown", this.onRightDown, { capture: true }); window.removeEventListener("pointermove", this.onRightMove); window.removeEventListener("pointerup", this.onRightUp); this.boxEl?.remove();
     this.canvas.removeEventListener("pointerdown", this.onThrowDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onThrowMove); window.removeEventListener("pointerup", this.onThrowUp);
     this.canvas.removeEventListener("pointerdown", this.onPaintDown, { capture: true }); this.canvas.removeEventListener("pointermove", this.onPaintMove); window.removeEventListener("pointerup", this.onPaintUp);
     window.removeEventListener("keydown", this.onAltKey); window.removeEventListener("keyup", this.onAltKey); window.removeEventListener("blur", this.onBlurAlt);

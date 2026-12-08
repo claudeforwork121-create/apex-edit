@@ -139,3 +139,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## Dec 8 — ghost poses (engine account)
 - Scene viewport (optional): `setGhosts(on)` draws the previous/next keyframe pose of the selected character as orange/green lines.
+
+## Dec 8 — shared humanoid mapping, bone hover (engine account)
+- New `@apex/contract` exports `mapHumanoid`, `normBone`, `Role` (moved from engine physics/humanoid.ts, which re-exports them). `normBone` now strips Maya/Sketchfab joint tags ("L_Thigh_Jnt_16" → "lthigh").
+- Scene viewport (optional): `highlightBone(objectId, bone)` — magenta joint, ring and bone rod while a bone list row is hovered.
+- 3D view mouse: right-drag orbits (Shift/Ctrl pans), middle-drag pans, right click without dragging opens the menu (matches the CAD views).

@@ -26,9 +26,11 @@ interface PosingState {
   helpers: boolean;
   /** Stick-figure ghosts of the previous / next keyed pose. */
   ghosts: boolean;
+  /** Bone under the mouse in a bone list, highlighted in the 3D view. */
+  hover: { objectId: string; bone: string } | null;
   set: (p: Partial<PosingState>) => void;
 }
-export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, pinFeet: true, limits: true, pins: {}, helpers: false, ghosts: true, set: (p) => set(p) }));
+export const usePosing = create<PosingState>()((set) => ({ objectId: null, bone: null, clipboard: null, pinFeet: true, limits: true, pins: {}, helpers: false, ghosts: true, hover: null, set: (p) => set(p) }));
 
 const isFootBone = (name: string) => /(foot|ankle)/i.test(name) && !/(toe|end|ball|nub|tip|finger|index|thumb)/i.test(name);
 /** Whether a joint of a model stays put while pulling (same rule as the engine's IK). */

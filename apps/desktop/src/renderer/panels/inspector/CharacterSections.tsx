@@ -3,7 +3,7 @@
  * toes to the fingertips with the viewport gizmo), face blend shapes with
  * expression presets, audio-driven lip-sync, and body-language presets.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MediaAsset, ModelObject, Project, Scene3D, Vec3, Clip } from "@apex/contract";
 import { coveringByName } from "@apex/contract";
 import { evaluate, frameDuration, constant } from "@apex/contract";
@@ -41,6 +41,8 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
   const posing = usePosing();
   const [q, setQ] = useState("");
   const bones = useMemo(() => boneList(asset), [asset]);
+  // A hovered row that disappears (panel closed, another object picked) mustn't leave the highlight on.
+  useEffect(() => () => usePosing.getState().set({ hover: null }), [obj.id]);
   const all = bones.map((b) => b.name);
   const active = posing.objectId === obj.id;
   const sel = active ? posing.bone : null;
@@ -70,7 +72,8 @@ export function SkeletonSection({ obj, scene, asset, ctx, apply }: { obj: ModelO
       <div className="bone-tree">
         {shown.map((b) => (
           <div key={b.name} className={`bone-row ${sel === b.name ? "sel" : ""}`} style={{ paddingLeft: 6 + (q ? 0 : b.depth * 10) }}
-            onClick={() => posing.set({ objectId: obj.id, bone: b.name })} title={b.name}>
+            onClick={() => posing.set({ objectId: obj.id, bone: b.name })} title={b.name}
+            onMouseEnter={() => posing.set({ hover: { objectId: obj.id, bone: b.name } })} onMouseLeave={() => posing.set({ hover: null })}>
             <span className={`bone-dot ${obj.poses[b.name] ? "posed" : ""}`} />{b.name}{active && jointPinned(posing, obj.id, b.name) && <span className="muted" title="Pinned: stays put while pulling" style={{ marginLeft: 4, color: "#ff4d5e" }}>◆</span>}
           </div>
         ))}

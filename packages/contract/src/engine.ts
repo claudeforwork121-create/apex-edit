@@ -230,6 +230,8 @@ export interface SceneViewport {
    * on top of the animation), position/scale unused.
    */
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
+  /** Highlight a bone in the view while it's hovered in a bone list (null clears). */
+  highlightBone?(objectId: Id | null, bone: string | null): void;
   /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
   /** `helpers`: also show bones that move no part of the mesh (IK targets, attachment points, the armature root). Default off. */
   setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean>; helpers?: boolean }): void;

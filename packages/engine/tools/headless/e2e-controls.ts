@@ -88,6 +88,17 @@ const z = (v: unknown) => ({ value: v });
     const hp2 = scr(hand.getWorldPosition(new THREE.Vector3()));
     cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: hp2.x, clientY: hp2.y, button: 2, bubbles: true, cancelable: true }));
     out.menu = menus.at(-1); if (menus.at(-1)?.bone !== "mixamorigLeftHand") fails.push("right-click didn't report the joint");
+    // CAD-style right button: click (Mac order: down, menu, up; Windows: down, up, menu) opens the menu; a drag orbits instead.
+    const rb = (type: string, p: { x: number; y: number }) => (type === "pointerup" ? window : cv).dispatchEvent(new PointerEvent(type, { clientX: p.x, clientY: p.y, button: 2, buttons: type === "pointerup" ? 0 : 2, bubbles: true, pointerId: 1, pointerType: "mouse" }));
+    const cm = (p: { x: number; y: number }) => cv.dispatchEvent(new MouseEvent("contextmenu", { clientX: p.x, clientY: p.y, button: 2, bubbles: true, cancelable: true }));
+    let m0 = menus.length; rb("pointerdown", hp2); cm(hp2); rb("pointerup", hp2); out.macClickMenu = menus.length - m0;
+    m0 = menus.length; rb("pointerdown", hp2); rb("pointerup", hp2); cm(hp2); out.winClickMenu = menus.length - m0;
+    m0 = menus.length; const camR = cam.position.clone(); const from = { x: hp2.x - 150, y: hp2.y };
+    rb("pointerdown", from); cm(from); for (let k = 1; k <= 8; k++) rb("pointermove", { x: from.x + k * 12, y: from.y + k * 3 }); rb("pointerup", { x: from.x + 96, y: from.y + 24 });
+    out.rightDragMenu = menus.length - m0; out.rightDragOrbits = cam.position.distanceTo(camR) > 1e-4;
+    if (out.macClickMenu !== 1 || out.winClickMenu !== 1) fails.push("right click didn't open the menu once");
+    if (out.rightDragMenu !== 0) fails.push("right-drag opened the menu");
+    if (!out.rightDragOrbits) fails.push("right-drag didn't orbit the view");
     // 6. Delete joint: the hand's joint disappears; its mesh now follows the forearm.
     const jointsBefore = vp.joints.children.length;
     const o = project.scenes[0].objects[0]; const p2 = { ...project, scenes: [{ ...project.scenes[0], objects: [{ ...o, deletedBones: ["mixamorigLeftHand"] }, project.scenes[0].objects[1]] }] };
@@ -97,6 +108,11 @@ const z = (v: unknown) => ({ value: v });
     out.jointsBefore = jointsBefore; out.jointsAfter = vp.joints.children.length; out.handDeleted = !!vp.graph.boneNode("bot", "mixamorigLeftHand")?.userData?.apexDeleted;
     if (!out.handDeleted || (out.jointsAfter as number) >= jointsBefore) fails.push("delete joint didn't remove the joint");
     out.helperBones = vp.helperBones("bot").length;
+    // Hovering a bone in the list highlights it in the view; leaving clears it.
+    vp.highlightBone("bot", "mixamorigLeftForeArm"); out.hoverParts = vp.hoverGroup.children.length;
+    vp.draw(); const shot = (vp.canvas as HTMLCanvasElement).toDataURL("image/png"); await fetch("/upload/hover-bone.png", { method: "POST", body: await (await fetch(shot)).blob() });
+    vp.highlightBone(null, null); out.hoverAfter = vp.hoverGroup.children.length;
+    if (!(out.hoverParts as number >= 3) || out.hoverAfter !== 0) fails.push("bone hover highlight didn't show or clear");
     out.fails = fails; out.ok = !fails.length;
   } catch (e) { out.ok = false; out.error = String((e as Error)?.stack ?? e); }
   (window as any).__result = out;

@@ -223,6 +223,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && (!!o.softBody?.enabled || !!o.rigidBody || !!o.ragdoll?.enabled)) ? brush.throwId : null);
   }, [ready, brush.throwId, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGhosts?.(posing.ghosts); }, [ready, posing.ghosts]);
+  useEffect(() => { if (ready) vp.current?.highlightBone?.(posing.hover?.objectId ?? null, posing.hover?.bone ?? null); }, [ready, posing.hover]);
   useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {}, helpers: posing.helpers }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId, posing.helpers]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);

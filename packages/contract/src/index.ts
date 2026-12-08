@@ -6,3 +6,4 @@ export * from "./animation";
 export * from "./cad";
 export * from "./assembly";
 export * from "./soft";
+export * from "./humanoid";

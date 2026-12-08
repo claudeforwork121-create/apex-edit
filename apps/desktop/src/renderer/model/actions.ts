@@ -11,7 +11,7 @@ import * as THREE from "three";
 import type { Flicks, ModelObject, Vec3 } from "@apex/contract";
 import { evaluate, secondsToFlicks } from "@apex/contract";
 import { newId } from "./factory";
-import { ARMS_DOWN, FLAT_FOOT, M, POSES, Skeleton, V, addSolved, aimOf, rigError, solve, writeKeys, type Aim, type BoneInfo, type Keys, type PoseSpec } from "./body-motion";
+import { ARMS_DOWN, FLAT_FOOT, M, POSES, Skeleton, V, addSolved, aimOf, restJoints, rigError, solve, writeKeys, type Aim, type BoneInfo, type Keys, type PoseSpec } from "./body-motion";
 
 export type ActionGroup = "Moving" | "Up and down" | "Talking" | "Fighting" | "Feelings" | "Everyday" | "Dance";
 
@@ -93,7 +93,7 @@ export const ACTIONS: ActionSpec[] = [
   { id: "stepRight", label: "Step right", group: "Moving", keys: [[0, stand], [0.25, { thighR: [8, 22], shinR: [-10, 1], tilt: 4 }, { side: -0.12 }], [0.55, { thigh: [4, 10], tilt: -2 }, { side: -0.3 }], [0.8, stand, { side: -0.35 }]] },
   // Up and down
   { id: "jump", label: "Jump in place", group: "Up and down", keys: [[0, stand], [0.35, { lean: 25, head: -12, thigh: [60, 6], shin: [-70, 2], arm: [-30, 15], fore: [-20, 10] }], [0.55, { lean: -4, arm: [160, 15], fore: [170, 10] }, { up: 0.25 }], [0.75, { arm: [120, 25], fore: [130, 20], thigh: [20, 6], shin: [-30, 2] }, { up: 0.4 }], [0.95, { lean: 8, thigh: [25, 6], shin: [-30, 2] }, { up: 0.2 }], [1.1, { lean: 22, thigh: [55, 6], shin: [-65, 2], arm: [40, 20] }, { up: 0 }], [1.5, stand, { up: 0 }]] },
-  { id: "jumpForward", label: "Jump forward", group: "Up and down", keys: [[0, stand], [0.35, { lean: 30, thigh: [60, 6], shin: [-75, 2], arm: [-40, 15] }], [0.6, { lean: 10, arm: [150, 15], fore: [160, 10], thigh: [10, 6] }, { up: 0.3, forward: 0.4 }], [0.85, { lean: 15, thigh: [70, 6], shin: [-40, 2], arm: [100, 20] }, { up: 0.35, forward: 0.9 }], [1.1, { lean: 25, thigh: [55, 6], shin: [-65, 2], arm: [60, 20] }, { forward: 1.3 }], [1.5, stand, { forward: 1.3 }]] },
+  { id: "jumpForward", label: "Jump forward", group: "Up and down", keys: [[0, stand], [0.35, { lean: 30, thigh: [60, 6], shin: [-75, 2], arm: [-40, 28], fore: [-30, 20] }], [0.6, { lean: 10, arm: [150, 15], fore: [160, 10], thigh: [10, 6] }, { up: 0.3, forward: 0.4 }], [0.85, { lean: 15, thigh: [70, 6], shin: [-40, 2], arm: [100, 20] }, { up: 0.35, forward: 0.9 }], [1.1, { lean: 25, thigh: [55, 6], shin: [-65, 2], arm: [60, 20] }, { forward: 1.3 }], [1.5, stand, { forward: 1.3 }]] },
   { id: "crouch", label: "Crouch", group: "Up and down", keys: [[0, stand], [0.6, { lean: 30, head: -15, thigh: [85, 10], shin: [-80, 2], arm: [35, 15], fore: [60, 10] }]] },
   { id: "kneel", label: "Kneel (one knee)", group: "Up and down", keys: [[0, stand], [0.5, { lean: 15, thigh: [60, 6], shin: [-50, 2], thighR: [30, 4], shinR: [-60, 2] }], [1.1, { lean: 4, thigh: [90, 6], shin: [0, 2], thighR: [-5, 4], shinR: [-90, 2], arm: [35, 10], fore: [60, 10] }]] },
   { id: "sitChair", label: "Sit on a chair", group: "Up and down", keys: [[0, stand], [0.5, { lean: 30, thigh: [45, 8], shin: [-45, 2], arm: [35, 15] }], [1.1, { lean: 5, thigh: [90, 8], shin: [0, 2], arm: [25, 12], fore: [70, 10], contact: "seat", seat: 0.55 }]] },
@@ -188,12 +188,17 @@ export function applyAction(o: ModelObject, bones: BoneInfo[], id: string, t: Fl
   const keys: Keys = new Map();
   const travels = a.keys.some(([, , r]) => r && (r.forward || r.side || r.yaw));
   const plant = supportFoot(a);
+  // Flat feet as this rig stands (thick boots and splayed feet stay on the floor), unless a shape turns them.
+  const rj = restJoints(sk);
+  const restFoot = (f?: string, t?: string) => (f && t && rj.get(f) && rj.get(t) ? rj.get(t)!.clone().sub(rj.get(f)!).normalize() : undefined);
+  const lf = restFoot(sk.key.lFoot, sk.key.lToe), rf = restFoot(sk.key.rFoot, sk.key.rToe);
+  const aimFor = (sh: Shape): Aim => { const a = aimOf(sk, specOf(sh)); if (!sh.foot) { if (lf) a.dirs[sk.key.lFoot!] = lf.clone(); if (rf) a.dirs[sk.key.rFoot!] = rf.clone(); } return a; };
   const specOf = (sh: Shape): PoseSpec => { const sp = toSpec(sh, x); if (sp.shift) sp.shift = [0, sp.shift[1] * hipsY, 0]; return sp; };
   for (let i = 0; i < seq.length; i++) {
-    const [s, sh] = seq[i]!; addSolved(keys, sk, s, solve(sk, { ...aimOf(sk, specOf(sh)), ...(travels ? {} : { plant }) }));
+    const [s, sh] = seq[i]!; addSolved(keys, sk, s, solve(sk, { ...aimFor(sh), ...(travels ? {} : { plant }) }));
     const nx = seq[i + 1]; if (!nx || nx[0] - s < 0.18) continue;
     // Solved in-betweens keep limbs from swinging through the body or the floor.
-    const A = aimOf(sk, specOf(sh)), B = aimOf(sk, specOf(nx[1]));
+    const A = aimFor(sh), B = aimFor(nx[1]);
     const steps = nx[0] - s >= 0.5 ? 4 : 2;
     for (let j = 1; j < steps; j++) {
       const f = j / steps;

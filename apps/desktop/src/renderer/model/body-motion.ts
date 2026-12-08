@@ -10,6 +10,7 @@
  * placed so the feet (or the seat) touch the floor and nothing sinks below it.
  */
 import * as THREE from "three";
+import { mapHumanoid, type Role } from "@apex/contract";
 import type { Flicks, Keyframe, ModelObject, Vec3 } from "@apex/contract";
 import { evaluate, secondsToFlicks } from "@apex/contract";
 import { newId } from "./factory";
@@ -42,6 +43,15 @@ export class Skeleton {
     for (const b of list) this.bones.set(b.name, { name: b.name, parent: b.parent ?? null, pos: new THREE.Vector3(...(b.pos ?? [0, 0, 0])), rot: b.rot ? new THREE.Quaternion(...b.rot) : new THREE.Quaternion(), children: [] });
     for (const b of this.bones.values()) if (b.parent) this.bones.get(b.parent)?.children.push(b.name);
     for (const [k, re] of Object.entries(ALIASES)) { const hit = list.find((b) => re.test(canonicalBone(b.name))); if (hit) this.key[k] = hit.name; }
+    // Anything the names above missed: the shared humanoid mapping (Unreal, Biped, Blender, joint-named Halo/BVH rigs).
+    const m = mapHumanoid(list.map((b) => b.name));
+    if (m) {
+      const from: Record<string, Role | undefined> = { hips: "hips", spine: "spine", spine2: m.chest !== m.spine ? "chest" : undefined, neck: "neck", head: "head",
+        lUpLeg: "thighL", lLeg: "shinL", lFoot: "footL", lToe: "toeL", rUpLeg: "thighR", rLeg: "shinR", rFoot: "footR", rToe: "toeR",
+        lArm: "upperArmL", lForeArm: "foreArmL", lHand: "handL", rArm: "upperArmR", rForeArm: "foreArmR", rHand: "handR" };
+      const missingCore = this.missing().length > 0;
+      for (const [k, r] of Object.entries(from)) if (r && m[r] && (missingCore || !this.key[k])) this.key[k] = m[r]!;
+    }
     const hips = this.key.hips ? this.bones.get(this.key.hips) : undefined;
     if (hips && hips.pos.lengthSq() > 0 && Math.abs(hips.pos.y) < Math.max(Math.abs(hips.pos.x), Math.abs(hips.pos.z))) this.frame.setFromUnitVectors(hips.pos.clone().normalize(), new THREE.Vector3(0, 1, 0));
   }
@@ -117,7 +127,9 @@ export function solve(sk: Skeleton, aim: Aim): Solved {
   let need = 0;
   const req = (k: string, h: number) => { const n = sk.key[k]; if (n && P.has(n)) need = Math.max(need, h - (P.get(n)!.y + dy)); };
   for (const k of ["lLeg", "rLeg", "lToe", "rToe", "lHand", "rHand"]) req(k, margin);
-  for (const k of ["lFoot", "rFoot"]) req(k, Math.max(margin, restAnkle * 0.85));
+  for (const k of ["lFoot", "rFoot"]) req(k, Math.max(margin, restAnkle));
+  // Fingertips: past the wrist along the forearm, about two-thirds of a forearm.
+  for (const sd of SIDES) { const h = P.get(sk.key[`${sd}Hand`]!), f = P.get(sk.key[`${sd}ForeArm`]!); if (h && f) need = Math.max(need, margin * 0.5 - (h.y + (h.y - f.y) * 0.7 + dy)); }
   // Heels: behind the ankle along the foot, lowest when the toes point up (lying on the back).
   for (const sd of SIDES) { const a = P.get(sk.key[`${sd}Foot`]!), t = sk.key[`${sd}Toe`] ? P.get(sk.key[`${sd}Toe`]!) : undefined; if (a && t) need = Math.max(need, margin - (a.y + (a.y - t.y) * 0.45 + dy)); }
   if (need > 0) dy += need;
@@ -135,7 +147,7 @@ export function solve(sk: Skeleton, aim: Aim): Solved {
 }
 
 const restCache = new WeakMap<Skeleton, Map<string, THREE.Vector3>>();
-function restJoints(sk: Skeleton): Map<string, THREE.Vector3> {
+export function restJoints(sk: Skeleton): Map<string, THREE.Vector3> {
   const c = restCache.get(sk); if (c) return c;
   const W = new Map<string, THREE.Quaternion>(), P = new Map<string, THREE.Vector3>();
   for (const n of sk.order()) {
