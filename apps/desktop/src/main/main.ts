@@ -162,10 +162,16 @@ function createWindow(settings: Settings) {
   mainWindow.on("closed", () => { mainWindow = null; });
 
   // Links open in the real browser, never inside the app.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // Pop-out sections: a blank same-origin window the renderer fills with the section.
+    if (url === "about:blank" && /^apex-section-[a-zA-Z]+$/.test(frameName)) {
+      return { action: "allow", overrideBrowserWindowOptions: { minWidth: 320, minHeight: 220, backgroundColor: "#111111", autoHideMenuBar: true, title: APP_NAME } };
+    }
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+  // Pop-outs go when the main window goes.
+  mainWindow.on("closed", () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.close(); });
   mainWindow.webContents.on("will-navigate", (e, url) => {
     if (!url.startsWith("http://localhost") && !url.startsWith("file://")) e.preventDefault();
   });
@@ -217,6 +223,9 @@ function runSmokeTest(win: BrowserWindow, outDir: string) {
     const shot = async (name: string) => {
       const img = await win.webContents.capturePage();
       fs.writeFileSync(path.join(outDir, `${name}.png`), img.toPNG());
+      // Pop-out section windows too.
+      let k = 0;
+      for (const o of BrowserWindow.getAllWindows()) if (o !== win && !o.isDestroyed()) fs.writeFileSync(path.join(outDir, `${name}-popout${++k}.png`), (await o.webContents.capturePage()).toPNG());
     };
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     try {

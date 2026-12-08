@@ -19,6 +19,19 @@ Apex Edit has four workspaces along the top: Edit, Color, 3D and CAD. Let's visi
 
 That's the map. Everything else in the Academy happens in one of these places.
 
+### Arrange your workspace · 2 min
+
+*Pop a section out into its own window, minimize one, and make the app look how you like.*
+
+Every section has a slim title bar with – (minimize), ⧉ (pop out) and ⋯ (more). Right-click the bar for every option.
+
+1. On the **Inspector**'s title bar, click **–**. It becomes a tab on the strip along the bottom.
+2. Click the **Inspector** tab at the bottom to bring it back.
+3. Click **⧉** on the **Program monitor**: it opens in its own window. Drag it anywhere, even to another screen; close it to dock it back. *(optional)*
+4. Open **View → Customize…** and try a theme, accent color or UI size. *(optional)*
+
+Your arrangement is remembered. Save it under a name in Customize → Layouts, or switch to Edit, Animate or Physics any time.
+
 ### Play, scrub and jump · 3 min
 
 *Move around a timeline quickly with the keyboard.*

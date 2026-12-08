@@ -3,6 +3,8 @@
  * toolbar buttons and context menus all call `run(id)` so they behave the same.
  */
 import { isZip, pickArchiveImports } from "./model/archive-import";
+import { useLayout, SECTIONS, BUILTIN_LAYOUTS } from "./state/layout";
+import { openSection, applyLayoutNamed } from "./ui/sections";
 import { produce } from "immer";
 import type { Project, Flicks, MediaAsset, Clip, Color } from "@apex/contract";
 import { PROJECT_FORMAT_VERSION, secondsToFlicks, snapToFrame } from "@apex/contract";
@@ -589,6 +591,9 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "view.scene": { label: "3D Workspace", run: () => openSceneEditor() },
   "view.cad": { label: "CAD Workspace (Part Studio)", run: () => ed().set({ workspace: "cad" }) },
   "view.scopes": { label: "Show Scopes", run: () => ed().set({ workspace: "color" }) },
+  "view.customize": { label: "Customize…", run: () => useLayout.getState().set({ customizeOpen: true }) },
+  ...Object.fromEntries(SECTIONS.map((x) => [`view.section.${x.id}`, { label: `Open ${x.title}`, run: () => openSection(x.id) }])),
+  ...Object.fromEntries(BUILTIN_LAYOUTS.map((l) => [`view.layout.${l.name}`, { label: `Layout: ${l.name}`, run: () => applyLayoutNamed(l.name) }])),
   "view.stats": { label: "Playback Stats", run: () => { window.dispatchEvent(new CustomEvent("apex:toggle-stats")); } },
 
   "transport.play": { label: "Play / Pause", run: togglePlay },

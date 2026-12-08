@@ -147,3 +147,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## Dec 8 — native edit keys on macOS (engine account)
 - `ApexBridge.nativeEdit?(op)` (optional): runs undo/redo/cut/copy/paste/selectAll in the focused field via main (`apex:native-edit`). Cmd+V etc. in text fields on macOS.
+
+## Dec 8 — sections, pop-outs, customize (engine account, UI files)
+- Scene viewport (optional): `setViewOptions({ background, grid, gridSize, jointSize, gizmoSize, hoverColor, fps })`, `onFps(cb)`.
+- Renderer: `state/layout.ts` (section modes docked/minimized/closed/popped, saved layouts, look prefs) and `ui/sections.tsx` (persistent section hosts moved between slots, pop-out windows and the bottom strip). `showContextMenu` opens in the window its event came from. `Split` collapses to one pane when a side is empty.
+- Main: `window.open("about:blank", "apex-section-<id>")` is allowed (pop-out windows inherit the main window's preferences); they close with the main window.

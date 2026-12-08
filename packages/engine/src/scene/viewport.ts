@@ -118,6 +118,22 @@ export class SceneViewportImpl implements SceneViewport {
   setShading(mode: ViewportShading): void { this.shading = mode; this.requestRender(); }
   private gridOn = true;
   setGrid(visible: boolean): void { this.gridOn = visible; this.requestRender(); }
+  /** Look of the editor view (not the render): background, grid size, joint and gizmo size, hover color, FPS counter. */
+  private viewOpts = { background: 0x161616, gridScale: 1, jointScale: 1, gizmoSize: 1, hoverColor: 0xff3df0, fps: false };
+  private fpsCb: ((fps: number) => void) | null = null; private lastFpsAt = 0; private gridBase = 1; private frames: number[] = [];
+  setViewOptions(o: { background?: string; grid?: boolean; gridSize?: number; jointSize?: number; gizmoSize?: number; hoverColor?: string; fps?: boolean }): void {
+    const col = (c: string | undefined, d: number) => (c && /^#?[0-9a-f]{6}$/i.test(c) ? parseInt(c.replace("#", ""), 16) : d);
+    const v = this.viewOpts;
+    v.background = col(o.background, v.background); v.hoverColor = col(o.hoverColor, v.hoverColor);
+    if (o.gridSize) { v.gridScale = Math.max(0.1, Math.min(10, o.gridSize)); this.grid.scale.setScalar(this.gridBase * v.gridScale); }
+    if (o.jointSize) v.jointScale = Math.max(0.3, Math.min(4, o.jointSize));
+    if (o.gizmoSize) { v.gizmoSize = Math.max(0.3, Math.min(3, o.gizmoSize)); this.gizmo.size = v.gizmoSize; }
+    if (o.fps !== undefined) v.fps = o.fps;
+    if (o.grid !== undefined) this.gridOn = o.grid;
+    this.rebuildJoints(); this.refreshHover(); this.requestRender();
+  }
+  /** Frames per second of the editor view, about twice a second while it redraws (FPS option on). */
+  onFps(cb: ((fps: number) => void) | null): void { this.fpsCb = cb; }
 
   frameObjects(ids: Id[]): void {
     const box = new THREE.Box3();
@@ -362,10 +378,11 @@ export class SceneViewportImpl implements SceneViewport {
   };
 
   private drawBox(a: { x: number; y: number }, b: { x: number; y: number }): void {
+    if (this.boxEl && this.boxEl.ownerDocument !== this.canvas.ownerDocument) { this.boxEl.remove(); this.boxEl = null; }
     if (!this.boxEl) {
-      this.boxEl = document.createElement("div");
+      this.boxEl = this.canvas.ownerDocument.createElement("div");
       this.boxEl.style.cssText = "position:fixed;border:1px solid #58c8ff;background:rgba(88,200,255,0.12);pointer-events:none;z-index:50;display:none";
-      document.body.appendChild(this.boxEl);
+      this.canvas.ownerDocument.body.appendChild(this.boxEl);
     }
     const s = this.boxEl.style; s.display = "block";
     s.left = `${Math.min(a.x, b.x)}px`; s.top = `${Math.min(a.y, b.y)}px`; s.width = `${Math.abs(a.x - b.x)}px`; s.height = `${Math.abs(a.y - b.y)}px`;
@@ -708,7 +725,7 @@ export class SceneViewportImpl implements SceneViewport {
     const h = this.hoverBone; if (!h) return;
     const b = this.graph.boneNode(h.objectId, h.name); const root = this.graph.objectNode(h.objectId); if (!b || !root) return;
     const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
-    const mat = () => new THREE.MeshBasicMaterial({ color: 0xff3df0, depthTest: false, transparent: true, opacity: 0.95 });
+    const mat = () => new THREE.MeshBasicMaterial({ color: this.viewOpts.hoverColor, depthTest: false, transparent: true, opacity: 0.95 });
     const p = b.getWorldPosition(new THREE.Vector3());
     const ball = new THREE.Mesh(new THREE.SphereGeometry(size * 0.018, 14, 10), mat()); ball.position.copy(p); ball.renderOrder = 1000; this.hoverGroup.add(ball);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(size * 0.032, size * 0.004, 6, 28), mat()); ring.position.copy(p); ring.quaternion.copy(this.activeCamera().quaternion); ring.renderOrder = 1000; this.hoverGroup.add(ring);
@@ -735,8 +752,8 @@ export class SceneViewportImpl implements SceneViewport {
     // bend nothing are hidden unless asked for).
     if (!this.showHelperBones) { const live = deformingBones(root); if (live.size) bones.splice(0, bones.length, ...bones.filter((b) => live.has(b))); }
     const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y || 1;
-    const geo = new THREE.SphereGeometry(size * 0.008, 8, 6);
-    const pinGeo = new THREE.OctahedronGeometry(size * 0.014);
+    const geo = new THREE.SphereGeometry(size * 0.008 * this.viewOpts.jointScale, 8, 6);
+    const pinGeo = new THREE.OctahedronGeometry(size * 0.014 * this.viewOpts.jointScale);
     for (const b of bones) {
       const sel = this.bone?.name === b.name; const pinned = isPinned(b.name, this.pinFeet, this.pins);
       // Pinned joints: a larger red diamond, so it's clear what stays put while pulling.
@@ -1007,7 +1024,7 @@ export class SceneViewportImpl implements SceneViewport {
     this.framedOnce = true;
     this.fitEditor(box);
     const size = box.getSize(new THREE.Vector3()).length();
-    this.grid.scale.setScalar(Math.max(0.05, Math.pow(10, Math.round(Math.log10(Math.max(1e-3, size / 4))))));
+    this.gridBase = Math.max(0.05, Math.pow(10, Math.round(Math.log10(Math.max(1e-3, size / 4))))); this.grid.scale.setScalar(this.gridBase * this.viewOpts.gridScale);
   }
 
   private fitEditor(box: THREE.Box3): void {
@@ -1025,6 +1042,7 @@ export class SceneViewportImpl implements SceneViewport {
 
   private draw(): void {
     if (this.disposed) return;
+    if (this.viewOpts.fps && this.fpsCb) { const now = performance.now(); this.frames.push(now); while (this.frames.length && now - this.frames[0]! > 1000) this.frames.shift(); if (now - (this.lastFpsAt ?? 0) > 500) { this.lastFpsAt = now; this.fpsCb(this.frames.length); } }
     const scene = this.project()?.scenes.find((s) => s.id === this.sceneId);
     const cam = this.activeCamera();
     const w = this.canvas.width, h = this.canvas.height;
@@ -1041,7 +1059,7 @@ export class SceneViewportImpl implements SceneViewport {
     else { this.renderer.toneMapping = THREE.NeutralToneMapping; this.renderer.toneMappingExposure = 1; this.renderer.shadowMap.enabled = false; }
     if (scene) applyHdri(s, scene, this.hdri);
     const bg = s.background;
-    if (!rendered) s.background = new THREE.Color(0x161616);
+    if (!rendered) s.background = new THREE.Color(this.viewOpts.background);
     if (rendered && this.renderer.shadowMap.enabled) fitShadowsToView(s, cam);
     if (rendered && scene && needsPost(scene, cam)) {
       this.post ??= new PostChain(this.renderer);

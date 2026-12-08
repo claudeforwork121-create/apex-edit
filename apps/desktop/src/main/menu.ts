@@ -117,6 +117,20 @@ export function buildMenu(send: (command: string) => void, isDev: boolean): Menu
         item("Show Scopes", "view.scopes"),
         item("Playback Stats", "view.stats"),
         sep,
+        {
+          label: "Sections",
+          submenu: [
+            item("Media", "view.section.media"), item("Scopes", "view.section.scopes"), item("Program Monitor", "view.section.monitor"),
+            item("Inspector", "view.section.inspector"), item("Timeline", "view.section.timeline"), item("3D Media", "view.section.sceneMedia"),
+            item("3D View", "view.section.scene"), item("CAD", "view.section.cad"),
+          ],
+        },
+        {
+          label: "Layouts",
+          submenu: [item("Edit", "view.layout.Edit"), item("Animate", "view.layout.Animate"), item("Physics", "view.layout.Physics"), sep, item("Save Layout…", "view.customize")],
+        },
+        item("Customize…", "view.customize"),
+        sep,
         { role: "togglefullscreen" },
         ...(isDev ? [sep, { role: "reload" } as MenuItemConstructorOptions, { role: "toggleDevTools" } as MenuItemConstructorOptions] : []),
       ],

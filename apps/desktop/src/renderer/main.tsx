@@ -1,4 +1,5 @@
 import { engine } from "./engine";
+import { useLayout } from "./state/layout";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -15,4 +16,4 @@ createRoot(document.getElementById("root")!).render(
 );
 
 // Debug/automation handle (used by the smoke test and handy in DevTools).
-(window as unknown as { __apex: unknown }).__apex = { store: useEditor, run, engine, importPaths, addAssetToTimeline };
+(window as unknown as { __apex: unknown }).__apex = { store: useEditor, layout: useLayout, run, engine, importPaths, addAssetToTimeline };

@@ -38,6 +38,9 @@ export function Split({ dir, initial, min = 120, max, persistKey, children, seco
   };
   const fixed: CSSProperties = dir === "row" ? { width: size, flex: `0 0 ${size}px` } : { height: size, flex: `0 0 ${size}px` };
   const flex: CSSProperties = { flex: 1 };
+  // A closed, minimized or popped-out section leaves its pane empty: the other side takes the room.
+  const [a, b] = children;
+  if (!a || !b) return <div ref={ref} className={`split ${dir}`} style={{ flex: 1 }}><div className="pane" style={flex}>{a || b}</div></div>;
   return (
     <div ref={ref} className={`split ${dir}`} style={{ flex: 1 }}>
       <div className="pane" style={second ? flex : fixed}>{children[0]}</div>
@@ -51,30 +54,33 @@ export function Split({ dir, initial, min = 120, max, persistKey, children, seco
 
 export interface MenuItem { label?: string; shortcut?: string; disabled?: boolean; onClick?: () => void; separator?: boolean }
 
-let openMenu: ((m: { x: number; y: number; items: MenuItem[] } | null) => void) | null = null;
-export function showContextMenu(e: { clientX: number; clientY: number; preventDefault: () => void }, items: MenuItem[]) {
+type OpenMenu = { x: number; y: number; items: MenuItem[]; doc: Document };
+let openMenu: ((m: OpenMenu | null) => void) | null = null;
+/** Opens at the pointer, in whichever window the event came from (main window or a pop-out). */
+export function showContextMenu(e: { clientX: number; clientY: number; preventDefault: () => void; target?: EventTarget | null }, items: MenuItem[]) {
   e.preventDefault();
-  openMenu?.({ x: e.clientX, y: e.clientY, items });
+  const doc = (e.target as Node | null | undefined)?.ownerDocument ?? document;
+  openMenu?.({ x: e.clientX, y: e.clientY, items, doc });
 }
 
 export function ContextMenuHost() {
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   useEffect(() => { openMenu = setMenu; return () => { openMenu = null; }; }, []);
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    setPos({ x: Math.min(menu.x, window.innerWidth - r.width - 6), y: Math.min(menu.y, window.innerHeight - r.height - 6) });
+    const w = menu.doc.defaultView ?? window;
+    setPos({ x: Math.max(4, Math.min(menu.x, w.innerWidth - r.width - 6)), y: Math.max(4, Math.min(menu.y, w.innerHeight - r.height - 6)) });
   }, [menu]);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("blur", close);
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("blur", close); window.removeEventListener("keydown", onKey); };
+    const wins = [...new Set([window, menu.doc.defaultView ?? window])];
+    for (const w of wins) { w.addEventListener("pointerdown", close); w.addEventListener("blur", close); w.addEventListener("keydown", onKey); }
+    return () => { for (const w of wins) { w.removeEventListener("pointerdown", close); w.removeEventListener("blur", close); w.removeEventListener("keydown", onKey); } };
   }, [menu]);
   if (!menu) return null;
   return createPortal(
@@ -85,7 +91,7 @@ export function ContextMenuHost() {
         </div>
       ))}
     </div>,
-    document.body,
+    menu.doc.body,
   );
 }
 

@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { JobStatus } from "@apex/contract";
 import { useEditor, activeSequence } from "./state/store";
 import { engine } from "./engine";
 import { run, autosave, saveProjectCmd, openProjectPath } from "./commands";
 import { installShortcuts } from "./shortcuts";
 import { Split, ContextMenuHost, Toasts } from "./ui/common";
+import { Slot, SectionContents, Popouts, MinimizedStrip, openSection } from "./ui/sections";
+import { useLayout, applyLook, sectionTitle, type SectionId } from "./state/layout";
+import { CustomizeDialog } from "./panels/CustomizeDialog";
 import { Icon } from "./ui/icons";
 import { LeftPanel } from "./panels/LeftPanel";
 import { MediaBin } from "./panels/MediaBin";
@@ -82,25 +85,73 @@ function StatusBar() {
 }
 
 function EditLayout({ left }: { left: "media" | "scopes" }) {
+  const sec = useLayout((s) => s.sections);
+  const slot = (id: SectionId) => (sec[id].mode === "docked" ? <Slot id={id} /> : null);
+  const top = (
+    <Split dir="row" initial={310} min={200} persistKey="left-panel">
+      {slot(left)}
+      {sec.monitor.mode === "docked" || sec.inspector.mode === "docked" ? (
+        <Split dir="row" initial={330} min={240} persistKey="inspector" second>
+          {slot("monitor")}
+          {slot("inspector")}
+        </Split>
+      ) : null}
+    </Split>
+  );
+  const anyTop = sec[left].mode === "docked" || sec.monitor.mode === "docked" || sec.inspector.mode === "docked";
   return (
     <Split dir="col" initial={330} min={160} persistKey="tl-height" second>
-      <Split dir="row" initial={310} min={200} persistKey="left-panel">
-        {left === "media" ? <LeftPanel /> : <Scopes />}
-        <Split dir="row" initial={330} min={240} persistKey="inspector" second>
-          <Monitor />
-          <RightPanel />
-        </Split>
-      </Split>
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <Timeline />
-        <AudioMeters />
-      </div>
+      {anyTop ? top : null}
+      {slot("timeline")}
     </Split>
+  );
+}
+
+function SceneLayout() {
+  const sec = useLayout((s) => s.sections);
+  const slot = (id: SectionId) => (sec[id].mode === "docked" ? <Slot id={id} /> : null);
+  const left = sec.sceneMedia.mode === "docked" || sec.scene.mode === "docked";
+  return (
+    <Split dir="row" initial={330} min={240} persistKey="scene-inspector" second>
+      {left ? (
+        <Split dir="row" initial={260} min={180} persistKey="scene-media">
+          {slot("sceneMedia")}
+          {slot("scene")}
+        </Split>
+      ) : null}
+      {slot("inspector")}
+    </Split>
+  );
+}
+
+/** What each section shows. Rendered once; the section system moves it between slot, window and strip. */
+const SECTION_RENDER: Record<SectionId, () => ReactNode> = {
+  media: () => <LeftPanel />,
+  scopes: () => <Scopes />,
+  monitor: () => <Monitor />,
+  inspector: () => <RightPanel />,
+  timeline: () => <div style={{ display: "flex", flex: 1, minHeight: 0 }}><Timeline /><AudioMeters /></div>,
+  sceneMedia: () => <MediaBin />,
+  scene: () => <SceneEditor />,
+  cad: () => <PartStudio />,
+};
+
+function EmptyWorkspace({ id }: { id: SectionId }) {
+  const mode = useLayout((s) => s.sections[id].mode);
+  return (
+    <div className="empty-workspace">
+      <div>{sectionTitle(id)} is {mode === "popped" ? "in its own window" : mode === "minimized" ? "minimized" : "closed"}.</div>
+      <button className="btn" onClick={() => openSection(id)}>{mode === "popped" ? "Show its window" : "Open it here"}</button>
+    </div>
   );
 }
 
 export function App() {
   const workspace = useEditor((s) => s.workspace);
+  const layoutRev = useLayout((s) => s.rev);
+  const cadMode = useLayout((s) => s.sections.cad.mode);
+  const ui = useLayout((s) => s.ui);
+  useEffect(() => applyLook(document, ui), [ui]);
   const [welcome, setWelcome] = useState(true);
   const dirty = useEditor((s) => s.dirty);
   const name = useEditor((s) => s.project.name);
@@ -152,22 +203,15 @@ export function App() {
   return (
     <div className="app" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
       <TopBar />
-      <div className="workspace">
-        {/* The edit layout stays mounted (hidden) so the program monitor and engine keep their canvas. */}
-        <div style={{ display: workspace === "scene" || workspace === "cad" ? "none" : "flex", flex: 1, minHeight: 0 }}>
-          <EditLayout left={workspace === "color" ? "scopes" : "media"} />
-        </div>
-        {workspace === "cad" && <PartStudio />}
-        {workspace === "scene" && (
-          <Split dir="row" initial={330} min={240} persistKey="scene-inspector" second>
-            <Split dir="row" initial={260} min={180} persistKey="scene-media">
-              <MediaBin />
-              <SceneEditor />
-            </Split>
-            <RightPanel />
-          </Split>
-        )}
+      <div className="workspace" key={layoutRev}>
+        {(workspace === "edit" || workspace === "color") && <EditLayout left={workspace === "color" ? "scopes" : "media"} />}
+        {workspace === "cad" && (cadMode === "docked" ? <Slot id="cad" /> : <EmptyWorkspace id="cad" />)}
+        {workspace === "scene" && <SceneLayout />}
       </div>
+      <MinimizedStrip />
+      <SectionContents render={SECTION_RENDER} />
+      <Popouts />
+      <CustomizeDialog />
       <StatusBar />
       <Dialogs />
       <Academy />

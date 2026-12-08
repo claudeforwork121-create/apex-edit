@@ -125,6 +125,21 @@
   "waitMs": 600
  },
  {
+  "name": "08h-popout-scene",
+  "js": "const a = window.__apex; const L = () => a.layout.getState();\nconst until = (fn, ms, what) => new Promise((res, rej) => { const t0 = Date.now(); const p = () => { let v; try { v = fn(); } catch (e) { v = null; } if (v) return res(v); if (Date.now() - t0 > ms) return rej(new Error('timeout: ' + what)); setTimeout(p, 100); }; p(); });\nreturn (async () => {\n  L().setMode('scene', 'popped');\n  const host = await until(() => { const h = document.querySelector('[data-section=scene]'); return h ? null : 'gone'; }, 1, 'x').catch(() => null);\n  void host;\n  const doc = await until(() => { const w = [...Array.from({ length: 1 })].length && window.__apexPopoutDoc?.('scene'); return w; }, 6000, 'pop-out window opened');\n  const canvas = await until(() => doc.querySelector('canvas'), 4000, 'canvas moved into the pop-out');\n  await until(() => canvas.clientWidth > 500 && Math.abs(canvas.width - canvas.clientWidth * devicePixelRatio) < 4, 5000, '3D view drawing size follows the pop-out window (' + canvas.width + ' vs ' + canvas.clientWidth + ')');\n  if (document.querySelector('[data-slot=scene]')) throw new Error('scene slot still docked in the main window');\n  a.run('scene.addLight');\n})();",
+  "waitMs": 1200
+ },
+ {
+  "name": "08i-dock-minimize",
+  "js": "const a = window.__apex; const L = () => a.layout.getState();\nconst until = (fn, ms, what) => new Promise((res, rej) => { const t0 = Date.now(); const p = () => { let v; try { v = fn(); } catch (e) { v = null; } if (v) return res(v); if (Date.now() - t0 > ms) return rej(new Error('timeout: ' + what)); setTimeout(p, 100); }; p(); });\nreturn (async () => {\n  L().setMode('scene', 'docked');\n  const slot = await until(() => document.querySelector('[data-slot=scene] .section-body canvas'), 5000, '3D view docked back with its canvas');\n  await until(() => !window.__apexPopoutDoc?.('scene'), 3000, 'pop-out window closed');\n  L().setMode('inspector', 'minimized');\n  await until(() => document.querySelector('[data-testid=min-tab-inspector]'), 3000, 'minimized tab on the bottom strip');\n  if (document.querySelector('[data-slot=inspector]')) throw new Error('inspector still docked after minimize');\n  document.querySelector('[data-testid=min-tab-inspector]').click();\n  await until(() => document.querySelector('[data-slot=inspector] .section-body .section-host'), 3000, 'inspector opened from its tab');\n  a.layout.getState().setUi({ theme: 'light' });\n  await until(() => getComputedStyle(document.documentElement).getPropertyValue('--bg-1').trim() === '#f3f3f3', 2000, 'light theme applied');\n  a.layout.getState().setUi({ theme: 'dark' });\n  a.run('view.customize');\n})();",
+  "waitMs": 900
+ },
+ {
+  "name": "08j-customize-close",
+  "js": "window.__apex.layout.getState().set({ customizeOpen: false });",
+  "waitMs": 400
+ },
+ {
   "name": "09-graph",
   "js": "[...document.querySelectorAll('.panel-tab')].find(b => b.textContent.includes('Graph')).click()",
   "waitMs": 700

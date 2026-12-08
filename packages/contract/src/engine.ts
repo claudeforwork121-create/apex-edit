@@ -232,6 +232,10 @@ export interface SceneViewport {
   setBoneSelection?(objectId: Id | null, bone: string | null): void;
   /** Highlight a bone in the view while it's hovered in a bone list (null clears). */
   highlightBone?(objectId: Id | null, bone: string | null): void;
+  /** Editor-view look: background, grid, joint/gizmo size, hover color, FPS counter (all optional). */
+  setViewOptions?(o: { background?: string; grid?: boolean; gridSize?: number; jointSize?: number; gizmoSize?: number; hoverColor?: string; fps?: boolean }): void;
+  /** Frames per second of the editor view while the FPS option is on; null stops. */
+  onFps?(cb: ((fps: number) => void) | null): void;
   /** Pull/push posing: keep the feet planted while dragging (default) or let the body follow freely. */
   /** `helpers`: also show bones that move no part of the mesh (IK targets, attachment points, the armature root). Default off. */
   setIkOptions?(o: { pinFeet?: boolean; limits?: boolean; pins?: Record<string, boolean>; helpers?: boolean }): void;

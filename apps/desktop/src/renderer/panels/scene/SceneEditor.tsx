@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback, type ReactNode } from "react"
 import type { SceneViewport, SceneObject, GizmoMode, ViewportShading, Scene3D, ModelObject } from "@apex/contract";
 import { formatTimecode, frameDuration, flicksToSeconds, secondsToFlicks, evaluate } from "@apex/contract";
 import { usePaintBrush } from "../../model/soft-paint";
+import { useLayout } from "../../state/layout";
 import { usePosing, setBoneRotation, setBonePosition, jointPinned, setJointPinned } from "../../model/posing";
 import { useEditor, editingScene, activeSequence } from "../../state/store";
 import { engine } from "../../engine";
@@ -149,7 +150,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
       v.setRotateAxis?.(rotateState.axis); v.setJointDrag?.(rotateState.jointDrag);
       v.onContextMenu?.((e) => {
         const items = sceneMenu(v, e);
-        if (items.length) showContextMenu({ clientX: e.x, clientY: e.y, preventDefault: () => undefined }, items);
+        if (items.length) showContextMenu({ clientX: e.x, clientY: e.y, preventDefault: () => undefined, target: canvasRef.current }, items);
       });
       v.onPaint?.((e) => {
         useEditor.getState().apply(`Paint ${e.channel}`, (d) => {
@@ -223,6 +224,11 @@ function Viewport({ scene }: { scene: Scene3D }) {
     vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && (!!o.softBody?.enabled || !!o.rigidBody || !!o.ragdoll?.enabled)) ? brush.throwId : null);
   }, [ready, brush.throwId, scene.objects]);
   useEffect(() => { if (ready) vp.current?.setGhosts?.(posing.ghosts); }, [ready, posing.ghosts]);
+  // Customize → 3D viewer: background, grid, joint/gizmo size, hover color, FPS counter.
+  const viewer = useLayout((s) => s.viewer);
+  const [fps, setFps] = useState<number | null>(null);
+  useEffect(() => { if (ready) vp.current?.setViewOptions?.(viewer); }, [ready, viewer]);
+  useEffect(() => { if (!ready || !viewer.fps) { setFps(null); return; } vp.current?.onFps?.(setFps); return () => { vp.current?.onFps?.(null); }; }, [ready, viewer.fps]);
   useEffect(() => { if (ready) vp.current?.highlightBone?.(posing.hover?.objectId ?? null, posing.hover?.bone ?? null); }, [ready, posing.hover]);
   useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {}, helpers: posing.helpers }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId, posing.helpers]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
@@ -313,7 +319,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
       st.set({ selectedObjects: [r.camera.id], sceneViewCamera: r.camera.id });
     };
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    showContextMenu({ clientX: rect.left, clientY: rect.bottom + 2, preventDefault: () => e.preventDefault() }, subject
+    showContextMenu({ clientX: rect.left, clientY: rect.bottom + 2, preventDefault: () => e.preventDefault(), target: e.currentTarget }, subject
       ? CAMERA_SHOTS.map((s) => ({ label: `${s.label} on ${subject.name}`, onClick: () => make(s.kind) }))
       : [{ label: models.length ? "Select a model to shoot first" : "Add a model to the scene first", disabled: true }]);
   };
@@ -328,6 +334,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
           for (const id of ids) { const a = useEditor.getState().project.media.find((m) => m.id === id); if (a?.kind === "model3d") addModelToScene(a); }
         }}>
         <canvas ref={canvasRef} tabIndex={0} />
+        {viewer.fps && fps !== null && <div className="fps-readout" data-testid="fps">{fps} fps</div>}
         <div className="viewport-toolbar">
           {(["translate", "rotate", "scale"] as const).map((m) => (
             <button key={m} className={`icon-btn ${gizmo === m ? "active" : ""}`} title={`${m} (${m === "translate" ? "W" : m === "rotate" ? "E" : "R"})`} onClick={() => setGizmo(m)}>

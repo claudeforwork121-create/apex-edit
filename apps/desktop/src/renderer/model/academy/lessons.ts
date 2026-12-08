@@ -8,6 +8,8 @@ import type { Clip, MediaClip, Sequence, TextClip } from "@apex/contract";
 import { flicksToSeconds, secondsToFlicks, solveAssembly, type AssemblyDoc } from "@apex/contract";
 import type { EditorState } from "../../state/store";
 import { useEditor } from "../../state/store";
+import { useLayout } from "../../state/layout";
+import { openSection } from "../../ui/sections";
 import type { CadUiState } from "../../panels/cad/cad-state";
 import type { PracticeKind } from "./practice";
 
@@ -108,6 +110,19 @@ export const LESSONS: Lesson[] = [
     ],
     outro: "That's the map. Everything else in the Academy happens in one of these places.",
     articles: ["shortcuts"],
+  },
+  {
+    id: "layout", track: "basics", title: "Arrange your workspace", minutes: 2, practice: "none",
+    goal: "Pop a section out into its own window, minimize one, and make the app look how you like.",
+    intro: "Every section has a slim title bar with – (minimize), ⧉ (pop out) and ⋯ (more). Right-click the bar for every option.",
+    steps: [
+      { text: "On the **Inspector**'s title bar, click **–**. It becomes a tab on the strip along the bottom.", check: () => useLayout.getState().sections.inspector.mode === "minimized", show: () => useLayout.getState().setMode("inspector", "minimized") },
+      { text: "Click the **Inspector** tab at the bottom to bring it back.", check: () => useLayout.getState().sections.inspector.mode === "docked", show: () => openSection("inspector") },
+      { text: "Click **⧉** on the **Program monitor**: it opens in its own window. Drag it anywhere, even to another screen; close it to dock it back.", optional: true, check: () => useLayout.getState().sections.monitor.mode === "popped", show: () => useLayout.getState().setMode("monitor", "popped") },
+      { text: "Open **View → Customize…** and try a theme, accent color or UI size.", optional: true, check: () => useLayout.getState().customizeOpen, show: () => useLayout.getState().set({ customizeOpen: true }) },
+    ],
+    outro: "Your arrangement is remembered. Save it under a name in Customize → Layouts, or switch to Edit, Animate or Physics any time.",
+    articles: ["layout"],
   },
   {
     id: "transport", track: "basics", title: "Play, scrub and jump", minutes: 3, practice: "shots",
