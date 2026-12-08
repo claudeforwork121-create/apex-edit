@@ -96,12 +96,52 @@ export interface AssemblyMate {
   drive?: boolean;
 }
 
+/**
+ * How a relation couples two motions (Onshape's mate relations):
+ *   - gear:   a turn drives a turn (ratio = turns of B per turn of A, e.g. 20 teeth driving 40 = 0.5),
+ *   - rack:   a turn drives a slide (ratio = mm per turn: π × the pinion's pitch diameter),
+ *   - screw:  a cylindrical mate's turn drives its own slide (ratio = lead, mm per turn),
+ *   - linear: a slide drives a slide (ratio = mm per mm).
+ */
+export type RelationType = "gear" | "rack" | "screw" | "linear";
+
+/** Which kind of motion each side of a relation couples. */
+export const RELATION_KINDS: Record<RelationType, readonly ["angle" | "length", "angle" | "length"]> = {
+  gear: ["angle", "angle"], rack: ["angle", "length"], screw: ["angle", "length"], linear: ["length", "length"],
+};
+
+/** One side of a relation: a mate and one of its motions (default: its first motion of the right kind). */
+export interface RelationSide { mate: Id; dof?: MateDof }
+
+/**
+ * Couples one mate motion to another: B = k · A + offset, with k from `ratio` (see `RelationType`)
+ * and `reverse`. Whichever side is keyed or driving leads (A when both or neither are); the
+ * other follows and stops being set by its own value.
+ */
+export interface MateRelation {
+  id: Id;
+  name: string;
+  type: RelationType;
+  a: RelationSide;
+  /** For a screw, the same mate as `a` (its slide). */
+  b: RelationSide;
+  /** See `RelationType`; must not be 0. */
+  ratio: number;
+  /** Turn the other way (gears in mesh turn opposite ways; a screw becomes left-handed). */
+  reverse?: boolean;
+  /** B's value when A is 0 (degrees or mm): phases gear teeth, places a rack. */
+  offset?: number;
+  suppressed?: boolean;
+}
+
 export interface AssemblyDoc {
   id: Id;
   name: string;
   units: CadUnits;
   instances: AssemblyInstance[];
   mates: AssemblyMate[];
+  /** Gear, rack, screw and linear relations between mates. */
+  relations?: MateRelation[];
   /** Length of the assembly's own animation preview, flicks (default 5 s). */
   duration?: Flicks;
   /**
@@ -109,7 +149,7 @@ export interface AssemblyDoc {
    * (see `ModelObject.assembly`): instance id → node name in the file, and the placement each
    * instance was written at.
    */
-  sent?: { path: string; at: string; instances: AssemblyInstance[]; mates: AssemblyMate[]; nodes: Record<Id, string>; rest: Record<Id, RigidPose> };
+  sent?: { path: string; at: string; instances: AssemblyInstance[]; mates: AssemblyMate[]; relations?: MateRelation[]; nodes: Record<Id, string>; rest: Record<Id, RigidPose> };
 }
 
 export type MateStatus = "ok" | "redundant" | "conflict" | "invalid" | "suppressed" | "unused";
@@ -134,6 +174,10 @@ export interface AssemblySolution {
   dof?: number;
   /** Mates that close a loop (their values are measured from the others, not used to place parts). */
   closing?: Id[];
+  /** Status of every relation ("ok", "suppressed", "invalid" when a mate or motion is missing, "conflict"). */
+  relations?: Record<Id, MateStatus>;
+  /** Motions set by a relation: mate id → motion → relation id. */
+  followed?: Record<Id, Partial<Record<MateDof, Id>>>;
 }
 
 /* ---------------- rigid maths ---------------- */
@@ -279,13 +323,13 @@ export const MATE_TOL = { mm: 1e-4, deg: 1e-4 };
  * "conflict". Instances no mate reaches keep `pose`.
  * `overrides` replaces mate values (a sent assembly's per-object keyframes).
  */
-export function solveAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks = 0, overrides?: Record<Id, Animatable<number>>): AssemblySolution {
+export function solveAssembly(asm: Pick<AssemblyDoc, "instances" | "mates" | "relations">, t: Flicks = 0, overrides?: Record<Id, Animatable<number>>): AssemblySolution {
   return solveCore(asm, t, overrides).sol;
 }
 
-interface SolveCore { sol: AssemblySolution; tree: TreeStep[]; parent: Record<Id, { mate: AssemblyMate; from: Id }>; closing: AssemblyMate[] }
+interface SolveCore { sol: AssemblySolution; tree: TreeStep[]; parent: Record<Id, { mate: AssemblyMate; from: Id }>; closing: AssemblyMate[]; edges: RelEdge[] }
 
-function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, overrides?: Record<Id, Animatable<number>>): SolveCore {
+function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates" | "relations">, t: Flicks, overrides?: Record<Id, Animatable<number>>): SolveCore {
   const inst = new Map(asm.instances.map((i) => [i.id, i]));
   const poses: Record<Id, RigidPose> = {}; const status: Record<Id, MateStatus> = {}; const values: Record<Id, number> = {};
   const dofValues: Record<Id, Partial<Record<MateDof, number>>> = {};
@@ -298,9 +342,18 @@ function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, ove
     values[m.id] = primaryOf(m, dofValues[m.id]!);
     live.push(m);
   }
-  // Driving mates join the tree first, so the mate that closes a loop is one that can follow.
+  // Relations set the motions that follow (before anything is placed).
+  const relStatus: Record<Id, MateStatus> = {};
+  const edges = linkRelations(asm.relations, new Map(live.map((m) => [m.id, m])), overrides, relStatus);
+  if (edges.length) {
+    applyRelations(edges, dofValues, relStatus);
+    for (const m of live) values[m.id] = primaryOf(m, dofValues[m.id]!);
+  }
+  // Driving mates join the tree first, so the mate that closes a loop is one that can follow;
+  // then mates in relations (a relation can't act through a loop-closing mate).
   const drives = (m: AssemblyMate) => MATE_DOFS[m.type].some((d) => isDriven(m, d, overrides));
-  live.sort((x, y) => Number(drives(y)) - Number(drives(x)));
+  const related = new Set(edges.flatMap((e) => [e.fm.id, e.lm.id]));
+  live.sort((x, y) => Number(drives(y)) - Number(drives(x)) || Number(related.has(y.id)) - Number(related.has(x.id)));
   const used = new Set<Id>();
   const tree: TreeStep[] = [];
   const parent: Record<Id, { mate: AssemblyMate; from: Id }> = {};
@@ -316,6 +369,9 @@ function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, ove
         poses[other] = placeOther(m, values[m.id]!, poses[known]!, ha, dofValues[m.id]);
         tree.push({ m, known, other, knownIsA: ha }); parent[other] = { mate: m, from: known };
         rootOf[other] = root; used.add(m.id); status[m.id] = "ok"; progress = true;
+        // With relations, start over after each placement so mates earlier in the order (the
+        // related ones) join the tree whenever they can, rather than closing a loop.
+        if (related.size) break;
       }
     }
   };
@@ -331,20 +387,117 @@ function solveCore(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, ove
   }
   for (const i of asm.instances) if (!grounded.includes(i.id)) floating.push(i.id);
   const closing = live.filter((m) => !used.has(m.id));
+  // A loop-closing mate's values are measured, so a relation through one can't hold.
+  const closingIds = new Set(closing.map((m) => m.id));
+  const active = edges.filter((e) => {
+    if (closingIds.has(e.fm.id) || closingIds.has(e.lm.id)) { relStatus[e.rel.id] = "conflict"; return false; }
+    return true;
+  });
   let loopRank = 0;
-  if (closing.length) loopRank = solveLoops({ tree, parent, closing, poses, dofValues, values, status, t, overrides });
+  if (closing.length) loopRank = solveLoops({ tree, parent, closing, poses, dofValues, values, status, t, overrides, edges: active });
   const roots = new Set(floating.map((id) => rootOf[id]));
   let dof = roots.size * 6 - loopRank;
   for (const s of tree) dof += MATE_DOFS[s.m.type]?.length ?? 0;
-  return { sol: { poses, status, values, grounded, floating, rootOf, dofValues, loopRank, dof: Math.max(0, dof), closing: closing.map((m) => m.id) }, tree, parent, closing };
+  dof -= active.filter((e) => relStatus[e.rel.id] === "ok").length;
+  const followed: Record<Id, Partial<Record<MateDof, Id>>> = {};
+  for (const e of active) (followed[e.fm.id] ??= {})[e.fd] = e.rel.id;
+  const sol: AssemblySolution = { poses, status, values, grounded, floating, rootOf, dofValues, loopRank, dof: Math.max(0, dof), closing: closing.map((m) => m.id) };
+  if (asm.relations?.length) { sol.relations = relStatus; sol.followed = followed; }
+  return { sol, tree, parent, closing, edges: active };
 }
 
 /** Degrees of freedom left: 6 per floating group, plus each tree mate's motions, minus what loops take away. */
-export function assemblyDof(asm: Pick<AssemblyDoc, "instances" | "mates">, sol: AssemblySolution): number {
+export function assemblyDof(asm: Pick<AssemblyDoc, "instances" | "mates" | "relations">, sol: AssemblySolution): number {
   if (sol.dof !== undefined) return sol.dof;
   const roots = new Set(sol.floating.map((id) => sol.rootOf[id]));
   const joints = asm.mates.filter((m) => sol.status[m.id] === "ok").reduce((n, m) => n + (MATE_DOFS[m.type]?.length ?? 0), 0);
   return roots.size * 6 + joints;
+}
+
+/* ---------------- relations ---------------- */
+
+/** The motion a relation side couples on a mate of the given type (undefined when it has none of that kind). */
+export function relationDof(r: Pick<MateRelation, "type" | "a" | "b">, side: "a" | "b", type: MateType): MateDof | undefined {
+  const angle = RELATION_KINDS[r.type][side === "a" ? 0 : 1] === "angle";
+  const dofs = MATE_DOFS[type] ?? []; const want = r[side].dof;
+  if (want) return dofs.includes(want) && isAngleDof(want) === angle ? want : undefined;
+  return dofs.find((d) => isAngleDof(d) === angle);
+}
+/** B = factor · A + offset, in degrees and mm. */
+export function relationFactor(r: Pick<MateRelation, "type" | "ratio" | "reverse">): number {
+  const [ka, kb] = RELATION_KINDS[r.type];
+  return (r.reverse ? -1 : 1) * r.ratio * (ka === "angle" && kb === "length" ? 1 / 360 : 1);
+}
+
+/** A relation as it acts: the follower motion = k · leader motion + off. */
+interface RelEdge { rel: MateRelation; fm: AssemblyMate; fd: MateDof; lm: AssemblyMate; ld: MateDof; k: number; off: number }
+const motionKey = (m: AssemblyMate, d: MateDof) => `${m.id}\u0000${d}`;
+
+/**
+ * Turn relations into leader → follower links, leaders before followers. The keyed or driving
+ * side leads (A when both or neither are). A motion follows at most one relation and a chain of
+ * relations can't come back to where it started; a relation that would break either rule, or
+ * whose two sides are both keyed or driving, is a conflict and does nothing.
+ */
+function linkRelations(rels: MateRelation[] | undefined, live: Map<Id, AssemblyMate>, overrides: Record<Id, Animatable<number>> | undefined, status: Record<Id, MateStatus>): RelEdge[] {
+  if (!rels?.length) return [];
+  const byFollower = new Map<string, RelEdge>();
+  const rootKey = (key: string) => { let at = key; for (let g = 0; byFollower.has(at) && g < 1e4; g++) { const e = byFollower.get(at)!; at = motionKey(e.lm, e.ld); } return at; };
+  for (const r of rels) {
+    if (r.suppressed) { status[r.id] = "suppressed"; continue; }
+    const ma = live.get(r.a.mate), mb = live.get(r.b.mate);
+    const da = ma && relationDof(r, "a", ma.type), db = mb && relationDof(r, "b", mb.type);
+    const k = relationFactor(r);
+    if (!ma || !mb || !da || !db || !Number.isFinite(k) || Math.abs(k) < 1e-12 || (ma === mb && da === db)) { status[r.id] = "invalid"; continue; }
+    const off = Number.isFinite(r.offset) ? r.offset! : 0;
+    const drA = isDriven(ma, da, overrides), drB = isDriven(mb, db, overrides);
+    if (drA && drB) { status[r.id] = "conflict"; continue; }
+    const forward: RelEdge = { rel: r, fm: mb, fd: db, lm: ma, ld: da, k, off };
+    const backward: RelEdge = { rel: r, fm: ma, fd: da, lm: mb, ld: db, k: 1 / k, off: -off / k };
+    const tries = drB ? [backward] : drA ? [forward] : [forward, backward];
+    const ok = tries.find((e) => { const f = motionKey(e.fm, e.fd); return !byFollower.has(f) && rootKey(motionKey(e.lm, e.ld)) !== f; });
+    if (!ok) { status[r.id] = "conflict"; continue; }
+    byFollower.set(motionKey(ok.fm, ok.fd), ok); status[r.id] = "ok";
+  }
+  // Leaders before followers: order by how many links lie above each follower.
+  const depth = (e: RelEdge) => { let n = 0; let at = motionKey(e.lm, e.ld); for (; byFollower.has(at) && n < 1e4; n++) { const u = byFollower.get(at)!; at = motionKey(u.lm, u.ld); } return n; };
+  return [...byFollower.values()].map((e) => ({ e, d: depth(e) })).sort((x, y) => x.d - y.d).map((x) => x.e);
+}
+
+const limitOf = (m: AssemblyMate, d: MateDof) => (MATE_DOFS[m.type][0] === d ? m.limits : m.dofLimits?.[d]);
+const propagate = (edges: RelEdge[], vals: Record<Id, Partial<Record<MateDof, number>>>) => {
+  for (const e of edges) vals[e.fm.id]![e.fd] = e.k * (vals[e.lm.id]![e.ld] ?? 0) + e.off;
+};
+
+/**
+ * Set every follower from its leader. A follower's limits hold by holding back the motion at the
+ * head of its chain (a rack at its end stop stops the pinion), so the relation stays exact; when
+ * limits along a chain can't all hold, the follower is clamped and the relation is a conflict.
+ */
+function applyRelations(edges: RelEdge[], vals: Record<Id, Partial<Record<MateDof, number>>>, status: Record<Id, MateStatus>): void {
+  const byFollower = new Map(edges.map((e) => [motionKey(e.fm, e.fd), e]));
+  for (let pass = 0; pass < 6; pass++) {
+    propagate(edges, vals);
+    let moved = false;
+    for (const e of edges) {
+      const v = vals[e.fm.id]![e.fd]!; const c = clampTo(v, limitOf(e.fm, e.fd));
+      if (Math.abs(c - v) <= 1e-9) continue;
+      // Walk up to the head of the chain and hold it where this follower meets its limit.
+      let want = (c - e.off) / e.k; let up = e;
+      for (let g = 0; g < 1e4; g++) {
+        const above = byFollower.get(motionKey(up.lm, up.ld)); if (!above) break;
+        want = (want - above.off) / above.k; up = above;
+      }
+      const before = vals[up.lm.id]![up.ld] ?? 0; const held = clampTo(want, limitOf(up.lm, up.ld));
+      if (Math.abs(held - before) > 1e-12) { vals[up.lm.id]![up.ld] = held; moved = true; }
+    }
+    if (!moved) break;
+  }
+  propagate(edges, vals);
+  for (const e of edges) {
+    const v = vals[e.fm.id]![e.fd]!; const c = clampTo(v, limitOf(e.fm, e.fd));
+    if (Math.abs(c - v) > 1e-9 * Math.max(1, Math.abs(v))) { vals[e.fm.id]![e.fd] = c; status[e.rel.id] = "conflict"; }
+  }
 }
 
 /* ---------------- closed loops ---------------- */
@@ -353,7 +506,7 @@ export function assemblyDof(asm: Pick<AssemblyDoc, "instances" | "mates">, sol: 
 const loopCache = new Map<string, number[][]>();
 
 interface TreeStep { m: AssemblyMate; known: Id; other: Id; knownIsA: boolean }
-interface LoopParam { m: AssemblyMate; d: MateDof; limits?: { min: number; max: number }; driven: boolean }
+interface LoopParam { m: AssemblyMate; d: MateDof; limits?: { min: number; max: number }; driven: boolean; /** Rest value when not the mate's own (a relation follower). */ rest?: number }
 
 const primaryOf = (m: AssemblyMate, v: Partial<Record<MateDof, number>>) => { const f = MATE_DOFS[m.type]?.[0]; return f ? v[f] ?? 0 : 0; };
 
@@ -419,6 +572,8 @@ interface LoopCtx {
   tree: TreeStep[]; parent: Record<Id, { mate: AssemblyMate; from: Id }>; closing: AssemblyMate[];
   poses: Record<Id, RigidPose>; dofValues: Record<Id, Partial<Record<MateDof, number>>>; values: Record<Id, number>;
   status: Record<Id, MateStatus>; t: Flicks; overrides?: Record<Id, Animatable<number>>;
+  /** Active relations, leaders first. */
+  edges?: RelEdge[];
 }
 
 /**
@@ -438,14 +593,32 @@ function solveLoops(c: LoopCtx): number {
     for (const x of pa) if (!sb.has(x)) onLoop.add(x);
     for (const x of pb) if (!sa.has(x)) onLoop.add(x);
   }
-  const all: LoopParam[] = [];
+  const edges = c.edges ?? [];
+  const byFollower = new Map(edges.map((e) => [motionKey(e.fm, e.fd), e]));
+  const headOf = (m: AssemblyMate, d: MateDof): { m: AssemblyMate; d: MateDof } => {
+    let at = { m, d };
+    for (let g = 0; g < 1e4; g++) { const e = byFollower.get(motionKey(at.m, at.d)); if (!e) break; at = { m: e.lm, d: e.ld }; }
+    return at;
+  };
+  const all: LoopParam[] = []; const followers: { m: AssemblyMate; d: MateDof; limits?: { min: number; max: number } }[] = [];
   for (const s of c.tree) {
     if (!onLoop.has(s.m.id)) continue;
     MATE_DOFS[s.m.type].forEach((d, i) => {
       const limits = i === 0 ? s.m.limits : s.m.dofLimits?.[d];
+      if (byFollower.has(motionKey(s.m, d))) { followers.push({ m: s.m, d, ...(limits ? { limits } : {}) }); return; }
       all.push({ m: s.m, d, driven: isDriven(s.m, d, c.overrides), ...(limits ? { limits } : {}) });
     });
   }
+  // A relation follower on the loop moves with its leader when the leader is on the loop too
+  // (it's recomputed whenever parts are placed); otherwise its value is fixed, like a driver.
+  const params = new Set(all.map((p) => motionKey(p.m, p.d)));
+  const restOf = (m: AssemblyMate, d: MateDof): number => { const e = byFollower.get(motionKey(m, d)); return e ? e.k * restOf(e.lm, e.ld) + e.off : restValue(m, d); };
+  for (const f of followers) {
+    const h = headOf(f.m, f.d);
+    if (!params.has(motionKey(h.m, h.d))) all.push({ ...f, driven: true, rest: restOf(f.m, f.d) });
+  }
+  const linked = edges.filter((e) => { const h = headOf(e.fm, e.fd); return params.has(motionKey(h.m, h.d)); });
+  const leaders = new Set(linked.map((e) => { const h = headOf(e.fm, e.fd); return motionKey(h.m, h.d); }));
   const free = all.filter((p) => !p.driven), driven = all.filter((p) => p.driven);
   // Length scale: rotations become mm at this radius so both kinds of error weigh alike.
   let L = 10;
@@ -453,7 +626,10 @@ function solveLoops(c: LoopCtx): number {
   for (const m of c.closing) for (const side of [m.a, m.b]) L = Math.max(L, Math.hypot(...side.connector.origin));
 
   const vals = c.dofValues; const poses = c.poses;
-  const place = () => { for (const s of c.tree) poses[s.other] = placeOther(s.m, primaryOf(s.m, vals[s.m.id]!), poses[s.known]!, s.knownIsA, vals[s.m.id]); };
+  const place = () => {
+    if (linked.length) propagate(linked, vals);
+    for (const s of c.tree) poses[s.other] = placeOther(s.m, primaryOf(s.m, vals[s.m.id]!), poses[s.known]!, s.knownIsA, vals[s.m.id]);
+  };
   const residual = (): number[] => { place(); const r: number[] = []; for (const m of c.closing) mateResidual(m.type, relOf(m, poses), L, r); return r; };
   const get = (p: LoopParam) => vals[p.m.id]![p.d] ?? 0;
   const put = (p: LoopParam, v: number) => { vals[p.m.id]![p.d] = clampTo(v, p.limits); };
@@ -512,7 +688,7 @@ function solveLoops(c: LoopCtx): number {
   };
 
   // Continuation on driven motions that are away from their rest value.
-  const target = driven.map(get), rest = driven.map((p) => restValue(p.m, p.d));
+  const target = driven.map(get), rest = driven.map((p) => p.rest ?? restValue(p.m, p.d));
   const moving = driven.map((_, i) => i).filter((i) => Math.abs(target[i]! - rest[i]!) > 1e-12);
   const stepOf = (p: LoopParam) => (isAngleDof(p.d) ? 10 : 0.1 * L);
   const predict = (from: number[], back: number[] | undefined, f = 1) => free.forEach((p, i) => put(p, from[i]! + (back ? (from[i]! - back[i]!) * f : 0)));
@@ -550,8 +726,10 @@ function solveLoops(c: LoopCtx): number {
     }
   } else robust();
   residual();
-  // Free angles read best within ±180° (a full turn is the same pose).
-  for (const p of free) if (isAngleDof(p.d) && !p.limits) { const v = get(p); vals[p.m.id]![p.d] = v - 360 * Math.round(v / 360); }
+  // Free angles read best within ±180° (a full turn is the same pose), except relation leaders:
+  // a turn of a gear isn't a full turn of the gear it drives.
+  for (const p of free) if (isAngleDof(p.d) && !p.limits && !leaders.has(motionKey(p.m, p.d))) { const v = get(p); vals[p.m.id]![p.d] = v - 360 * Math.round(v / 360); }
+  residual();
   for (const s of c.tree) c.values[s.m.id] = primaryOf(s.m, vals[s.m.id]!);
 
   // Status and the closing mates' own readouts.
@@ -592,14 +770,15 @@ export interface AssemblyDragResult {
  * Start each step of a drag from the previous step's values (write them back first) so it tracks
  * smoothly and stays on the branch it started in.
  */
-export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: Flicks, instance: Id, grab: Vec3, target: Vec3, opts?: { overrides?: Record<Id, Animatable<number>> }): AssemblyDragResult | null {
+export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates" | "relations">, t: Flicks, instance: Id, grab: Vec3, target: Vec3, opts?: { overrides?: Record<Id, Animatable<number>> }): AssemblyDragResult | null {
   const core = solveCore(asm, t, opts?.overrides);
-  const { sol, tree, parent, closing } = core;
+  const { sol, tree, parent, closing, edges } = core;
   if (!sol.grounded.includes(instance) || asm.instances.find((i) => i.id === instance)?.fixed) return null;
   const pathUp = (id: Id) => { const out: Id[] = []; let at = id; for (let g = 0; parent[at] && g < 1e5; g++) { out.push(parent[at]!.mate.id); at = parent[at]!.from; } return out; };
   const movable = new Set<Id>(pathUp(instance));
   if (!movable.size) return null;
-  // Loops that share a mate with the path come along (their other mates follow).
+  // Loops that share a mate with the path come along (their other mates follow), and so do
+  // mates coupled to a moving one by a relation (drag a gear and the gear driving it turns).
   for (let grew = true; grew;) {
     grew = false;
     for (const m of closing) {
@@ -607,13 +786,21 @@ export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: F
       const loop = [...pa.filter((x) => !sb.has(x)), ...pb.filter((x) => !sa.has(x))];
       if (loop.some((x) => movable.has(x)) && loop.some((x) => !movable.has(x))) { for (const x of loop) movable.add(x); grew = true; }
     }
+    for (const e of edges) {
+      if (movable.has(e.fm.id) !== movable.has(e.lm.id)) { movable.add(e.fm.id); movable.add(e.lm.id); grew = true; }
+    }
   }
+  const followerKeys = new Set(edges.map((e) => motionKey(e.fm, e.fd)));
+  const leaderKeys = new Set(edges.map((e) => motionKey(e.lm, e.ld)));
   const vals: Record<Id, Partial<Record<MateDof, number>>> = {};
   for (const [id, v] of Object.entries(sol.dofValues ?? {})) vals[id] = { ...v };
   const params: LoopParam[] = [];
   for (const s of tree) {
     if (!movable.has(s.m.id)) continue;
-    MATE_DOFS[s.m.type].forEach((d, i) => { const limits = i === 0 ? s.m.limits : s.m.dofLimits?.[d]; params.push({ m: s.m, d, driven: false, ...(limits ? { limits } : {}) }); });
+    MATE_DOFS[s.m.type].forEach((d, i) => {
+      if (followerKeys.has(motionKey(s.m, d))) return; // set from its leader
+      const limits = i === 0 ? s.m.limits : s.m.dofLimits?.[d]; params.push({ m: s.m, d, driven: false, ...(limits ? { limits } : {}) });
+    });
   }
   if (!params.length) return null;
   let L = 10;
@@ -630,6 +817,7 @@ export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: F
   // Connector frames don't change during a drag: W_b = W_a · C_a · J · F · C_b⁻¹ (or its inverse).
   const fixedParts = steps.map((s) => ({ ca: connectorPose(s.m.a.connector), fcb: composePose(s.m.flip ? FLIP : IDENTITY_POSE, invertPose(connectorPose(s.m.b.connector))) }));
   const place = () => {
+    if (edges.length) propagate(edges, vals);
     steps.forEach((s, i) => {
       const { ca, fcb } = fixedParts[i]!; const v = vals[s.m.id]!;
       const j = jointPose(s.m.type, primaryOf(s.m, v), v);
@@ -695,7 +883,7 @@ export function dragAssembly(asm: Pick<AssemblyDoc, "instances" | "mates">, t: F
   params.forEach((p, i) => {
     let v = get(p);
     if (Math.abs(v - x0[i]!) < 1e-9) return;
-    if (isAngleDof(p.d) && !p.limits) v = x0[i]! + (v - x0[i]! - 360 * Math.round((v - x0[i]!) / 360)); // no full extra turns
+    if (isAngleDof(p.d) && !p.limits && !leaderKeys.has(motionKey(p.m, p.d))) v = x0[i]! + (v - x0[i]! - 360 * Math.round((v - x0[i]!) / 360)); // no full extra turns
     (values[p.m.id] ??= {})[p.d] = v;
   });
   const gw = transformPoint(poses[instance]!, grab);

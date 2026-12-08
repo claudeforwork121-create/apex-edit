@@ -1,5 +1,5 @@
 import type { Project, SceneObject, Scene3D, Color, Transform3D, MaterialOverride, Animatable } from "@apex/contract";
-import { secondsToFlicks, flicksToSeconds, constant, evaluate, isAngleDof, MATE_DOFS } from "@apex/contract";
+import { secondsToFlicks, flicksToSeconds, constant, evaluate, isAngleDof, MATE_DOFS, solveAssembly } from "@apex/contract";
 
 const MATE_DOF_NAMES: Record<string, string> = { rz: "angle", tz: "offset", tx: "X", ty: "Y", ry: "tilt", rx: "roll", turn: "turn" };
 import { useEditor, editingScene } from "../../state/store";
@@ -250,16 +250,19 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
 
           {obj.assembly && obj.assembly.mates.some((m) => m.type !== "fastened" && !m.suppressed) && (
             <Section title="Mates">
-              {obj.assembly.mates.flatMap((m, i) => m.type === "fastened" || m.suppressed ? [] : MATE_DOFS[m.type].map((d, k) => {
+              {(() => { const asmObj = obj.assembly; const followed = asmObj.relations?.length ? solveAssembly(asmObj, 0).followed : undefined; return asmObj.mates.flatMap((m, i) => m.type === "fastened" || m.suppressed ? [] : MATE_DOFS[m.type].map((d, k) => {
                 const a = k === 0 ? m.value : m.dofs?.[d]; if (!a) return null;
                 const angle = isAngleDof(d); const lim = k === 0 ? m.limits : m.dofLimits?.[d];
-                const label = MATE_DOFS[m.type].length > 1 ? `${m.name} ${MATE_DOF_NAMES[m.type === "ball" && d === "rz" ? "turn" : d]}` : m.name;
+                const by = followed?.[m.id]?.[d]; const rel = by ? asmObj.relations?.find((r) => r.id === by)?.name : undefined;
+                const base = MATE_DOFS[m.type].length > 1 ? `${m.name} ${MATE_DOF_NAMES[m.type === "ball" && d === "rz" ? "turn" : d]}` : m.name;
+                // A motion set by a gear or screw relation follows its driver (keying it makes it the driver instead).
+                const label = rel ? `${base} (follows ${rel})` : base;
                 return (
                   <NumberProp key={`${m.id}-${d}`} label={label} a={a} locate={loc((o) => o.kind === "model" ? (k === 0 ? o.assembly?.mates[i]?.value : o.assembly?.mates[i]?.dofs?.[d]) : undefined) as Locator<number>} ctx={ctx}
                     step={angle ? 1 : 0.1} decimals={angle ? 1 : 2} unit={angle ? "°" : "mm"}
                     {...(lim ? { min: Math.min(lim.min, lim.max), max: Math.max(lim.min, lim.max), slider: [Math.min(lim.min, lim.max), Math.max(lim.min, lim.max)] as [number, number] } : angle ? { slider: [-180, 180] as [number, number] } : {})} />
                 );
-              }))}
+              })); })()}
             </Section>
           )}
 

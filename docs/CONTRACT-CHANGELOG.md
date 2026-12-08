@@ -125,3 +125,9 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 ## Dec 7 — spring chains (engine account)
 - `ModelObject.springs?: SpringChain[]` (`root`, `enabled`, `stiffness`, `droop`, `damping`, optional `radius`).
 - `PhysicsBake.springs` (local rotations of every chain bone per sample).
+
+## 2026-12-08 — CAD phase 3: gear, rack, screw and linear relations (check-in)
+- New `MateRelation` (`type`: `RelationType` = "gear" | "rack" | "screw" | "linear", sides `a`/`b` as `RelationSide` { `mate`, optional `dof` }, `ratio`, optional `reverse`, `offset`, `suppressed`), `RELATION_KINDS`, `relationDof()` and `relationFactor()`. The follower motion = factor · leader motion + offset; the keyed or driving side leads (A when both or neither are).
+- `AssemblyDoc.relations?`, `AssemblyDoc.sent.relations?` and `ModelObject.assembly.relations?` (a sent assembly's relations, so 3D objects move gears with their drivers).
+- `AssemblySolution.relations?` (status per relation) and `followed?` (mate → motion → relation that sets it); `dof` subtracts one per active relation.
+- `solveAssembly()`, `assemblyDof()` and `dragAssembly()` read `relations` (their input type now includes it as an optional field). With no relations, results are unchanged. With relations, mates in a relation join the mate tree before others, so a relation rarely runs through a loop-closing mate (that case is a "conflict").

@@ -1,6 +1,6 @@
 # UI half — status
 
-_Last updated 2026-12-07 (dragging mated parts in CAD assemblies)._
+_Last updated 2026-12-08 (gear, rack, screw and linear relations in CAD assemblies)._
 
 ## Done
 - **App shell:** Electron 33 window, native menus, single instance, `.apex` file association, crash recovery dialog, window-state memory, `apex-media://` range streaming for local 4K files, atomic saves, a native "Save changes?" prompt, autosave.
@@ -30,6 +30,7 @@ _Last updated 2026-12-07 (dragging mated parts in CAD assemblies)._
 - **CAD assemblies** (CAD workspace → + Assembly): instances of Part Studios joined by fastened, revolute and slider mates picked on faces, cylinders and edges; keyframed mate values with playback; exact multi-part STEP export; Send to 3D keeps the mates live, so joints animate on the scene timeline (Inspector → Mates). See docs/CAD.md.
 - **Linkages and more mates**: cylindrical, planar and ball mates; closed loops (four-bars, slider-cranks) solve live, with a Drive option for the mate you set; every motion keys in the CAD strip, the 3D Inspector and the dope sheet. Academy lesson "A moving linkage".
 - **Drag mated parts**: drag any mated part in the assembly view and its mates follow (loops stay closed, limits hold, keyed mates get a key at the playhead, one undo step).
+- **Mate relations**: Gear, Rack, Screw and Linear couple one mate's motion to another (ratio from the parts' sizes, direction worked out so gears mesh); key or drag either side, gear trains chain, limits hold through them, and they carry over to 3D.
 
 ## Engine (merged into main)
 Real decode/playback, compositor (WebGPU with copy and CPU fallbacks, and WebGL2), audio, export and 3D all come from `packages/engine`; see `packages/engine/STATUS.md`.

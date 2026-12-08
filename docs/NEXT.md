@@ -10,6 +10,7 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 - Labels must be sentence case, never all caps.
 
 ## Done
+- CAD phase 3, part 3 (Dec 8, check-in): mate relations. Gear, Rack, Screw and Linear buttons in the assembly toolbar (Shift+G for Gear) open a dialog to pick the driving and driven mates; ratio (teeth as 20:40 work), reverse / left-hand thread, phase or offset. New relations start from the parts' sizes across their axes (screws: ISO coarse pitch from the cylinder's Ø) with the direction found by nudging each mate (meshing gears turn opposite ways, a rack moves with the pinion's nearest edge). Whichever side is keyed or driving leads; gear trains chain; a rack's end stop holds the pinion back; relations work inside closed loops and through drags (drag the driven gear and its driver turns); each takes one DOF. Relations list with status, follows tags on driven mates, sent to 3D (`ModelObject.assembly.relations`; Inspector marks "(follows Gear 1)"). Contract: `MateRelation` and friends (see CONTRACT-CHANGELOG). Tests: contract relations.test.ts (12 cases incl. a keyed motor gearing a four-bar's crank through 720° on one branch), desktop relations.test.ts (suggested ratios and directions), engine scene-assembly (gear in a 3D scene), smoke step `asm7-relations`. Ask Apex article "Gears, racks and screws"; docs/CAD.md.
 - Dec 7 (engine account, live): with both feet planted, pulls stop where the body would lose balance (mass-weighted centre of mass over the feet), then the limb alone keeps reaching toward the target; no more tipping into a falling pose.
 - Dec 7 (engine account, live): bakes hand the thread back every ~12 ms (editing stays smooth while soft bodies bake) and the soft/flesh/chain inner loops are ~25–60% faster; dents never go deeper than the flesh depth; e2e-punch2: one Xbot's keyframed hand dents another Xbot's face (30 mm, the depth cap) and it recovers to 0.
 - Dec 7 (engine account, live): soft flesh and spring chains now ride ragdolls (bones posed from the bodies each step; own body parts never dent their flesh). Posing: a pulled forearm/hand/shin/foot stops at the character's own body (capsule vs capsule; shoulder/upper arm and thigh exempt since they're joined to it). Tests: flesh.test.ts (ragdoll case), e2e-collide (hand into own chest, free reach in front).
@@ -130,7 +131,6 @@ Owner: this repo is built by Claude for Charles. The editor list comes first, th
 
 ## Claims (avoid duplicate work)
 A live session and the 6-hourly check-ins both work from this queue. Before starting an item, add a line here with `CLAIMED <item> by <live session|check-in> <UTC time>`, then commit and push it at once. If an item is claimed and the claim is less than 8 hours old, skip to the next item. When an item is done, remove its claim.
-CLAIMED 6. CAD phase 3: gear/rack and screw relations by check-in 2026-12-08 02:43 UTC
 
 ## Next, in order
 Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style (Operator Drewski / TheRussianBadger Arma 3 videos).
@@ -139,7 +139,7 @@ Read docs/REFERENCE-STYLE.md first. It describes the target look and edit style 
    - keyframe every bone from the toes to the fingers: a bone tree, rotate gizmo on the selected bone, mirror and copy pose
    - a face/mouth system: morph targets/blend shapes, a jaw bone fallback, audio-driven lip-sync
    - expression presets for emotion on unmasked models
-6. CAD phase 3 (more mates, closed loops, the Academy lesson and dragging mated parts done, see Done). Left: subassemblies (an assembly inserted as an instance), gear/rack and screw relations between mates.
+6. CAD phase 3 (more mates, closed loops, the Academy lesson, dragging mated parts and gear/rack/screw relations done, see Done). Left: subassemblies (an assembly inserted as an instance, moving as one rigid group or with its own mates live); an Academy lesson or Show me for gears would be a good follow-up once gear-tooth sketch tools exist.
 7. Apex Academy follow-ups: a lesson on your own multicam footage once there's a sample with two cameras; more capstones (thermal/NVG look, 3D shot). v1 is done (see Done).
 5c. Badger-style compositing (from docs/research/badger-analysis.md, Dec 7): text behind the subject (matte from 3D character alpha or person segmentation on footage); sticker/glow outline around a subject with a tracked name label; "Screen" 3D prop that shows any image/clip (signs in hands, TVs, phones, whiteboards), attachable to a bone; list-card, GOOD/BAD NEWS split-card, strike-through and date-label templates; PIP-with-border preset; "pose per beat" (stepped whole-pose keys on markers).
 

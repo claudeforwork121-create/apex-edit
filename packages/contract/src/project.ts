@@ -429,6 +429,8 @@ export interface ModelObject extends SceneObjectBase {
     sourceId?: Id;
     instances: import("./assembly").AssemblyInstance[];
     mates: import("./assembly").AssemblyMate[];
+    /** Gear, rack, screw and linear relations between the mates (followers move with their leaders). */
+    relations?: import("./assembly").MateRelation[];
     nodes: Record<Id, string>;
     rest: Record<Id, import("./assembly").RigidPose>;
   };

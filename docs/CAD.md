@@ -60,12 +60,25 @@ Not yet: full solver for complex sketches, sketch trim/offset/splines, lofts, sw
   coupler point slides along its coupler curve to the curve's nearest point. Each pointer move starts from the last one's values
   (~1–2 ms a move for a four-bar or a 20-link chain, worst ~18 ms). Keyed mates get a key at the playhead; the whole drag is one undo
   step ("Drag mates"). Free groups still drag rigidly; Shift/Ctrl-click on a mated part only adds it to the selection.
-- Not yet: subassemblies, gear/rack and screw relations.
+- **Relations** (Gear, Rack, Screw, Linear in the toolbar; Shift+G for Gear): `AssemblyDoc.relations` couple one mate motion to
+  another, B = k · A + offset. Gear: revolute (or cylindrical) turns drive turns at `ratio` (driven turns per driving turn; the field
+  takes "20:40" as teeth). Rack: a turn drives a slide by `ratio` mm per turn (π × pitch diameter). Screw: a cylindrical mate's turn
+  drives its own slide by the lead (right-handed; Reverse = left-hand). Linear: slide drives slide. Whichever side is keyed or
+  driving leads, so keying the driven gear makes it the driver. New relations start with the ratio from the parts' sizes across their
+  axes (screws: ISO coarse pitch from the cylinder's Ø) and the direction found by nudging each mate and comparing the parts' world
+  motion (meshing gears turn opposite ways; a rack moves with the pinion's edge nearest it). Chains (gear trains) solve leaders
+  first; a motion follows at most one relation and circles of relations are conflicts. A follower's limits hold by holding back the
+  head of its chain. In a loop, a follower moves with its leader inside the loop solve when the leader is on the loop, otherwise it
+  acts as a fixed driver; relation leaders aren't wrapped to ±180° (a turn of a 1:3 gear isn't a full turn of the other). Mates in
+  relations join the mate tree first so a relation rarely runs through a loop-closing mate (that's a conflict). Dragging a driven
+  gear turns its driver (`dragAssembly` moves the head of the chain). Each relation takes one degree of freedom. Sent assemblies
+  carry their relations (`ModelObject.assembly.relations`); the 3D Inspector marks driven motions "(follows Gear 1)".
+- Not yet: subassemblies (an assembly inserted as an instance).
 
 ## Shortcuts
 Part: Shift+S sketch · Shift+E extrude · Shift+W revolve · Shift+F fillet · Shift+C chamfer · Shift+L shell · Shift+H hole · Shift+P pattern · F fit · Shift+7 iso · Esc · Enter applies a dialog.
 Sketch: L line · R rectangle · C circle · A arc · P point · D dimension · Q construction · H V I E T B M F constraints on the selection · Delete · N normal to sketch · Enter done.
-Assembly: I insert · Shift+F fastened · Shift+R revolute · Shift+D slider · Shift+C cylindrical · Shift+P planar · Shift+B ball · Space play · Delete · F fit · Esc · Enter applies the mate.
+Assembly: I insert · Shift+F fastened · Shift+R revolute · Shift+D slider · Shift+C cylindrical · Shift+P planar · Shift+B ball · Shift+G gear relation · Space play · Delete · F fit · Esc · Enter applies the mate.
 View: right-drag orbit, middle-drag pan, wheel zoom.
 
 ## Verification
@@ -84,5 +97,12 @@ View: right-drag orbit, middle-drag pan, wheel zoom.
   1 DOF, Drive + 90° in the dialog, the closing mate's hint, keys to 450°, 41 frames all closed with smooth motion, playback, and
   the ball/cylindrical/planar dialogs. `asm6-drag-mates` grabs the coupler's middle and drags it: the crank turns, the loop stays
   closed, one undo restores it, a drag on the keyed crank adds a key at the playhead, and the fixed base doesn't move.
+- `packages/contract/test/relations.test.ts`: gear ratio and rolling pitch circles, keyed driven side leads, phase offset, gear trains
+  (a relation written backwards turns round), circles and double-keyed conflicts, invalid relations, rack travel per turn, rack end
+  stop holding the pinion (and a conflict when limits can't agree), screw lead (right/left-hand), linear, a four-bar's free rocker
+  leading an outside gear, a keyed motor gearing the crank through a full 720° on one branch, non-whole ratios kept unwrapped, and
+  dragging the driven gear (only the driver's value is written). `apps/desktop/test/relations.test.ts`: suggested ratios and
+  directions (gears with same/opposite axes, rack on either slide direction, screw pitch). `scene-assembly.test.ts`: a sent gear
+  relation turns the driven part in the 3D scene. Smoke step `asm7-relations`: gear and rack relations through the dialog.
 - Academy lesson "A moving linkage" (`cad-linkage`): every step's Show me passes in `test/smoke/academy.json`.
 - In-app UI flows: `apps/desktop/test/smoke/cad-part.json` and `cad-part-2.json` (run with `APEX_SMOKE=<dir> APEX_SMOKE_SCRIPT=<file> xvfb-run -a electron .`). They draw and dimension sketches with real pointer and key events, build features through the dialogs and check volumes against closed-form values and the STEP read-back.

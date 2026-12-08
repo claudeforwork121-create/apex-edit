@@ -4,9 +4,9 @@
  * the part's own space (mm) on the kernel's mesh data, so it's pure and unit-tested.
  */
 import {
-  anyPerp, constant, evaluate, FLICKS_PER_SECOND, MATE_DOFS, solveAssembly, transformPoint,
+  anyPerp, composePose, connectorPose, constant, evaluate, FLICKS_PER_SECOND, invertPose, MATE_DOFS, quatConj, quatMul, relationDof, rotateVec, solveAssembly, transformPoint,
   type Animatable, type AssemblyDoc, type AssemblyInstance, type AssemblyMate, type CadMeshBody, type Flicks, type Id, type Keyframe,
-  type MateConnector, type MateDof, type MateType, type PartDoc, type RigidPose, type Vec3,
+  type MateConnector, type MateDof, type MateRelation, type MateType, type PartDoc, type RelationType, type RigidPose, type Vec3,
 } from "@apex/contract";
 import { uid } from "./cad-model";
 
@@ -163,6 +163,108 @@ export function settleLoops(asm: AssemblyDoc): void {
       if (d === MATE_DOFS[m.type][0]) m.value = { value: nv }; else (m.dofs ??= {})[d] = { value: nv };
     }
   }
+}
+
+/* ---------------- relations ---------------- */
+
+export const RELATION_TYPES: RelationType[] = ["gear", "rack", "screw", "linear"];
+export const RELATION_NAMES: Record<RelationType, string> = { gear: "Gear", rack: "Rack and pinion", screw: "Screw", linear: "Linear" };
+/** Mates that can be side `side` of a relation of this type (screws need a cylindrical mate). */
+export function relationMates(asm: Pick<AssemblyDoc, "mates">, type: RelationType, side: "a" | "b"): AssemblyMate[] {
+  return asm.mates.filter((m) => !m.suppressed && (type !== "screw" || m.type === "cylindrical") && !!relationDof({ type, a: { mate: m.id }, b: { mate: m.id } }, side, m.type));
+}
+
+/** ISO metric coarse thread pitch (mm) by nominal diameter: the lead a screw relation starts with. */
+const ISO_COARSE: [number, number][] = [[1.6, 0.35], [2, 0.4], [2.5, 0.45], [3, 0.5], [4, 0.7], [5, 0.8], [6, 1], [8, 1.25], [10, 1.5], [12, 1.75], [14, 2], [16, 2], [20, 2.5], [24, 3], [30, 3.5], [36, 4]];
+export function coarsePitch(diameter: number): number {
+  let best = ISO_COARSE[0]!; for (const e of ISO_COARSE) if (Math.abs(e[0] - diameter) < Math.abs(best[0] - diameter)) best = e;
+  return best[1];
+}
+/** Diameter in a connector label ("Cylinder Ø8"), if any. */
+export const labelDiameter = (c: MateConnector) => { const m = /Ø([\d.]+)/.exec(c.label ?? ""); return m ? Number(m[1]) : null; };
+
+/** The side of a mate that moves when its value changes: the instance that isn't fixed (B when neither is). */
+export function movingSide(asm: Pick<AssemblyDoc, "instances">, m: AssemblyMate): "a" | "b" {
+  const fixed = (id: Id) => !!asm.instances.find((i) => i.id === id)?.fixed;
+  return fixed(m.b.instance) && !fixed(m.a.instance) ? "a" : "b";
+}
+
+type Bodies = (instanceId: Id) => Pick<CadMeshBody, "bbox">[] | null;
+
+/** Size of a part across a mate's axis (mm): its outer diameter for a gear, from the part's box in the connector's frame. */
+export function sizeAcross(asm: AssemblyDoc, m: AssemblyMate, bodies: Bodies): number | null {
+  const side = movingSide(asm, m); const s = m[side];
+  const list = bodies(s.instance); if (!list?.length) return null;
+  const frame = invertPose(connectorPose(s.connector));
+  let lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const b of list) for (let k = 0; k < 8; k++) {
+    const c = transformPoint(frame, [k & 1 ? b.bbox.max[0] : b.bbox.min[0], k & 2 ? b.bbox.max[1] : b.bbox.min[1], k & 4 ? b.bbox.max[2] : b.bbox.min[2]]);
+    lo = [Math.min(lo[0], c[0]), Math.min(lo[1], c[1]), Math.min(lo[2], c[2])]; hi = [Math.max(hi[0], c[0]), Math.max(hi[1], c[1]), Math.max(hi[2], c[2])];
+  }
+  const d = Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+  return d > 1e-6 && Number.isFinite(d) ? d : null;
+}
+
+/** How a mate's moving part turns (world rotation vector, radians per degree) or slides (mm per mm) when one motion goes up. */
+function motionRate(asm: AssemblyDoc, m: AssemblyMate, d: MateDof, t: Flicks): { w: Vec3; v: Vec3; at: RigidPose } | null {
+  if (MATE_DOFS[m.type][0] !== d) return null;
+  const plain = { ...asm, relations: [] };
+  const s0 = solveAssembly(plain, t); const v0 = s0.dofValues?.[m.id]?.[d] ?? 0;
+  const s1 = solveAssembly(plain, t, { [m.id]: { value: v0 + 1 } });
+  const id = m[movingSide(asm, m)].instance; const p0 = s0.poses[id], p1 = s1.poses[id];
+  if (!p0 || !p1) return null;
+  const dq = quatMul(p1.q, quatConj(p0.q)); const sgn = dq[3] < 0 ? -2 : 2;
+  const frame = composePose(p0, connectorPose(m[movingSide(asm, m)].connector));
+  return { w: [dq[0] * sgn, dq[1] * sgn, dq[2] * sgn], v: [p1.p[0] - p0.p[0], p1.p[1] - p0.p[1], p1.p[2] - p0.p[2]], at: frame };
+}
+
+/**
+ * Starting values for a new relation between two mates: the ratio from the parts' sizes across
+ * their axes (gear: driving size ÷ driven size; rack: π × the pinion's size; screw: the ISO coarse
+ * pitch for the cylinder's diameter), and the direction that makes meshing gears turn opposite
+ * ways and a rack move with the pinion's edge nearest it.
+ */
+export function suggestRelation(asm: AssemblyDoc, type: RelationType, aId: Id, bId: Id, bodies: Bodies, t: Flicks = 0): { ratio: number; reverse: boolean } {
+  const a = asm.mates.find((m) => m.id === aId), b = asm.mates.find((m) => m.id === bId);
+  if (!a || !b) return { ratio: 1, reverse: false };
+  const r = { type, a: { mate: aId }, b: { mate: bId } };
+  const da = relationDof(r, "a", a.type), db = relationDof(r, "b", b.type);
+  if (type === "screw") {
+    const dia = labelDiameter(a.a.connector) ?? labelDiameter(a.b.connector);
+    return { ratio: dia ? coarsePitch(dia) : 1, reverse: false };
+  }
+  if (type === "linear" || !da || !db) return { ratio: 1, reverse: false };
+  const sa = sizeAcross(asm, a, bodies);
+  const ra = motionRate(asm, a, da, t), rb = motionRate(asm, b, db, t);
+  const dot = (x: Vec3, y: Vec3) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  if (type === "gear") {
+    const sb = sizeAcross(asm, b, bodies);
+    const ratio = sa && sb ? sa / sb : 1;
+    return { ratio: round4(ratio), reverse: ra && rb ? dot(ra.w, rb.w) > 0 : true };
+  }
+  // Rack: the pinion's edge nearest the rack moves at ω × (rack − pinion axis).
+  const ratio = sa ? Math.PI * sa : 100;
+  if (!ra || !rb) return { ratio: round4(ratio), reverse: false };
+  const rackId = b[movingSide(asm, b)].instance;
+  const box = bodies(rackId)?.[0]?.bbox; const sol = solveAssembly({ ...asm, relations: [] }, t);
+  const centre = box ? transformPoint(sol.poses[rackId]!, [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2]) : sol.poses[rackId]!.p;
+  const axis = rotateVec(ra.at.q, [0, 0, 1]); const rel: Vec3 = [centre[0] - ra.at.p[0], centre[1] - ra.at.p[1], centre[2] - ra.at.p[2]];
+  const along = dot(rel, axis); const off: Vec3 = [rel[0] - axis[0] * along, rel[1] - axis[1] * along, rel[2] - axis[2] * along];
+  const w = ra.w; const edge: Vec3 = [w[1] * off[2] - w[2] * off[1], w[2] * off[0] - w[0] * off[2], w[0] * off[1] - w[1] * off[0]];
+  return { ratio: round4(ratio), reverse: dot(edge, rb.v) < 0 };
+}
+const round4 = (v: number) => Math.round(v * 1e4) / 1e4;
+
+export function newRelation(asm: Pick<AssemblyDoc, "relations">, type: RelationType, a: Id, b: Id, ratio = 1, reverse = false): MateRelation {
+  const n = (asm.relations ?? []).filter((r) => r.type === type).length + 1;
+  return { id: uid("rel"), name: `${RELATION_NAMES[type]} ${n}`, type, a: { mate: a }, b: { mate: type === "screw" ? a : b }, ratio, ...(reverse ? { reverse } : {}) };
+}
+/** Drop relations that point at mates no longer in the assembly. */
+export function pruneRelations(asm: AssemblyDoc): void {
+  if (!asm.relations) return;
+  const ids = new Set(asm.mates.map((m) => m.id));
+  asm.relations = asm.relations.filter((r) => ids.has(r.a.mate) && ids.has(r.b.mate));
+  if (!asm.relations.length) delete asm.relations;
 }
 
 /* ---------------- connector inference ---------------- */
