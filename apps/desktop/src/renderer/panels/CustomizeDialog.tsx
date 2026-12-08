@@ -1,7 +1,7 @@
 /** View → Customize…: look of the app, the 3D viewer, where each section is, and saved layouts. */
 import { useState } from "react";
 import { Modal } from "../ui/common";
-import { BUILTIN_LAYOUTS, DEFAULT_UI, DEFAULT_VIEWER, SECTIONS, useLayout, type SectionMode, type Theme } from "../state/layout";
+import { BUILTIN_LAYOUTS, DEFAULT_UI, DEFAULT_VIEWER, SECTIONS, useLayout, VIEWPORT_SECTIONS, type SectionMode, type Theme } from "../state/layout";
 import { applyLayoutNamed, openSection } from "../ui/sections";
 import { useEditor } from "../state/store";
 
@@ -48,9 +48,18 @@ export function CustomizeDialog() {
 
         <h4>Sections</h4>
         <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Right-click any section's title bar for the same options. Minimized sections sit as tabs along the bottom.</div>
-        {SECTIONS.map((s) => row(`${s.title}`, <select className="input" data-testid={`cust-mode-${s.id}`} value={L.sections[s.id].mode} onChange={(e) => { const m = e.target.value as SectionMode; if (m === "docked") openSection(s.id); else L.setMode(s.id, m); }}>
-          {MODES.map(([m, t]) => <option key={m} value={m}>{t}</option>)}
-        </select>, `Shown in: ${s.where}`))}
+        {SECTIONS.map((s) => {
+          const cur = L.sections[s.id].mode === "popped" && L.sections[s.id].clean ? "clean" : L.sections[s.id].mode;
+          return row(`${s.title}`, <select className="input" data-testid={`cust-mode-${s.id}`} value={cur} onChange={(e) => {
+            const m = e.target.value;
+            if (m === "clean") { L.setClean(s.id, true); L.setMode(s.id, "popped"); return; }
+            if (m === "popped") L.setClean(s.id, false);
+            if (m === "docked") openSection(s.id); else L.setMode(s.id, m as SectionMode);
+          }}>
+            {MODES.map(([m, t]) => <option key={m} value={m}>{t}</option>)}
+            {VIEWPORT_SECTIONS.includes(s.id) && <option value="clean">Own window, viewport only</option>}
+          </select>, `Shown in: ${s.where}`);
+        })}
 
         <h4>Layouts</h4>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>

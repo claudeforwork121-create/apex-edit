@@ -62,6 +62,7 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
   const selectedObjects = useEditor((s) => s.selectedObjects);
   const selectedKeys = useEditor((s) => s.selectedKeyframes);
   const sceneTime = useEditor((s) => s.sceneTime);
+  const wheelAcc = useRef(0);
   const fps = useEditor((s) => activeSequence(s).settings.fps);
   const [focusChannel, setFocusChannel] = useState<string | null>(null);
   const [wrapRef, size] = useElementSize<HTMLDivElement>();
@@ -367,7 +368,24 @@ export function AnimationEditor({ scene }: { scene: Scene3D }) {
           onWheel={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const x = e.clientX - r.left;
-            if (e.ctrlKey || mode === "dope") {
+            // Scroll (wheel or two-finger swipe, up/down or sideways) steps the time a frame at a
+            // time; Shift steps 10 frames. Ctrl/Cmd+scroll or pinch zooms; Alt+scroll zooms values.
+            if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+              const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+              const px = e.deltaMode === 1 ? d * 40 : e.deltaMode === 2 ? d * 400 : d;
+              const notch = Math.abs(px) >= 50 && Number.isInteger(px); // mouse wheel click
+              wheelAcc.current += notch ? Math.sign(px) : px / 18;
+              const steps = Math.trunc(wheelAcc.current); if (!steps) return;
+              wheelAcc.current -= steps;
+              const st = useEditor.getState(); const f = frameDuration(fps);
+              const t = snapToFrame(st.sceneTime + steps * (e.shiftKey ? 10 : 1) * f, fps);
+              st.set({ sceneTime: Math.max(0, Math.min(scene.duration, t)) });
+              // Keep the playhead in view.
+              const px2 = tToX(t); const w = r.width;
+              if (px2 < 20 || px2 > w - 20) setView({ ...view, t0: t / FLICKS_PER_SECOND - (w * 0.5) / view.pps });
+              return;
+            }
+            if (e.ctrlKey || e.metaKey || mode === "dope") {
               const tAt = x / view.pps + view.t0; const pps = Math.max(5, Math.min(5000, view.pps * Math.exp(-e.deltaY * 0.002)));
               setView({ ...view, pps, t0: tAt - x / pps });
             } else {

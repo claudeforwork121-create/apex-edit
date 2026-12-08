@@ -8,7 +8,9 @@ import { create } from "zustand";
 export type SectionId = "media" | "scopes" | "monitor" | "inspector" | "timeline" | "sceneMedia" | "scene" | "cad";
 export type SectionMode = "docked" | "minimized" | "closed" | "popped";
 export interface Bounds { x: number; y: number; w: number; h: number }
-export interface SectionState { mode: SectionMode; bounds?: Bounds }
+export interface SectionState { mode: SectionMode; bounds?: Bounds; /** Pop-out shows only the picture (3D viewport or monitor), no UI. */ clean?: boolean }
+/** Sections that have a picture worth popping out on its own. */
+export const VIEWPORT_SECTIONS: SectionId[] = ["scene", "monitor"];
 
 export const SECTIONS: { id: SectionId; title: string; where: string }[] = [
   { id: "media", title: "Media", where: "Edit" },
@@ -49,6 +51,7 @@ interface LayoutState {
   customizeOpen: boolean;
   setMode: (id: SectionId, mode: SectionMode) => void;
   setBounds: (id: SectionId, b: Bounds) => void;
+  setClean: (id: SectionId, clean: boolean) => void;
   setUi: (p: Partial<UiPrefs>) => void;
   setViewer: (p: Partial<ViewerPrefs>) => void;
   saveLayout: (name: string, workspace?: string) => void;
@@ -71,6 +74,7 @@ export const useLayout = create<LayoutState>()((set, get) => ({
   rev: 0,
   customizeOpen: false,
   setMode: (id, mode) => set({ sections: { ...get().sections, [id]: { ...get().sections[id], mode } } }),
+  setClean: (id, clean) => set({ sections: { ...get().sections, [id]: { ...get().sections[id], clean } } }),
   setBounds: (id, b) => set({ sections: { ...get().sections, [id]: { ...get().sections[id], bounds: b } } }),
   setUi: (p) => set({ ui: { ...get().ui, ...p } }),
   setViewer: (p) => set({ viewer: { ...get().viewer, ...p } }),

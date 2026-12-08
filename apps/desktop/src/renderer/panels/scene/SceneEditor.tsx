@@ -327,7 +327,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
   const cams = scene.objects.filter((o) => o.kind === "camera");
   return (
     <div className="panel" style={{ position: "relative" }}>
-      <div ref={wrapRef} className="monitor-canvas-wrap"
+      <div ref={wrapRef} className="monitor-canvas-wrap" data-viewport="scene"
         onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-apex-media")) e.preventDefault(); }}
         onDrop={(e) => {
           const ids = JSON.parse(e.dataTransfer.getData("application/x-apex-media") || "[]") as string[];

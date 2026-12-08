@@ -667,3 +667,13 @@ html[data-density="roomy"] body { font-size: 13px; }
 html[data-density="roomy"] .btn { padding-top: 5px; padding-bottom: 5px; }
 html[data-density="roomy"] .section-bar { height: 24px; }
 html[data-density="roomy"] .panel-head { height: 34px; flex-basis: 34px; }
+
+/* Viewport-only pop-outs: the picture fills the window, no UI. */
+.popout-root.clean > .section-bar { display: none; }
+.popout-root.clean [data-viewport] { position: fixed; inset: 0; z-index: 1000; }
+.popout-root.clean [data-viewport] > :not(canvas) { display: none !important; }
+.clean-controls { display: none; }
+.popout-root.clean .clean-controls { display: flex; position: fixed; top: 10px; right: 10px; z-index: 1001; gap: 6px; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.popout-root.clean.pointer-active .clean-controls { opacity: 1; pointer-events: auto; }
+.clean-controls button { background: rgba(0, 0, 0, 0.6); color: #fff; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 6px; padding: 4px 10px; font-size: 11px; cursor: pointer; }
+.clean-controls button:hover { background: rgba(0, 0, 0, 0.85); border-color: var(--accent); }

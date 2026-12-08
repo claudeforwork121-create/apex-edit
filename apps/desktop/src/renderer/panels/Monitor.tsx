@@ -45,7 +45,7 @@ function ProgramView({ visible }: { visible: boolean }) {
   const target = rationalToNumber(seqSettings.fps);
 
   return (
-    <div ref={wrapRef} className="monitor-canvas-wrap" style={{ display: visible ? "block" : "none" }}
+    <div ref={wrapRef} className="monitor-canvas-wrap" data-viewport="program" style={{ display: visible ? "block" : "none" }}
       onDoubleClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void wrapRef.current?.requestFullscreen(); }}
       onContextMenu={(e) => { e.preventDefault(); setSafe((v) => !v); }}>
       <canvas ref={canvasRef} />
@@ -133,7 +133,7 @@ function SourceView({ visible }: { visible: boolean }) {
 
   return (
     <div style={{ display: visible ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <div ref={wrapRef} className="monitor-canvas-wrap">
+      <div ref={wrapRef} className="monitor-canvas-wrap" data-viewport="source">
         <canvas ref={canvasRef} />
         {!asset && <div className="empty-state" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>Double-click a clip in the Media panel to preview it here.</div>}
       </div>

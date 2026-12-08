@@ -6,7 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { applyLook, BUILTIN_LAYOUTS, SECTIONS, sectionTitle, useLayout, type SectionId } from "../state/layout";
+import { applyLook, BUILTIN_LAYOUTS, SECTIONS, sectionTitle, useLayout, VIEWPORT_SECTIONS, type SectionId } from "../state/layout";
 import { showContextMenu, type MenuItem } from "./common";
 import { useEditor } from "../state/store";
 
@@ -43,7 +43,10 @@ export function sectionMenu(id: SectionId): MenuItem[] {
   const L = useLayout.getState(); const mode = L.sections[id].mode;
   const items: MenuItem[] = [
     { label: `${sectionTitle(id)}`, disabled: true },
-    mode === "popped" ? { label: "Dock back", onClick: () => L.setMode(id, "docked") } : { label: "Pop out into a window", onClick: () => L.setMode(id, "popped") },
+    mode === "popped" ? { label: "Dock back", onClick: () => L.setMode(id, "docked") } : { label: "Pop out into a window", onClick: () => { L.setClean(id, false); L.setMode(id, "popped"); } },
+    ...(VIEWPORT_SECTIONS.includes(id) ? [mode === "popped"
+      ? { label: L.sections[id].clean ? "Show the UI in its window" : "Viewport only (hide the UI)", onClick: () => L.setClean(id, !L.sections[id].clean) }
+      : { label: `Pop out ${id === "scene" ? "the 3D viewport" : "the picture"} only (no UI)`, onClick: () => { L.setClean(id, true); L.setMode(id, "popped"); } }] : []),
     { label: "Minimize", disabled: mode === "minimized", onClick: () => L.setMode(id, "minimized") },
     { label: "Close", onClick: () => L.setMode(id, "closed") },
     { separator: true },
@@ -137,6 +140,7 @@ function PortalInto({ id, children }: { id: SectionId; children: ReactNode }) { 
 /* ---------------- pop-out windows ---------------- */
 
 const popouts = new Map<SectionId, Window>();
+let popSeq = 0;
 // For tests: the document of a section's pop-out window, if it's open.
 if (typeof window !== "undefined") (window as unknown as { __apexPopoutDoc?: (id: SectionId) => Document | null }).__apexPopoutDoc = (id) => { const w = popouts.get(id); return w && !w.closed ? w.document : null; };
 let quitting = false;
@@ -152,13 +156,14 @@ export function Popouts() {
     for (const [id, w] of [...popouts]) if (!popped.includes(id)) closeWindow(id, w);
   }, [popped.join(",")]);
   useEffect(() => { for (const w of popouts.values()) applyLook(w.document, ui); }, [ui]);
+  useEffect(() => { for (const [id, w] of popouts) w.document.querySelector(".popout-root")?.classList.toggle("clean", !!sections[id].clean); }, [sections]);
   return null;
 }
 
 function openWindow(id: SectionId): void {
   const L = useLayout.getState(); const b = L.sections[id].bounds;
   const feat = b ? `left=${b.x},top=${b.y},width=${b.w},height=${b.h}` : "width=900,height=640";
-  const w = window.open("about:blank", `apex-section-${id}`, feat);
+  const w = window.open("about:blank", `apex-section-${id}-${++popSeq}`, feat);
   if (!w) { L.setMode(id, "docked"); useEditor.getState().toast("warning", "Couldn't open a window", `${sectionTitle(id)} stays docked.`); return; }
   popouts.set(id, w);
   const doc = w.document;
@@ -181,6 +186,19 @@ function openWindow(id: SectionId): void {
   });
   bar.addEventListener("contextmenu", (e) => showContextMenu(e, sectionMenu(id)));
   const body = doc.createElement("div"); body.className = "section-body"; root.append(bar, body);
+  // Viewport-only windows: no UI, just the picture filling the window. Controls fade in when the pointer moves.
+  root.classList.toggle("clean", !!L.sections[id].clean);
+  const ctl = doc.createElement("div"); ctl.className = "clean-controls";
+  ctl.innerHTML = `<button data-act="ui" title="Show the UI">Show UI</button><button data-act="full" title="Full screen (Esc leaves)">Full screen</button><button data-act="dock" title="Dock back into the main window">Dock back</button>`;
+  ctl.addEventListener("click", (e) => {
+    const act = (e.target as HTMLElement).closest("button")?.dataset.act;
+    if (act === "ui") useLayout.getState().setClean(id, false);
+    if (act === "dock") useLayout.getState().setMode(id, "docked");
+    if (act === "full") { if (doc.fullscreenElement) void doc.exitFullscreen(); else void doc.documentElement.requestFullscreen(); }
+  });
+  root.appendChild(ctl);
+  let hideT = 0;
+  doc.addEventListener("pointermove", () => { root.classList.add("pointer-active"); w.clearTimeout(hideT); hideT = w.setTimeout(() => root.classList.remove("pointer-active"), 1800); });
   place(id, body);
   forwardEvents(w);
   // Remember where the window is, for next time.
@@ -190,9 +208,11 @@ function openWindow(id: SectionId): void {
     window.clearInterval(t);
     // Bring the element home before its window's document goes away.
     if (sectionHost(id).ownerDocument === doc) place(id, null);
+    // A newer window for this section may already be open (docked and popped again quickly).
+    if (popouts.get(id) !== w) return;
     popouts.delete(id);
     // Closed by the user (not by quitting or docking): dock it back where it was.
-    window.setTimeout(() => { if (!quitting && useLayout.getState().sections[id].mode === "popped") useLayout.getState().setMode(id, "docked"); }, 250);
+    window.setTimeout(() => { if (!quitting && !popouts.has(id) && useLayout.getState().sections[id].mode === "popped") useLayout.getState().setMode(id, "docked"); }, 250);
   });
 }
 function closeWindow(id: SectionId, w: Window): void {

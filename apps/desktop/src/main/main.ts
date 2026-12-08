@@ -164,7 +164,7 @@ function createWindow(settings: Settings) {
   // Links open in the real browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
     // Pop-out sections: a blank same-origin window the renderer fills with the section.
-    if (url === "about:blank" && /^apex-section-[a-zA-Z]+$/.test(frameName)) {
+    if (url === "about:blank" && /^apex-section-[a-zA-Z]+-\d+$/.test(frameName)) {
       return { action: "allow", overrideBrowserWindowOptions: { minWidth: 320, minHeight: 220, backgroundColor: "#111111", autoHideMenuBar: true, title: APP_NAME } };
     }
     if (/^https?:/.test(url)) void shell.openExternal(url);
