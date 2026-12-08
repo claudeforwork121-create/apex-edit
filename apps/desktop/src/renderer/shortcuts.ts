@@ -78,7 +78,20 @@ export function installShortcuts(): () => void {
     if (cmd) { e.preventDefault(); run(cmd); }
   };
   window.addEventListener("keydown", onKey);
-  return () => window.removeEventListener("keydown", onKey);
+  // macOS: the app menu has custom Edit items, so Cmd+V/C/X/A/Z don't reach text fields on
+  // their own. Run them natively for whatever field has focus (capture phase, before panels).
+  const MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+  const EDIT: Record<string, "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll"> = { v: "paste", c: "copy", x: "cut", a: "selectAll", z: "undo" };
+  const onEditKey = (e: KeyboardEvent) => {
+    if (!MAC || !e.metaKey || e.ctrlKey || e.altKey || !isTyping(e.target)) return;
+    const k = e.key.toLowerCase(); let op = EDIT[k]; if (!op) return;
+    if (k === "z" && e.shiftKey) op = "redo";
+    const nativeEdit = (window as unknown as { apex?: { nativeEdit?: (o: typeof op) => void } }).apex?.nativeEdit;
+    if (!nativeEdit) return;
+    e.preventDefault(); e.stopPropagation(); nativeEdit(op);
+  };
+  window.addEventListener("keydown", onEditKey, { capture: true });
+  return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keydown", onEditKey, { capture: true }); };
 }
 
 /** Human-readable shortcut for a command (first match). */

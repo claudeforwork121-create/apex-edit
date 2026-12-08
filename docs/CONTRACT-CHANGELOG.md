@@ -144,3 +144,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - New `@apex/contract` exports `mapHumanoid`, `normBone`, `Role` (moved from engine physics/humanoid.ts, which re-exports them). `normBone` now strips Maya/Sketchfab joint tags ("L_Thigh_Jnt_16" → "lthigh").
 - Scene viewport (optional): `highlightBone(objectId, bone)` — magenta joint, ring and bone rod while a bone list row is hovered.
 - 3D view mouse: right-drag orbits (Shift/Ctrl pans), middle-drag pans, right click without dragging opens the menu (matches the CAD views).
+
+## Dec 8 — native edit keys on macOS (engine account)
+- `ApexBridge.nativeEdit?(op)` (optional): runs undo/redo/cut/copy/paste/selectAll in the focused field via main (`apex:native-edit`). Cmd+V etc. in text fields on macOS.

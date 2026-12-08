@@ -61,6 +61,7 @@ const bridge: ApexBridge = {
   setSetting: (key, value) => ipcRenderer.invoke("apex:setting-set", key, value),
   setTitle: (t) => ipcRenderer.send("apex:set-title", t),
   setDocumentEdited: (e) => ipcRenderer.send("apex:set-edited", e),
+  nativeEdit: (op) => ipcRenderer.send("apex:native-edit", op),
   onCloseRequest: (cb) => { closeHandler = cb; },
   askSaveChanges: (name) => ipcRenderer.invoke("apex:ask-save", name),
   onMenuCommand: (cb) => {

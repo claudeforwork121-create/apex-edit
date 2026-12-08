@@ -91,6 +91,8 @@ export interface ApexBridge {
 
   setTitle(title: string): void;
   setDocumentEdited(edited: boolean): void;
+  /** macOS: run a text-editing command (Cmd+V etc.) in the focused field; the app's custom menu doesn't. */
+  nativeEdit?(op: "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll"): void;
   /** Main process asks the renderer whether it may close (unsaved changes). */
   onCloseRequest(cb: () => Promise<boolean>): void;
   /** Native "Save changes?" box. */

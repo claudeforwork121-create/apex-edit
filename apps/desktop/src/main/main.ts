@@ -424,6 +424,11 @@ function registerIpc(settings: Settings) {
     return (["save", "discard", "cancel"] as const)[r.response] ?? "cancel";
   });
   ipcMain.on("apex:set-title", (_e, title: string) => mainWindow?.setTitle(String(title)));
+  ipcMain.on("apex:native-edit", (e, op: string) => {
+    const wc = e.sender;
+    if (op === "undo") wc.undo(); else if (op === "redo") wc.redo(); else if (op === "cut") wc.cut();
+    else if (op === "copy") wc.copy(); else if (op === "paste") wc.paste(); else if (op === "selectAll") wc.selectAll();
+  });
   ipcMain.on("apex:set-edited", (_e, edited: boolean) => mainWindow?.setDocumentEdited(Boolean(edited)));
   ipcMain.on("apex:close-response", (_e, ok: boolean) => {
     if (ok) { allowClose = true; mainWindow?.close(); }
