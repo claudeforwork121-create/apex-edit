@@ -222,6 +222,7 @@ function Viewport({ scene }: { scene: Scene3D }) {
     if (!ready) return;
     vp.current?.setThrowMode?.(brush.throwId && scene.objects.some((o) => o.id === brush.throwId && o.kind === "model" && (!!o.softBody?.enabled || !!o.rigidBody || !!o.ragdoll?.enabled)) ? brush.throwId : null);
   }, [ready, brush.throwId, scene.objects]);
+  useEffect(() => { if (ready) vp.current?.setGhosts?.(posing.ghosts); }, [ready, posing.ghosts]);
   useEffect(() => { if (ready) vp.current?.setIkOptions?.({ pinFeet: posing.pinFeet, limits: posing.limits, pins: (posing.objectId && posing.pins[posing.objectId]) || {}, helpers: posing.helpers }); }, [ready, posing.pinFeet, posing.limits, posing.pins, posing.objectId, posing.helpers]);
   useEffect(() => { if (ready) vp.current?.setShading(shading); }, [ready, shading]);
   useEffect(() => { if (ready) vp.current?.setGrid(grid); }, [ready, grid]);
@@ -252,6 +253,17 @@ function Viewport({ scene }: { scene: Scene3D }) {
     // X / Y / Z pick the axis that scroll and the arrow keys rotate around.
     if (hasSel && (combo === "x" || combo === "y" || combo === "z")) { setRotAxis(vp.current, combo); return true; }
     if (combo === "x" || combo === "shift+x") { setSpace((s) => (s === "world" ? "local" : "world")); return true; }
+    // [ and ]: jump to the previous / next keyframe of the selected model (or any animated object).
+    if (combo === "[" || combo === "]") {
+      const st = useEditor.getState(); const sc = editingScene(st); if (!sc) return false;
+      const ids = new Set([...(usePosing.getState().objectId ? [usePosing.getState().objectId!] : []), ...st.selectedObjects]);
+      const times = new Set<number>(); const visit = (v: unknown) => { if (!v || typeof v !== "object") return; const a = v as { keyframes?: { t: number }[] }; if (Array.isArray(a.keyframes)) a.keyframes.forEach((k) => times.add(k.t)); for (const x of Object.values(v as Record<string, unknown>)) if (x && typeof x === "object") visit(x); };
+      for (const o of sc.objects) if (!ids.size || ids.has(o.id)) visit(o);
+      const ts = [...times].sort((a, b) => a - b); const now = st.sceneTime;
+      const t = combo === "[" ? [...ts].reverse().find((x) => x < now - 1) : ts.find((x) => x > now + 1);
+      if (t !== undefined) st.set({ sceneTime: t });
+      return true;
+    }
     if (combo === "escape" && hasSel) { usePosing.getState().set({ bone: null }); useEditor.setState({ selectedObjects: [] }); return true; }
     // Arrow keys nudge-rotate the selection: 0.5° steps; Shift = 5° and speeds up while held.
     const arrow = /^(shift\+)?arrow(left|right|up|down)$/.exec(combo);

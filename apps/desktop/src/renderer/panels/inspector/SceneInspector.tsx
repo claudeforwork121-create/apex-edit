@@ -4,7 +4,7 @@ import { secondsToFlicks, flicksToSeconds, constant, evaluate, isAngleDof, MATE_
 const MATE_DOF_NAMES: Record<string, string> = { rz: "angle", tz: "offset", tx: "X", ty: "Y", ry: "tilt", rx: "roll", turn: "turn" };
 import { useEditor, editingScene } from "../../state/store";
 import { colorToHex, hexToColor } from "../../ui/common";
-import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
+import { SkeletonSection, FaceSection, BodyLanguageSection, ActionsSection } from "./CharacterSections";
 import { PhysicsSection, ScenePhysicsSection } from "./PhysicsSections";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 import { LensRow } from "./LensRow";
@@ -319,6 +319,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
           <SkeletonSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <FaceSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <BodyLanguageSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <ActionsSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <PhysicsSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
         </>
       )}

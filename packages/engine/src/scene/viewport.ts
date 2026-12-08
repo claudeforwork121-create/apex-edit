@@ -472,6 +472,34 @@ export class SceneViewportImpl implements SceneViewport {
     for (const cb of [...this.contextCbs]) { try { cb(ev); } catch (err) { console.warn("[engine] onContextMenu listener threw", err); } }
   };
 
+  /* ---------------- ghost poses (onion skin) ---------------- */
+
+  private ghostsOn = true;
+  private readonly ghosts = (() => { const g = new THREE.Group(); g.userData.apexHelper = true; g.renderOrder = 998; return g; })();
+  /** Stick-figure ghosts of the posed model at its previous and next keyframes (orange / green). */
+  setGhosts(on: boolean): void { this.ghostsOn = on; this.rebuildGhosts(); this.requestRender(); }
+  private rebuildGhosts(): void {
+    for (const c of [...this.ghosts.children]) { c.removeFromParent(); const l = c as THREE.LineSegments; l.geometry?.dispose(); (l.material as THREE.Material)?.dispose(); }
+    if (!this.ghosts.parent) this.graph.scene.add(this.ghosts);
+    if (!this.ghostsOn || !this.boneMode) return;
+    const o = this.project()?.scenes.find((s) => s.id === this.sceneId)?.objects.find((x) => x.id === this.boneMode);
+    if (!o || o.kind !== "model") return;
+    const times = new Set<number>();
+    const add = (a: { keyframes?: { t: number }[] } | undefined) => a?.keyframes?.forEach((k) => times.add(k.t));
+    for (const tr of Object.values(o.poses)) { add(tr.rotation); add(tr.position); }
+    add(o.transform.position); add(o.transform.rotation);
+    const sorted = [...times].sort((a, b) => a - b); const eps = 1;
+    const prev = [...sorted].reverse().find((t) => t < this.time - eps); const next = sorted.find((t) => t > this.time + eps);
+    const root = this.graph.objectNode(o.id); if (!root || (prev === undefined && next === undefined)) return;
+    const bones: THREE.Bone[] = []; root.traverse((b) => { if ((b as THREE.Bone).isBone && !b.userData.apexDeleted && (b.parent as THREE.Bone | null)?.isBone && !/_end$|end$/i.test(b.name)) bones.push(b as THREE.Bone); });
+    if (!bones.length) return;
+    const capture = (t: number) => { this.graph.update(t); root.updateMatrixWorld(true); const pts: number[] = []; for (const b of bones) { const a = b.parent!.getWorldPosition(new THREE.Vector3()), c = b.getWorldPosition(new THREE.Vector3()); pts.push(a.x, a.y, a.z, c.x, c.y, c.z); } return pts; };
+    const lines = (pts: number[], color: number) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)); const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75, depthTest: false })); l.renderOrder = 998; l.userData.apexHelper = true; return l; };
+    if (prev !== undefined) this.ghosts.add(lines(capture(prev), 0xff9a3c));
+    if (next !== undefined) this.ghosts.add(lines(capture(next), 0x5ad17a));
+    this.graph.update(this.time); root.updateMatrixWorld(true);
+  }
+
   /* ---------------- contact while dragging ---------------- */
 
   private contact: DragContact | null = null;
@@ -829,6 +857,7 @@ export class SceneViewportImpl implements SceneViewport {
     if (!this.dragging) this.graph.update(this.time);
     this.rebuildHelpers();
     if (this.boneMode) { this.rebuildJoints(); if (this.bone && !this.dragging) this.attachGizmo(); }
+    if (!this.dragging) this.rebuildGhosts();
     this.updateSelectBox();
   }
 

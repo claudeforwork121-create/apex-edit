@@ -136,3 +136,6 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - Scene viewport (all optional): `setRotateAxis`, `setJointDrag`, `rotateSelection`, `onContextMenu`, `helperBones`; `setIkOptions` takes `helpers`.
 - `ModelObject.deletedBones?: string[]` (mesh follows the nearest kept parent; posing skips them).
 - `RigidBodyPhysics.velocity?` / `spin?` (thrown at the start, added to the keyframes' velocity).
+
+## Dec 8 — ghost poses (engine account)
+- Scene viewport (optional): `setGhosts(on)` draws the previous/next keyframe pose of the selected character as orange/green lines.

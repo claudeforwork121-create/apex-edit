@@ -368,6 +368,18 @@ export const LESSONS: Lesson[] = [
     outro: "Everything here bakes with the rest of the physics, so renders and exports show exactly what you saw. Memory (soft bodies) decides whether dents stay: 0 springs back like flesh, 1 keeps them like clay.",
     articles: ["3d-posing", "3d-collide", "3d-soft", "3d-flesh"],
   },
+  {
+    id: "ready-actions", track: "threeD", title: "Ready-made actions", minutes: 4, practice: "none",
+    goal: "Make a character walk, stop, wave and sit down in under a minute, then fine-tune it.",
+    intro: "Needs a scene with a rigged humanoid (Mixamo, VRM or similar).",
+    steps: [
+      { text: "Select the character and open **Actions**. Click **Walk** with **Repeat** at 3: it walks forward on its own.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && (o.transform.position.keyframes?.length ?? 0) > 2)) },
+      { text: "Move the playhead to the end of the walk and click **Wave**, then **Sit on a chair**.", optional: true, check: () => true },
+      { text: "Try **Size** on smaller or bigger, and **In place** for moves that shouldn't travel. Press **[** and **]** to hop between keys and tweak a pose.", optional: true, check: () => true },
+    ],
+    outro: "Actions are plain keyframes, so anything you change stays editable. Stack them back to back to build a scene.",
+    articles: ["3d-actions", "3d-posing"],
+  },
 
   /* ===== CAD ===== */
   {

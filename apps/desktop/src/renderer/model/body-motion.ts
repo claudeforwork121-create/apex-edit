@@ -15,7 +15,7 @@ import { evaluate, secondsToFlicks } from "@apex/contract";
 import { newId } from "./factory";
 import { canonicalBone, poseOf } from "./posing";
 
-type BoneInfo = { name: string; parent?: string; pos?: Vec3; rot?: [number, number, number, number] };
+export type BoneInfo = { name: string; parent?: string; pos?: Vec3; rot?: [number, number, number, number] };
 type Side = "l" | "r";
 const SIDES: Side[] = ["l", "r"];
 
@@ -75,9 +75,11 @@ export interface Aim {
   contact: "feet" | "seat";
   /** Pelvis height when seated, as a fraction of standing hip height. */
   seat?: number;
+  /** Keep the lower foot exactly where it stood (x and z), for moves that stay in place. */
+  plant?: "l" | "r";
 }
 
-interface Solved { offsets: Map<string, Vec3>; hips: Vec3; joints: Map<string, THREE.Vector3> }
+export interface Solved { offsets: Map<string, Vec3>; hips: Vec3; joints: Map<string, THREE.Vector3> }
 
 /** Turn each aimed bone from its rest direction to its target; returns Euler XYZ offsets (degrees). */
 export function solve(sk: Skeleton, aim: Aim): Solved {
@@ -111,12 +113,21 @@ export function solve(sk: Skeleton, aim: Aim): Solved {
   let dy = aim.contact === "feet" ? restAnkle - Math.min(y("lFoot"), y("rFoot")) : hipsRest.y * (aim.seat ?? 0.19) - y("hips");
   // Never let a joint (knee, ankle, toe, hand) go under the floor: keep a joint-radius margin.
   const margin = hipsRest.y * 0.065; // limbs are ~6 % of hip height thick
-  let low = Infinity; for (const k of ["lLeg", "rLeg", "lFoot", "rFoot", "lToe", "rToe", "lHand", "rHand"]) { const n = sk.key[k]; if (n && P.has(n)) low = Math.min(low, P.get(n)!.y + dy); }
-  if (low < margin) dy += margin - low;
+  // Ankles need their standing height (shoe soles can be thick); other joints a limb's radius.
+  let need = 0;
+  const req = (k: string, h: number) => { const n = sk.key[k]; if (n && P.has(n)) need = Math.max(need, h - (P.get(n)!.y + dy)); };
+  for (const k of ["lLeg", "rLeg", "lToe", "rToe", "lHand", "rHand"]) req(k, margin);
+  for (const k of ["lFoot", "rFoot"]) req(k, Math.max(margin, restAnkle * 0.85));
+  // Heels: behind the ankle along the foot, lowest when the toes point up (lying on the back).
+  for (const sd of SIDES) { const a = P.get(sk.key[`${sd}Foot`]!), t = sk.key[`${sd}Toe`] ? P.get(sk.key[`${sd}Toe`]!) : undefined; if (a && t) need = Math.max(need, margin - (a.y + (a.y - t.y) * 0.45 + dy)); }
+  if (need > 0) dy += need;
   // Feet planted: keep the feet over the spot they stood on (no sliding).
-  let dz = 0;
-  if (aim.contact === "feet") { const fz = (y2: string) => P.get(sk.key[y2]!)!.z; dz = (rest.get(sk.key.lFoot!)!.z + rest.get(sk.key.rFoot!)!.z) / 2 - (fz("lFoot") + fz("rFoot")) / 2; }
-  const shift = new THREE.Vector3(0, dy, dz).add(aim.hipsShift ?? new THREE.Vector3());
+  let dz = 0, dx = 0;
+  if (aim.plant) {
+    const f = aim.plant === "l" ? sk.key.lFoot! : sk.key.rFoot!; const r0 = rest.get(f)!, p0 = P.get(f)!;
+    dx = r0.x - p0.x; dz = r0.z - p0.z;
+  } else if (aim.contact === "feet") { const fz = (y2: string) => P.get(sk.key[y2]!)!.z; dz = (rest.get(sk.key.lFoot!)!.z + rest.get(sk.key.rFoot!)!.z) / 2 - (fz("lFoot") + fz("rFoot")) / 2; }
+  const shift = new THREE.Vector3(dx, dy, dz).add(aim.hipsShift ?? new THREE.Vector3());
   for (const p of P.values()) p.add(shift);
   // Hips offset is in the hips' parent space.
   const inParent = shift.clone().applyQuaternion(rootFrame.clone().invert());
@@ -136,18 +147,20 @@ function restJoints(sk: Skeleton): Map<string, THREE.Vector3> {
 
 /* ---------------- poses ---------------- */
 
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
+export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
 /** Mirror a left-side direction to the right. */
-const M = (v: THREE.Vector3) => new THREE.Vector3(-v.x, v.y, v.z);
+export const M = (v: THREE.Vector3) => new THREE.Vector3(-v.x, v.y, v.z);
 /** Direction from angles: `down`/`up` pitch and `out` sideways, degrees. */
-const fromAngles = (pitchFromDown: number, out: number, base: "down" | "up" = "down") => {
+export const fromAngles = (pitchFromDown: number, out: number, base: "down" | "up" = "down") => {
   const p = (pitchFromDown * Math.PI) / 180, o = (out * Math.PI) / 180;
   const v = base === "down" ? new THREE.Vector3(0, -Math.cos(p), Math.sin(p)) : new THREE.Vector3(0, Math.cos(p), Math.sin(p));
   return v.applyAxisAngle(new THREE.Vector3(0, 0, 1), base === "down" ? o : -o).normalize();
 };
 
-interface PoseSpec {
+export interface PoseSpec {
   lean: number; head: number;
+  /** Sideways lean of the spine, degrees (+ = toward the character's left). */
+  tilt?: number;
   thigh: THREE.Vector3; shin: THREE.Vector3; foot: THREE.Vector3;
   thighR?: THREE.Vector3; shinR?: THREE.Vector3; footR?: THREE.Vector3;
   arm: THREE.Vector3; fore: THREE.Vector3; hand: THREE.Vector3;
@@ -155,12 +168,13 @@ interface PoseSpec {
   contact: "feet" | "seat"; shift?: [number, number, number]; seat?: number;
 }
 
-function aimOf(sk: Skeleton, p: PoseSpec): Aim {
+export function aimOf(sk: Skeleton, p: PoseSpec): Aim {
   const d: Record<string, THREE.Vector3> = {};
   const set = (k: string, v: THREE.Vector3) => { const n = sk.key[k]; if (n) d[n] = v; };
   const up = fromAngles(p.lean, 0, "up");
-  for (const k of ["spine", "spine1", "spine2"]) set(k, fromAngles((p.lean * (k === "spine" ? 0.4 : k === "spine1" ? 0.75 : 1)), 0, "up"));
-  set("neck", fromAngles(p.lean * 0.6 + p.head * 0.3, 0, "up")); set("head", fromAngles(p.lean * 0.5 + p.head, 0, "up"));
+  const tl = p.tilt ?? 0;
+  for (const k of ["spine", "spine1", "spine2"]) { const f = k === "spine" ? 0.4 : k === "spine1" ? 0.75 : 1; set(k, fromAngles(p.lean * f, tl * f, "up")); }
+  set("neck", fromAngles(p.lean * 0.6 + p.head * 0.3, tl * 0.8, "up")); set("head", fromAngles(p.lean * 0.5 + p.head, tl * 0.6, "up"));
   void up;
   set("lUpLeg", p.thigh); set("lLeg", p.shin); set("lFoot", p.foot);
   set("rUpLeg", p.thighR ?? M(p.thigh)); set("rLeg", p.shinR ?? M(p.shin)); set("rFoot", p.footR ?? M(p.foot));
@@ -169,8 +183,8 @@ function aimOf(sk: Skeleton, p: PoseSpec): Aim {
   return { dirs: d, contact: p.contact, ...(p.seat ? { seat: p.seat } : {}), ...(p.shift ? { hipsShift: new THREE.Vector3(...p.shift) } : {}) };
 }
 
-const FLAT_FOOT = V(0, -0.25, 1);
-const ARMS_DOWN = { arm: fromAngles(6, 12), fore: fromAngles(14, 8), hand: fromAngles(16, 6) };
+export const FLAT_FOOT = V(0, -0.25, 1);
+export const ARMS_DOWN = { arm: fromAngles(6, 12), fore: fromAngles(14, 8), hand: fromAngles(16, 6) };
 
 export const POSES: Record<string, PoseSpec> = {
   stand: { lean: 0, head: 0, thigh: V(0.02, -1, 0), shin: V(0.02, -1, 0), foot: FLAT_FOOT, ...ARMS_DOWN, contact: "feet" },
@@ -201,14 +215,14 @@ export const POSES: Record<string, PoseSpec> = {
 
 /* ---------------- keyframes ---------------- */
 
-type Keys = Map<string, { rot: [number, Vec3][]; pos?: [number, Vec3][] }>;
+export type Keys = Map<string, { rot: [number, Vec3][]; pos?: [number, Vec3][] }>;
 
-function addSolved(keys: Keys, sk: Skeleton, s: number, sol: Solved, withHips = true): void {
+export function addSolved(keys: Keys, sk: Skeleton, s: number, sol: Solved, withHips = true): void {
   for (const [n, v] of sol.offsets) { const e = keys.get(n) ?? { rot: [] }; e.rot.push([s, v]); keys.set(n, e); }
   if (withHips) { const h = sk.key.hips!; const e = keys.get(h) ?? { rot: [] }; (e.pos ??= []).push([s, sol.hips]); if (!sol.offsets.has(h)) e.rot.push([s, [0, 0, 0]]); keys.set(h, e); }
 }
 
-function writeKeys(o: ModelObject, keys: Keys, t: Flicks, interp: "bezier" | "linear"): number {
+export function writeKeys(o: ModelObject, keys: Keys, t: Flicks, interp: "bezier" | "linear"): number {
   let n = 0;
   for (const [bone, e] of keys) {
     const pose = poseOf(o, bone);
@@ -231,7 +245,7 @@ export const FULL_BODY: { id: string; label: string; seconds: number }[] = [
   { id: "stand", label: "Stand, arms at sides", seconds: 0 },
 ];
 
-function rigError(sk: Skeleton): string | null {
+export function rigError(sk: Skeleton): string | null {
   const miss = sk.missing();
   if (miss.length > 8) return "Full-body motions need a humanoid skeleton (Mixamo, Ready Player Me, Unreal or VRM bone names).";
   if (miss.length) return `This skeleton has no ${miss.slice(0, 3).join(", ")} bone${miss.length > 1 ? "s" : ""} for full-body motions.`;

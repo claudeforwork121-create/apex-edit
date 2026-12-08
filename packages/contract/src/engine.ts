@@ -260,6 +260,8 @@ export interface SceneViewport {
   onContextMenu?(cb: (e: { x: number; y: number; objectId: Id | null; bone: string | null }) => void): () => void;
   /** Joints of a model that move no part of its mesh. */
   helperBones?(objectId: Id): string[];
+  /** Ghost poses while posing: stick figures of the model at its previous (orange) and next (green) keyframe. Default on. */
+  setGhosts?(on: boolean): void;
   onThrow?(cb: (e: { objectId: Id; velocity?: [number, number, number]; spin?: [number, number, number] }) => void): () => void;
   /** A joint was clicked in bone mode. */
   onBoneSelect?(cb: (objectId: Id, bone: string) => void): () => void;
