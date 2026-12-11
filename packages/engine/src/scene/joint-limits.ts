@@ -1,5 +1,5 @@
 /**
- * Natural joint limits for humanoid skeletons, so posing can't produce a pose a body couldn't make:
+ * Natural joint limits for humanoid skeletons (the table lives in the contract, shared with retargeting), so posing can't produce a pose a body couldn't make:
  * knees and elbows bend one way, hips and shoulders swing within their real ranges, spines and
  * necks share a bend, fingers curl toward the palm.
  *
@@ -11,40 +11,9 @@
  */
 import * as THREE from "three";
 
-const canon = (n: string) => n.replace(/^(mixamorig\d*[:_]?|armature[|:_]|def[-_]|b[-_]|bip0?1[ _]?|cc_base_|rig[:_])/i, "").replace(/^j_bip_([lcr])_/i, (_m, s: string) => (s.toLowerCase() === "l" ? "Left" : s.toLowerCase() === "r" ? "Right" : ""));
+import { type JointLimit as Limit, type LimitAxis as Axis, limitCanon, limitFor, limitSide as sideOf } from "@apex/contract";
 
-type Axis = "fwd" | "up" | "out";
-/** Degrees: swing toward +a1, −a1, +a2, −a2 (body axes, "out" = away from the midline), and ±twist. */
-interface Limit { a1: Axis; a2: Axis; lim: [number, number, number, number]; twist: number }
-
-const L = (a1: Axis, a2: Axis, p1: number, m1: number, p2: number, m2: number, twist: number): Limit => ({ a1, a2, lim: [p1, m1, p2, m2], twist });
-
-/** Ranges (from rest; T-pose or A-pose rigs), loosely after standard clinical ranges of motion. */
-const TABLE: [RegExp, Limit][] = [
-  [/^(left|right)?_?(upleg|thigh|upperleg)(_[lr])?$/i, L("fwd", "out", 125, 30, 50, 30, 45)],
-  [/^(left|right)?_?(leg|calf|lowerleg|shin|knee)(_[lr])?$/i, L("fwd", "out", 2, 150, 4, 4, 10)],
-  [/^(left|right)?_?(foot|ankle)(_[lr])?$/i, L("up", "out", 25, 50, 20, 30, 10)],
-  [/^(left|right)?_?(toebase|toe|ball)(_[lr])?$/i, L("up", "out", 60, 30, 5, 5, 3)],
-  [/^(left|right)?_?(shoulder|clavicle)(_[lr])?$/i, L("up", "fwd", 30, 10, 25, 15, 10)],
-  [/^(left|right)?_?(arm|upperarm)(_[lr])?$/i, L("up", "fwd", 80, 95, 130, 50, 80)],
-  [/^(left|right)?_?(forearm|lowerarm|elbow)(_[lr])?$/i, L("fwd", "up", 150, 3, 12, 12, 85)],
-  [/^(left|right)?_?hand(_[lr])?$/i, L("up", "fwd", 70, 80, 25, 35, 10)],
-  [/^(left|right)?_?hand_?thumb\d?|thumb_\d+(_[lr])?$/i, L("up", "fwd", 60, 60, 60, 60, 30)],
-  [/^(left|right)?_?hand_?(index|middle|ring|pinky|little)1$|^(index|middle|ring|pinky)_01(_[lr])?$/i, L("up", "fwd", 10, 90, 20, 20, 5)],
-  [/^(left|right)?_?hand_?(index|middle|ring|pinky|little)[23]$|^(index|middle|ring|pinky)_0[23](_[lr])?$/i, L("up", "fwd", 3, 110, 3, 3, 5)],
-  [/^(spine\d?|spine_0\d|chest|upperchest)$/i, L("fwd", "out", 30, 20, 20, 20, 20)],
-  [/^(neck|neck_0\d)$/i, L("fwd", "out", 45, 40, 35, 35, 45)],
-  [/^head$/i, L("fwd", "out", 30, 30, 25, 25, 40)],
-  [/^jaw$/i, L("up", "out", 2, 30, 8, 8, 5)],
-];
-
-export function limitFor(name: string): Limit | null {
-  const c = canon(name);
-  if (/(end|nub|tip|top)$/i.test(c)) return null;
-  for (const [re, l] of TABLE) if (re.test(c)) return l;
-  return null;
-}
-const sideOf = (name: string): 1 | -1 | 0 => { const c = canon(name); return /^left|_l$|\bl_|left/i.test(c) ? 1 : /^right|_r$|\br_|right/i.test(c) ? -1 : 0; };
+export { limitFor };
 
 const isBone = (o: THREE.Object3D | null | undefined): o is THREE.Bone => !!o && (o as THREE.Bone).isBone;
 const D2R = Math.PI / 180;
@@ -71,7 +40,7 @@ export class JointLimits {
       for (const k of kids) walk(k, w, p);
     };
     walk(hips, parentWorld, hips.parent ? hips.parent.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3());
-    const find = (re: RegExp) => [...posW.keys()].find((b) => re.test(canon(b.name)));
+    const find = (re: RegExp) => [...posW.keys()].find((b) => re.test(limitCanon(b.name)));
     const lu = find(/^(left_?upleg|thigh_l|leftupperleg)$/i), ru = find(/^(right_?upleg|thigh_r|rightupperleg)$/i);
     const chest = find(/^(spine2|spine_03|upperchest|chest|neck)$/i) ?? find(/^spine/i);
     const left = lu && ru ? posW.get(lu)!.clone().sub(posW.get(ru)!).normalize() : new THREE.Vector3(1, 0, 0);

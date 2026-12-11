@@ -82,6 +82,13 @@ async function parseMoov(reader: RangeReader, boxes: TopBox[]): Promise<Mp4Parse
     const data = await reader.readDirect(ftyp.offset, ftyp.size);
     file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(copyBuffer(data), ftyp.offset));
   }
+  // mp4box parses in file order and waits at any gap, so give it the header of every box between
+  // the ftyp and the moov (free, wide, mdat...) to step over; the mdat payload is never read here.
+  for (const b of boxes) {
+    if (b.type === "ftyp" || b.type === "moov" || b.offset > moov.offset) continue;
+    const h = await reader.readDirect(b.offset, b.headerSize);
+    file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(copyBuffer(h), b.offset));
+  }
   if (moov.size > 512 * 1024 * 1024) throw new Error("moov box is unreasonably large");
   const data = await reader.readDirect(moov.offset, moov.size);
   file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(copyBuffer(data), moov.offset));

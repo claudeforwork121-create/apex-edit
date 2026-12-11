@@ -46,6 +46,15 @@ const CENTER_FORMS: Record<"hips" | "spine" | "chest" | "neck" | "head", string[
  * like a biped (needs hips, a spine bone, head, both arms and both legs).
  */
 export function mapHumanoid(names: readonly string[]): Partial<Record<Role, string>> | null {
+  const out = mapHumanoidPartial(names);
+  return HUMANOID_REQUIRED.every((r) => out[r]) ? out : null;
+}
+
+/** Roles a rig needs to count as a biped (hands are optional here; retargeting also needs them). */
+export const HUMANOID_REQUIRED: readonly Role[] = ["hips", "spine", "head", "upperArmL", "foreArmL", "upperArmR", "foreArmR", "thighL", "shinL", "footL", "thighR", "shinR", "footR"];
+
+/** Like `mapHumanoid`, but returns whatever roles it found even when the rig isn't a full biped. */
+export function mapHumanoidPartial(names: readonly string[]): Partial<Record<Role, string>> {
   const byNorm = new Map<string, string>();
   for (const n of names) {
     const k = normBone(n);
@@ -79,6 +88,5 @@ export function mapHumanoid(names: readonly string[]): Partial<Record<Role, stri
     }
   }
   if (!out.chest && out.spine) out.chest = out.spine;
-  const need: Role[] = ["hips", "spine", "head", "upperArmL", "foreArmL", "upperArmR", "foreArmR", "thighL", "shinL", "footL", "thighR", "shinR", "footR"];
-  return need.every((r) => out[r]) ? out : null;
+  return out;
 }
