@@ -15,6 +15,19 @@ import type { SoftPaintChannel,
   Id, MediaAsset, Project, ParamValue, Model3DFormat, Color,
 } from "./project";
 
+/** See `Engine.modelMotion`. */
+export interface ModelMotion {
+  /** Bones, parents first, with rest = bind pose (local position and rotation). */
+  bones: import("./retarget").RigBone[];
+  /** Role → bone name from the file's own humanoid table (VRM). */
+  overrides?: Partial<Record<import("./retarget").RetargetRole, string>>;
+  /** Torso radius around the hips–chest line at rest (skeleton units), measured from the mesh. */
+  torsoRadius?: number;
+  /** The sampled clip: each frame's local rotations and hips position. */
+  frames?: import("./retarget").SourceFrame[];
+  fps?: number;
+}
+
 /* ------------------------------------------------------------------ */
 /* Events                                                             */
 /* ------------------------------------------------------------------ */
@@ -307,6 +320,12 @@ export interface Engine {
    * middle of a large environment, with a low sun and shadows, instead of fitting the whole bounds.
    */
   renderModelPoster?(mediaId: Id, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap>;
+  /**
+   * A rigged model's skeleton for copying motion: rest = the pose its mesh was bound in, the file's
+   * own humanoid bone names (VRM) and the torso's radius at rest; with `clipName`, that embedded
+   * clip sampled at `fps` (default 30). Null when the model has no skeleton or failed to load.
+   */
+  modelMotion?(mediaId: Id, opts?: { clipName?: string; fps?: number }): Promise<ModelMotion | null>;
   /** Audio peaks for waveforms: min/max pairs per bucket, normalised -1..1. */
   getWaveform(mediaId: Id, bucketsPerSecond: number): Promise<Float32Array>;
   /**

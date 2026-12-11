@@ -7,7 +7,7 @@ import { createCadService } from "../cad/client";
 import {
   type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
-  type MediaClip, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
+  type MediaClip, type ModelMotion, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
 import { FLICKS_PER_SECOND, flicksToSeconds } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
@@ -47,6 +47,7 @@ export interface SceneModule {
   renderThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap>;
   modelPoster(asset: MediaAsset, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap>;
   inspectModel(path: string): Promise<MediaAsset["model"]>;
+  modelMotion(asset: MediaAsset, opts?: { clipName?: string; fps?: number }): Promise<ModelMotion | null>;
   setProject(project: Project): void;
   /** Called when a model finishes loading (re-render frames that show it). */
   setOnChange(cb: () => void): void;
@@ -310,6 +311,12 @@ export class RealEngine implements Engine {
     if (!asset) throw new Error("Unknown media");
     if (!this.scenes) throw new Error("3D isn't available");
     return this.scenes.modelPoster(asset, width, height, opts);
+  }
+
+  async modelMotion(mediaId: Id, opts?: { clipName?: string; fps?: number }): Promise<ModelMotion | null> {
+    const asset = this.project?.media.find((m) => m.id === mediaId) ?? this.media.asset(mediaId);
+    if (!asset || !this.scenes) return null;
+    return this.scenes.modelMotion(asset, opts);
   }
 
   private async modelPoster(asset: MediaAsset, w: number, h: number): Promise<ImageBitmap> {

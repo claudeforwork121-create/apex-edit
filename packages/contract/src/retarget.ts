@@ -396,7 +396,15 @@ export function retargetClip(
   let disp: Vec3[] = source.frames.map((_f, t) => mul(rotateVec(M, horiz(sub(sP[t]![S.hips]!, hips0), S.body.up)), k));
   if (opts.inPlace) {
     const w = Math.max(1, Math.round(fps / 2));
-    disp = disp.map((_d, t) => { let a: Vec3 = [0, 0, 0]; let c = 0; for (let j = Math.max(0, t - w); j <= Math.min(nF - 1, t + w); j++) { a = add(a, disp[j]!); c++; } return sub(disp[t]!, mul(a, 1 / c)); });
+    // Take away the travel (a line fitted around each frame, so steady walking cancels right up to the
+    // clip's ends) and keep the sway.
+    disp = disp.map((_d, t) => {
+      let c = 0, sx = 0, sxx = 0; let sy: Vec3 = [0, 0, 0], sxy: Vec3 = [0, 0, 0];
+      for (let j = Math.max(0, t - w); j <= Math.min(nF - 1, t + w); j++) { const x = j - t; c++; sx += x; sxx += x * x; sy = add(sy, disp[j]!); sxy = add(sxy, mul(disp[j]!, x)); }
+      const den = c * sxx - sx * sx;
+      const at = den > 1e-9 ? mul(sub(mul(sy, sxx), mul(sxy, sx)), 1 / den) : mul(sy, 1 / c);
+      return sub(disp[t]!, at);
+    });
   }
   const tHipsRest = T.restP[T.hips]!;
   const rootAt = (t: number): Vec3 => {

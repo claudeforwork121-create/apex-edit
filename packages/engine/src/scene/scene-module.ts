@@ -18,6 +18,7 @@ import type { Resolved } from "../render/plan-builder";
 import { modelInfo, parseModel, type LoadedModel } from "./model-loader";
 import { applyRenderSettings, fitCamera, prepareCamera, SceneGraph, type ModelSource } from "./scene-graph";
 import { SceneViewportImpl } from "./viewport";
+import { sampleModelMotion } from "./rig-motion";
 import { PhysicsBakery } from "./physics/bake";
 import { applyHdri, HdriCache, needsPost, PostChain } from "./post";
 import { loadPathTracer, pathTracerReady, PathTraceRenderer } from "./pathtrace";
@@ -406,6 +407,10 @@ export async function createSceneModule(ctx: { media: MediaManager; emit: Emit; 
       const cam = new THREE.PerspectiveCamera(35, width / height, 0.01, 1000);
       fitCamera(cam, new THREE.Box3().setFromObject(inst));
       return offscreen.render(scene, cam, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), (r) => { r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1; r.shadowMap.enabled = false; });
+    },
+    async modelMotion(asset: MediaAsset, opts?: { clipName?: string; fps?: number }) {
+      const m = await models.request(asset);
+      return m ? sampleModelMotion(m, opts) : null;
     },
     async inspectModel(path: string) {
       const format = modelFormatFromPath(path);

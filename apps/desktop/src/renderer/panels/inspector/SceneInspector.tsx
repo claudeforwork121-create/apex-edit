@@ -10,6 +10,7 @@ import { ScreenSection } from "./ScreenSection";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 import { LensRow } from "./LensRow";
 import { MannequinRows } from "./MannequinRows";
+import { CopyMotionRows } from "./CopyMotionRows";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
 const objIn = (p: Project, sceneId: string | null, objId: string): SceneObject | undefined => sceneIn(p, sceneId)?.objects.find((o) => o.id === objId);
@@ -273,9 +274,9 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             </Section>
           )}
 
-          {(asset?.model?.animations.length ?? 0) > 0 && (
-            <Section title="Animation">
-              <Row label="Clip">
+          {((asset?.model?.animations.length ?? 0) > 0 || (asset?.model?.bones?.length ?? 0) > 0) && (
+            <Section title="Animation" defaultOpen={(asset?.model?.animations.length ?? 0) > 0} remember={`animation:${obj.id}`}>
+              {(asset?.model?.animations.length ?? 0) > 0 && <Row label="Clip">
                 <select className="input" style={{ flex: 1 }} value={obj.animation?.clipName ?? ""} onChange={(e) => apply("Animation clip", (o) => {
                   if (o.kind !== "model") return;
                   if (!e.target.value) { delete o.animation; return; }
@@ -284,7 +285,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                   <option value="">(none — bind pose)</option>
                   {asset!.model!.animations.map((a) => <option key={a.name} value={a.name}>{a.name} ({flicksToSeconds(a.duration).toFixed(1)} s)</option>)}
                 </select>
-              </Row>
+              </Row>}
               {obj.animation && <>
                 <NumberProp label="Speed" a={obj.animation.speed} locate={loc((o) => o.kind === "model" ? o.animation?.speed : undefined) as Locator<number>} ctx={ctx} step={0.01} decimals={2} scale={100} unit="%" />
                 <NumberProp label="Weight" a={obj.animation.weight} locate={loc((o) => o.kind === "model" ? o.animation?.weight : undefined) as Locator<number>} ctx={ctx} step={0.01} min={0} max={1} decimals={2} slider={[0, 1]} />
@@ -293,6 +294,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                   <label className="check"><input type="checkbox" checked={obj.animation.loop} onChange={(e) => apply("Loop", (o) => { if (o.kind === "model" && o.animation) o.animation.loop = e.target.checked; })} />Loop</label>
                 </Row>
               </>}
+              <CopyMotionRows obj={obj} scene={scene} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
             </Section>
           )}
 

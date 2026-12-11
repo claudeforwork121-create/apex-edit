@@ -16,6 +16,7 @@ import * as zlib from "node:zlib";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BVHLoader } from "three/examples/jsm/loaders/BVHLoader.js";
+import { bindPose, torsoRadius } from "../../packages/engine/src/scene/rig-motion";
 import { buildMannequin, checkRetarget, mapRig, retargetClip, type Quat, type RigBone, type RetargetRole, type SourceFrame, type Vec3 } from "@apex/contract";
 
 // three's FileLoader reports progress with ProgressEvent, which Node lacks.
@@ -27,7 +28,7 @@ interface Rig { name: string; bones: RigBone[]; unit: number; torso?: number; ov
 
 // ------------------------------------------------------------------ loading
 /** A glTF/GLB with its images and textures removed, as glTF JSON with an embedded buffer. */
-function gltfJson(file: string): { json: Record<string, unknown> } {
+export function gltfJson(file: string): { json: Record<string, unknown> } {
   const buf = fs.readFileSync(file);
   let json: Record<string, any>; let bin: Buffer | undefined;
   if (buf.readUInt32LE(0) === 0x46546c67) {
@@ -79,47 +80,6 @@ export async function loadRig(name: string, file: string): Promise<Rig> {
   });
   return { name, bones, unit: s.x, ...(torso !== undefined ? { torso } : {}), ...(Object.keys(overrides).length ? { overrides } : {}) };
 }
-
-/** Puts every skinned skeleton under `root` into the pose its mesh was bound in. */
-export function bindPose(root: THREE.Object3D): void {
-  const world = new Map<THREE.Object3D, THREE.Matrix4>();
-  root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) m.skeleton.bones.forEach((b, i) => { if (!world.has(b)) world.set(b, m.skeleton.boneInverses[i]!.clone().invert()); }); });
-  if (!world.size) return;
-  root.updateMatrixWorld(true);
-  const done = new Set<THREE.Object3D>();
-  const visit = (b: THREE.Object3D) => {
-    if (done.has(b)) return; done.add(b);
-    const p = b.parent; if (p && world.has(p)) visit(p);
-    const pw = p ? (world.get(p) ?? p.matrixWorld) : new THREE.Matrix4();
-    const local = pw.clone().invert().multiply(world.get(b)!);
-    local.decompose(b.position, b.quaternion, b.scale);
-  };
-  for (const b of world.keys()) visit(b);
-  root.updateMatrixWorld(true);
-}
-
-/** 35th percentile of the distance of torso-weighted vertices from the hips–chest line. */
-function torsoRadius(bones: RigBone[], at: (i: number) => Vec3, bone: (i: number) => number, n: number): number | undefined {
-  const map = mapRig(bones); if (map.missing.length) return undefined;
-  const world = restWorld(bones);
-  const torsoBones = new Set([map.roles.hips, ...map.spine, map.roles.chest].filter(Boolean).map((b) => bones.findIndex((x) => x.name === b)));
-  const a = world[bones.findIndex((b) => b.name === map.roles.hips)]!; const top = map.spine.length ? map.spine[map.spine.length - 1]! : map.roles.chest!;
-  const c = world[bones.findIndex((b) => b.name === top)]!;
-  const d: number[] = [];
-  for (let i = 0; i < n; i++) if (torsoBones.has(bone(i))) d.push(segDist(at(i), a, c));
-  if (d.length < 20) return undefined;
-  d.sort((x, y) => x - y); return d[Math.floor(d.length * 0.35)];
-}
-function restWorld(bones: RigBone[]): Vec3[] {
-  const m = new Map<string, THREE.Matrix4>(); const out: Vec3[] = [];
-  for (const b of bones) {
-    const l = new THREE.Matrix4().compose(new THREE.Vector3(...(b.pos ?? [0, 0, 0])), new THREE.Quaternion(...(b.rot ?? [0, 0, 0, 1])), new THREE.Vector3(1, 1, 1));
-    const w = b.parent && m.get(b.parent) ? new THREE.Matrix4().multiplyMatrices(m.get(b.parent)!, l) : l; m.set(b.name, w);
-    const p = new THREE.Vector3().setFromMatrixPosition(w); out.push([p.x, p.y, p.z]);
-  }
-  return out;
-}
-const segDist = (p: Vec3, a: Vec3, b: Vec3) => { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]]; const k = Math.max(0, Math.min(1, (ab[0]! * ap[0]! + ab[1]! * ap[1]! + ab[2]! * ap[2]!) / Math.max(1e-12, ab[0]! ** 2 + ab[1]! ** 2 + ab[2]! ** 2))); return Math.hypot(ap[0]! - ab[0]! * k, ap[1]! - ab[1]! * k, ap[2]! - ab[2]! * k); };
 
 interface Clip { name: string; bones: RigBone[]; frames: SourceFrame[] }
 export function loadBvh(file: string): Clip {

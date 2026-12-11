@@ -139,6 +139,11 @@ export interface MediaAsset {
    * across clips. `colors` overrides the default caption colour per speaker.
    */
   speakers?: { names: string[]; colors?: (Color | null)[]; segments: { start: Flicks; end: Flicks; speaker: number }[] };
+  /**
+   * Bone pairing used when motion is copied onto or from this model, by role (`RetargetRole`):
+   * a bone name, or null for "no bone". Roles left out use the automatic pairing.
+   */
+  rigMap?: Partial<Record<import("./retarget").RetargetRole, string | null>>;
 }
 
 /* ------------------------------------------------------------------ */
