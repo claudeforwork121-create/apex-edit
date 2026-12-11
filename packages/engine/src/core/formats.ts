@@ -5,11 +5,11 @@ export const IMPORT_EXTENSIONS: Record<MediaKind, string[]> = {
   video: ["mp4", "mov", "mkv", "webm", "m4v", "avi", "mxf", "mts", "m2ts", "ts", "mpg", "mpeg", "wmv", "flv", "3gp", "ogv"],
   audio: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "wma", "ac3", "eac3", "caf"],
   image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "exr", "hdr", "svg", "avif", "tga", "dpx"],
-  model3d: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "usd", "usda", "usdc", "3ds", "step", "stp", "iges", "igs", "vrm", "vox", "amf"],
+  model3d: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "usd", "usda", "usdc", "3ds", "step", "stp", "iges", "igs", "vrm", "vox", "amf", "bvh"],
 };
 
 export const MODEL3D_FORMATS: Model3DFormat[] = [
-  "stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "iges", "vrm", "vox", "amf",
+  "stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "iges", "vrm", "vox", "amf", "bvh",
 ];
 
 /** Images the renderer can decode natively with createImageBitmap. */

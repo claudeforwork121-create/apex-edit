@@ -16,7 +16,7 @@ const EXT: Record<MediaKind, string[]> = {
   video: ["mp4", "mov", "mkv", "webm", "m4v", "avi", "mxf", "mts", "m2ts"],
   audio: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff"],
   image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "exr", "hdr", "svg"],
-  model3d: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "stp", "iges", "igs", "vrm", "vox", "amf"],
+  model3d: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "stp", "iges", "igs", "vrm", "vox", "amf", "bvh"],
 };
 
 const kindOf = (path: string): MediaKind | null => {
@@ -113,7 +113,7 @@ class StubEngine implements Engine {
     return {
       gpuName: "Stub engine (no GPU)", renderBackend: "webgl2" as const, hardwareDecode: [], encoders: [],
       importExtensions: { video: EXT.video, audio: EXT.audio, image: EXT.image, model3d: EXT.model3d },
-      model3dFormats: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "iges", "vrm", "vox", "amf"] as Model3DFormat[],
+      model3dFormats: ["stl", "obj", "fbx", "gltf", "glb", "ply", "3mf", "dae", "usdz", "3ds", "step", "iges", "vrm", "vox", "amf", "bvh"] as Model3DFormat[],
       maxPreviewResolution: { width: 3840, height: 2160 },
     };
   }

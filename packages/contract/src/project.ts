@@ -111,7 +111,9 @@ export interface Model3DInfo {
 
 export type Model3DFormat =
   | "stl" | "obj" | "fbx" | "gltf" | "glb" | "ply" | "3mf" | "dae"
-  | "usdz" | "3ds" | "step" | "iges" | "vrm" | "vox" | "amf";
+  | "usdz" | "3ds" | "step" | "iges" | "vrm" | "vox" | "amf"
+  /** Motion capture (skeleton + one clip, no mesh): CMU and other BVH libraries. */
+  | "bvh";
 
 export interface MediaAsset {
   id: Id;
