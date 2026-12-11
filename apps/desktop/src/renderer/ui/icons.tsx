@@ -64,6 +64,7 @@ const P: Record<string, ReactElement> = {
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   map: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
   ground: <><path d="M12 3v11" /><path d="M8 10l4 4 4-4" /><path d="M3 19h18" /><path d="M5 21h2M11 21h2M17 21h2" /></>,
+  person: <><circle cx="12" cy="4.5" r="2.5" /><path d="M12 7.5v7M6 10h12M12 14.5l-3.5 7M12 14.5l3.5 7" /></>,
   spawn: <><circle cx="12" cy="9" r="3" /><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z" /></>,
 };
 

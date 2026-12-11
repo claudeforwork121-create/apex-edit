@@ -9,6 +9,7 @@ import { PhysicsSection, ScenePhysicsSection } from "./PhysicsSections";
 import { ScreenSection } from "./ScreenSection";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 import { LensRow } from "./LensRow";
+import { MannequinRows } from "./MannequinRows";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
 const objIn = (p: Project, sceneId: string | null, objId: string): SceneObject | undefined => sceneIn(p, sceneId)?.objects.find((o) => o.id === objId);
@@ -244,6 +245,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
         <>
           <Section title="Model">
             <Row label="File"><span className="muted" title={asset?.path} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{asset?.name ?? "missing"}</span></Row>
+            <MannequinRows obj={obj} asset={asset} />
             {asset?.model && <Row label="Geometry"><span className="muted">{asset.model.triangleCount.toLocaleString()} tris · {asset.model.meshCount} meshes</span></Row>}
             <Row label="Shadows">
               <label className="check"><input type="checkbox" checked={obj.castShadow} onChange={(e) => apply("Cast shadow", (o) => { if (o.kind === "model") o.castShadow = e.target.checked; })} />Cast</label>
