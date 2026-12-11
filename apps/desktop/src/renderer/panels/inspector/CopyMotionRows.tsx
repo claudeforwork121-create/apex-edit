@@ -14,9 +14,13 @@ import { copyMotion, copySources, nodeBones, pairRows, poseKeySpan, prepareSourc
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 const POSES = "__poses__";
 
-/** Skeleton (and a sampled clip) from the engine, refetched when the model or clip changes. */
-function useMotion(mediaId: string | undefined, clipName: string | null): { motion: ModelMotion | null; loading: boolean; failed: boolean } {
+/**
+ * Skeleton (and a sampled clip) from the engine, refetched when the model or clip changes. With
+ * no engine, a skeleton alone falls back to the bones the model info lists.
+ */
+export function useMotion(asset: MediaAsset | undefined, clipName: string | null): { motion: ModelMotion | null; loading: boolean; failed: boolean } {
   const [st, setSt] = useState<{ key: string; motion: ModelMotion | null; failed: boolean } | null>(null);
+  const mediaId = asset?.id;
   const key = `${mediaId ?? ""}|${clipName ?? ""}`;
   useEffect(() => {
     if (!mediaId || !engine.modelMotion) return;
@@ -26,7 +30,11 @@ function useMotion(mediaId: string | undefined, clipName: string | null): { moti
       .catch(() => { if (live) setSt({ key, motion: null, failed: true }); });
     return () => { live = false; };
   }, [key, mediaId, clipName]);
-  if (!mediaId || !engine.modelMotion) return { motion: null, loading: false, failed: true };
+  if (!mediaId) return { motion: null, loading: false, failed: true };
+  if (!engine.modelMotion) {
+    const bones = nodeBones(asset);
+    return !clipName && bones.length ? { motion: { bones }, loading: false, failed: false } : { motion: null, loading: false, failed: true };
+  }
   return st?.key === key ? { motion: st.motion, loading: false, failed: st.failed } : { motion: null, loading: true, failed: false };
 }
 
@@ -44,8 +52,8 @@ export function CopyMotionRows({ obj, scene, asset, apply }: { obj: ModelObject;
   const defaultPick = src?.animation?.clipName && clips.some((c) => c.name === src.animation!.clipName) ? src.animation.clipName : hasPoses ? POSES : clips[0]?.name ?? POSES;
   const motionPick = pick !== null && (pick === POSES ? hasPoses : clips.some((c) => c.name === pick)) ? pick : defaultPick;
   const clipName = motionPick === POSES ? null : motionPick;
-  const S = useMotion(open ? srcAsset?.id : undefined, clipName);
-  const T = useMotion(open ? asset?.id : undefined, null);
+  const S = useMotion(open ? srcAsset : undefined, clipName);
+  const T = useMotion(open ? asset : undefined, null);
 
   const [range, setRange] = useState<[number, number] | null>(null);
   const [parts, setParts] = useState({ body: true, hands: true, face: true });
@@ -115,7 +123,7 @@ export function CopyMotionRows({ obj, scene, asset, apply }: { obj: ModelObject;
 
   const missing = [...srcMap.missing.map((r) => ["source", r] as const), ...tgtMap.missing.map((r) => ["target", r] as const)];
   const loading = S.loading || T.loading;
-  const failed = !engine.modelMotion ? "Copying motion needs the 3D engine." : S.failed ? `Couldn't read ${srcAsset?.name ?? "the source"}'s skeleton.` : T.failed ? `Couldn't read ${asset.name}'s skeleton.` : null;
+  const failed = !engine.modelMotion && clipName ? "Copying a clip needs the 3D engine." : S.failed ? `Couldn't read ${srcAsset?.name ?? "the source"}'s skeleton.` : T.failed ? `Couldn't read ${asset.name}'s skeleton.` : null;
   const err = prepared && "error" in prepared ? prepared.error : null;
   const boneOptions = (bones: readonly { name: string }[]) => bones.filter((b) => !/_end$/i.test(b.name)).map((b) => <option key={b.name} value={b.name}>{b.name}</option>);
 

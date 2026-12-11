@@ -384,16 +384,16 @@ export const LESSONS: Lesson[] = [
     articles: ["3d-posing", "3d-collide", "3d-soft", "3d-flesh"],
   },
   {
-    id: "ready-actions", track: "threeD", title: "Ready-made actions", minutes: 4, practice: "none",
-    goal: "Make a character walk, stop, wave and sit down in under a minute, then fine-tune it.",
-    intro: "Needs a scene with a rigged humanoid (Mixamo, VRM or similar).",
+    id: "my-moves", track: "threeD", title: "Copy motion and build your moves", minutes: 5, practice: "none",
+    goal: "Copy a walk onto your character, save it as a move, then reuse it bigger, faster and in place.",
+    intro: "Needs a scene with a rigged humanoid (Mixamo, VRM or similar) and the mannequin or a motion capture file to copy from.",
     steps: [
-      { text: "Select the character and open **Actions**. Click **Walk** with **Repeat** at 3: it walks forward on its own.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && (o.transform.position.keyframes?.length ?? 0) > 2)) },
-      { text: "Move the playhead to the end of the walk and click **Wave**, then **Sit on a chair**.", optional: true, check: () => true },
-      { text: "Try **Size** on smaller or bigger, and **In place** for moves that shouldn't travel. Press **[** and **]** to hop between keys and tweak a pose.", optional: true, check: () => true },
+      { text: "Select your character, open **Animation** and click **Copy from…**. Pick the mannequin or your motion capture file and a clip, then click **Bake**.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && Object.values(o.poses ?? {}).some((p) => (p.rotation.keyframes?.length ?? 0) > 2))) },
+      { text: "Open **My moves**, click **Save as move…**, give it a name and click **Save move**.", optional: true, check: () => true },
+      { text: "Move the playhead on, set **Repeat** to 3 and **Size** to bigger, then click your move. Try **In place** for moves that shouldn't travel, and **[** and **]** to hop between keys and tweak a pose.", optional: true, check: () => true },
     ],
-    outro: "Actions are plain keyframes, so anything you change stays editable. Stack them back to back to build a scene.",
-    articles: ["3d-actions", "3d-posing"],
+    outro: "Copied motion and moves are plain keyframes, so anything you change stays editable. Your moves work on any character, whatever its skeleton.",
+    articles: ["3d-moves", "3d-posing"],
   },
 
   /* ===== CAD ===== */

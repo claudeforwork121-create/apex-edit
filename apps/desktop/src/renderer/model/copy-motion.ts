@@ -117,6 +117,29 @@ export function prepareSource(obj: ModelObject, asset: MediaAsset, motion: Model
   return { frames: sourceFrames(obj, rest.length ? rest : motion.bones, null, timing, count), timing, seconds: (count - 1) / fps };
 }
 
+/** Motion to put on a character: a skeleton at rest, its pairing, and frames at `fps`. */
+export interface MotionFrames { name: string; bones: readonly RigBone[]; overrides?: RoleMap; frames: readonly SourceFrame[]; fps: number }
+
+/**
+ * Retarget frames onto a character and bake them as pose keys from `start`: the keys to write,
+ * or why it can't be done.
+ */
+export function bakeFrames(src: MotionFrames, target: { asset: MediaAsset; motion: ModelMotion }, start: Flicks, opts: { inPlace: boolean; proportion: number; parts?: CopyOptions["parts"] }): CopyResult {
+  const n = src.frames.length;
+  if (n < 2) return { error: "The motion is too short to copy." };
+  const clip = retargetClip(
+    { bones: src.bones, frames: src.frames, ...(src.overrides ? { overrides: src.overrides } : {}) },
+    { bones: target.motion.bones, overrides: roleOverrides(target.asset, target.motion) },
+    { fps: src.fps, inPlace: opts.inPlace, proportion: Math.max(0, Math.min(1, opts.proportion)), ...(opts.parts ? { parts: opts.parts } : {}), ...(target.motion.torsoRadius ? { torsoRadius: target.motion.torsoRadius } : {}) },
+  );
+  if ("error" in clip) return { error: clip.error.replace(/^(The motion's skeleton|This model)/, clip.side === "source" ? src.name : target.asset.name) };
+  // Keys are offsets from the rest the scene applies them to (the file's node transforms).
+  const rest = nodeBones(target.asset);
+  const keys = bakeRetarget(rest.length ? rest : target.motion.bones, clip, { fps: src.fps, start, newId });
+  const end = start + Math.round(((n - 1) / src.fps) * FLICKS_PER_SECOND);
+  return { keys, start, end, bones: Object.keys(keys).length, warnings: clip.warnings };
+}
+
 /** Retarget and bake: the keys to write on the target, or why it can't be done. */
 export function copyMotion(input: CopyInput): CopyResult {
   const { source, target, frames, timing, opts } = input;
@@ -125,18 +148,8 @@ export function copyMotion(input: CopyInput): CopyResult {
   const a = Math.max(0, Math.min(n - 1, Math.round(opts.from * timing.fps)));
   const b = Math.max(a, Math.min(n - 1, Math.round(opts.to * timing.fps)));
   if (b - a < 1) return { error: "Pick a longer time range to copy." };
-  const clip = retargetClip(
-    { bones: source.motion.bones, frames: frames.slice(a, b + 1), overrides: roleOverrides(source.asset, source.motion) },
-    { bones: target.motion.bones, overrides: roleOverrides(target.asset, target.motion) },
-    { fps: timing.fps, inPlace: opts.inPlace, proportion: Math.max(0, Math.min(1, opts.proportion)), parts: opts.parts, ...(target.motion.torsoRadius ? { torsoRadius: target.motion.torsoRadius } : {}) },
-  );
-  if ("error" in clip) return { error: clip.error.replace(/^(The motion's skeleton|This model)/, clip.side === "source" ? source.asset.name : target.asset.name) };
   const start = timing.start + Math.round(((a / timing.fps) + opts.offset) * FLICKS_PER_SECOND);
-  // Keys are offsets from the rest the scene applies them to (the file's node transforms).
-  const rest = nodeBones(target.asset);
-  const keys = bakeRetarget(rest.length ? rest : target.motion.bones, clip, { fps: timing.fps, start, newId });
-  const end = start + Math.round(((b - a) / timing.fps) * FLICKS_PER_SECOND);
-  return { keys, start, end, bones: Object.keys(keys).length, warnings: clip.warnings };
+  return bakeFrames({ name: source.asset.name, bones: source.motion.bones, overrides: roleOverrides(source.asset, source.motion), frames: frames.slice(a, b + 1), fps: timing.fps }, target, start, opts);
 }
 
 /** Write baked keys onto the target, replacing its keys on those bones between start and end. */

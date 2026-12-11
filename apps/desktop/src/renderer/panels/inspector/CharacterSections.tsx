@@ -15,7 +15,6 @@ import {
   lipSyncTarget, speechEnvelope, applyLipSync, talkBones, applyTalkMotion, BODY_PRESETS, applyBodyPreset, setBoneRotation,
 } from "../../model/posing";
 import { applyFullBody, applySpeechGestures, FULL_BODY } from "../../model/body-motion";
-import { ACTIONS, ACTION_GROUPS, actionSeconds, applyAction } from "../../model/actions";
 import { analyzeVisemes, applyVisemes, gateCurves, morphCurves, speakerGate, visemeRig } from "../../model/visemes";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
@@ -296,56 +295,6 @@ export function BodyLanguageSection({ asset, ctx, apply }: { obj: ModelObject; a
           }}>{p.label}</button>
         ))}
       </div>
-    </Section>
-  );
-}
-
-/** Ready-made actions: search, groups, speed, bigger/smaller, in place, repeats. */
-export function ActionsSection({ asset, ctx, apply }: { obj: ModelObject; asset: MediaAsset | undefined; ctx: PropContext; apply: Apply }) {
-  const [q, setQ] = useState("");
-  const [speed, setSpeed] = useState(1);
-  const [size, setSize] = useState(1);
-  const [inPlace, setInPlace] = useState(false);
-  const [repeat, setRepeat] = useState(1);
-  const bones = asset?.model?.bones ?? [];
-  if (!bones.length) return null;
-  const needle = q.trim().toLowerCase();
-  const hits = ACTIONS.filter((a) => !needle || a.label.toLowerCase().includes(needle) || a.group.toLowerCase().includes(needle) || a.id.toLowerCase().includes(needle));
-  const run = (id: string, label: string) => {
-    let err: string | null = null;
-    apply(`Action: ${label}`, (o) => { const r = applyAction(o, bones, id, ctx.local, { speed, exaggeration: size, inPlace, repeat }); if (typeof r !== "number") err = r.error; });
-    if (err) useEditor.getState().toast("warning", label, err);
-  };
-  const slider = (label: string, v: number, set: (n: number) => void, min: number, max: number, step: number, fmt: (n: number) => string, title: string) => (
-    <Row label={label}>
-      <input type="range" min={min} max={max} step={step} value={v} title={title} onChange={(e) => set(Number(e.target.value))} style={{ flex: 1 }} />
-      <span className="muted" style={{ width: 44, textAlign: "right", fontSize: 11 }}>{fmt(v)}</span>
-    </Row>
-  );
-  return (
-    <Section title="Actions" defaultOpen={false}>
-      <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Ready-made moves, keyed from the playhead as ordinary keyframes you can edit or retime. Walks and jumps move the character unless "In place" is on.</div>
-      <input className="input" data-testid="actions-search" placeholder="Search actions (walk, punch, wave…)" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ width: "100%", marginBottom: 6 }} />
-      {slider("Speed", speed, setSpeed, 0.25, 3, 0.05, (n) => `${n.toFixed(2)}×`, "Playback speed")}
-      {slider("Size", size, setSize, 0.3, 1.8, 0.05, (n) => (n < 0.95 ? "smaller" : n > 1.05 ? "bigger" : "normal"), "Smaller (subtle) to bigger (exaggerated)")}
-      {slider("Repeat", repeat, setRepeat, 1, 10, 1, (n) => `${n}×`, "Times to play")}
-      <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, margin: "4px 0 8px" }}>
-        <input type="checkbox" checked={inPlace} onChange={(e) => setInPlace(e.target.checked)} /> In place (don't move the character)
-      </label>
-      {ACTION_GROUPS.map((g) => {
-        const list = hits.filter((a) => a.group === g); if (!list.length) return null;
-        return (
-          <div key={g} style={{ marginBottom: 8 }}>
-            <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>{g}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {list.map((a) => (
-                <button key={a.id} className="btn" data-testid={`action-${a.id}`} title={`${actionSeconds(a, { speed, repeat }).toFixed(1)} s${a.loop ? " · loops" : ""}`} onClick={() => run(a.id, a.label)}>{a.label}</button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-      {!hits.length && <div className="muted" style={{ fontSize: 11 }}>No actions match "{q}".</div>}
     </Section>
   );
 }
