@@ -22,7 +22,7 @@ import type { Id, Keyframe, Vec3 } from "./project";
 import { FLICKS_PER_SECOND, type Flicks } from "./time";
 import { anyPerp, eulerFromQuat, type Quat, quatConj, quatFromAxisAngle, quatFromBasis, quatMul, quatNormalize, rotateVec } from "./assembly";
 import { HUMANOID_REQUIRED, mapHumanoidPartial, normBone, type Role } from "./humanoid";
-import { type BodyAxes, checkJointLimit } from "./joint-limits";
+import { type BodyAxes, checkJointLimit, ROLE_LIMIT_NAME } from "./joint-limits";
 
 export type FingerName = "thumb" | "index" | "middle" | "ring" | "pinky";
 export const FINGER_NAMES: readonly FingerName[] = ["thumb", "index", "middle", "ring", "pinky"];
@@ -190,6 +190,8 @@ const REL_PARENT = (r: RetargetRole): RetargetRole | "chestTop" | null => {
 interface Rig {
   n: number; names: string[]; parent: number[]; order: number[]; idx: Map<string, number>;
   pos: Vec3[]; rot: Quat[]; restW: Quat[]; restP: Vec3[]; dirL: (Vec3 | null)[];
+  /** Name each bone's joint limit is looked up by (its role's standard name where it has one). */
+  limitName: string[];
   map: RigMap; role: Partial<Record<RetargetRole, number>>; spine: number[]; neck: number[]; chestTop: number; hips: number;
   body: BodyAxes; B: Quat;
   /** Height of the floor along `up` (lowest foot or toe joint at rest), hip and head height above it. */
@@ -245,8 +247,12 @@ function prepare(bones: readonly RigBone[], overrides?: Partial<Record<RetargetR
   }
   const resolve = (r: RetargetRole): Quat | undefined => { if (restF.has(r)) return restF.get(r); const p = REL_PARENT(r); return p ? (p === "chestTop" ? B : resolve(p)) : undefined; };
   for (const r of allRoles()) if (role[r] !== undefined && !restF.has(r)) { const f = resolve(r); if (f) restF.set(r, f); }
+  const limitName = [...names];
+  for (const n of map.spine) limitName[idx.get(n)!] = "Spine";
+  for (const n of map.neck) limitName[idx.get(n)!] = "Neck";
+  for (const [r, i] of Object.entries(role)) if (i !== undefined && ROLE_LIMIT_NAME[r]) limitName[i] = ROLE_LIMIT_NAME[r]!;
   return {
-    n: bones.length, names, parent, order, idx, pos, rot, restW, restP, dirL,
+    n: bones.length, names, parent, order, idx, pos, rot, restW, restP, dirL, limitName,
     map, role, spine: map.spine.map((n) => idx.get(n)!), neck: map.neck.map((n) => idx.get(n)!), chestTop, hips,
     body, B, ground, hipH, headH, ankleH, leg, arm, restF,
   };
@@ -255,12 +261,12 @@ function prepare(bones: readonly RigBone[], overrides?: Partial<Record<RetargetR
 interface Pose { W: Quat[]; P: Vec3[]; L: Quat[] }
 
 /** Forward kinematics. `want[i]` = wanted world rotation (null keeps the rest local); `rootP` = hips world position. */
-function fk(rig: Rig, want: (Quat | null)[], rootP: Vec3, limits: boolean): Pose {
+function fk(rig: Rig, want: (Quat | null)[], rootP: Vec3, limits: boolean, slack?: readonly number[]): Pose {
   const W: Quat[] = new Array(rig.n), P: Vec3[] = new Array(rig.n), L: Quat[] = new Array(rig.n);
   for (const i of rig.order) {
     const p = rig.parent[i]!; const pw = p >= 0 ? W[p]! : ID;
     let l = want[i] ? quatNormalize(quatMul(quatConj(pw), want[i]!)) : rig.rot[i]!;
-    if (limits && want[i] && p >= 0) { const dl = rig.dirL[i]; if (dl) l = checkJointLimit(rig.names[i]!, l, rig.rot[i]!, dl, rig.restW[p]!, rig.body).q; }
+    if (limits && want[i] && p >= 0) { const dl = rig.dirL[i]; if (dl) l = checkJointLimit(rig.limitName[i]!, l, rig.rot[i]!, dl, rig.restW[p]!, rig.body, slack?.[i] ?? 0, rig.dirL[p] ?? undefined).q; }
     L[i] = l; W[i] = quatMul(pw, l);
     P[i] = i === rig.hips ? rootP : p >= 0 ? add(P[p]!, rotateVec(pw, rig.pos[i]!)) : rig.pos[i]!;
   }
@@ -289,6 +295,10 @@ export interface RetargetOptions {
   contacts?: boolean;
   /** Apply the target's joint limits. Default true. */
   limits?: boolean;
+  /** Keep arms out of the torso and legs out of each other (no deeper than the recording). Default true. */
+  clearance?: boolean;
+  /** The target's torso radius around the hips–chest line (skeleton units), e.g. measured from its mesh. Default 0.1 × hip height. */
+  torsoRadius?: number;
 }
 export interface RetargetContact { kind: "foot" | "hands" | "hand"; side?: "L" | "R"; start: number; end: number }
 export interface RetargetClip {
@@ -395,12 +405,56 @@ export function retargetClip(
     return add(add(horiz(tHipsRest, up), disp[t]!), mul(up, T.ground + k * hsrc));
   };
   const wants: (Quat | null)[][] = []; const roots: Vec3[] = []; const poses: Pose[] = [];
-  for (let t = 0; t < nF; t++) { wants.push(wantAt(t)); roots.push(rootAt(t)); poses.push(fk(T, wants[t]!, roots[t]!, limits)); }
+  // A performer can go past the table's ranges (it is a conservative average), so each joint may go
+  // as far past its limit as the recording itself does on this skeleton at that frame, and no further.
+  const slack: number[][] = [];
+  for (let t = 0; t < nF; t++) {
+    wants.push(wantAt(t)); roots.push(rootAt(t));
+    const s: number[] = new Array(T.n).fill(0);
+    if (limits) { const free = fk(T, wants[t]!, roots[t]!, false); for (let i = 0; i < T.n; i++) { const p = T.parent[i]!; const dl = T.dirL[i]; if (wants[t]![i] && p >= 0 && dl) s[i] = checkJointLimit(T.limitName[i]!, free.L[i]!, T.rot[i]!, dl, T.restW[p]!, T.body, 0, T.dirL[p] ?? undefined).over; } }
+    slack.push(s); poses.push(fk(T, wants[t]!, roots[t]!, limits, s));
+  }
   // ---- floor: lift the hips where a foot or toe would go under
   const footBones = (["footL", "footR", "toeL", "toeR"] as const).map((r) => T.role[r]).filter((i): i is number => i !== undefined);
   if (parts.body) for (let t = 0; t < nF; t++) {
     const low = Math.min(...footBones.map((i) => dot(poses[t]!.P[i]!, up)));
-    if (low < T.ground - 1e-4 * T.hipH) { roots[t] = add(roots[t]!, mul(up, T.ground - low)); poses[t] = fk(T, wants[t]!, roots[t]!, limits); }
+    if (low < T.ground - 1e-4 * T.hipH) { roots[t] = add(roots[t]!, mul(up, T.ground - low)); poses[t] = fk(T, wants[t]!, roots[t]!, limits, slack[t]); }
+  }
+  // ---- clearance: arms out of the torso and legs out of each other, no deeper than in the recording
+  if (parts.body && opts.clearance !== false) {
+    const rTs = 0.1 * S.hipH, rLs = 0.04 * S.hipH, rTt = opts.torsoRadius ?? 0.1 * T.hipH, rLt = 0.04 * T.hipH, ratio = T.hipH / S.hipH;
+    const segPt = (p: Vec3, a: Vec3, b: Vec3): Vec3 => { const ab = sub(b, a); const kk = clamp(dot(sub(p, a), ab) / Math.max(1e-12, dot(ab, ab)), 0, 1); return add(a, mul(ab, kk)); };
+    const armPts = (P: Vec3[], R: Partial<Record<RetargetRole, number>>, side: "L" | "R"): Vec3[] => { const ua = P[R[`upperArm${side}`]!]!, fa = P[R[`foreArm${side}`]!]!, h = P[R[`hand${side}`]!]!; return [lerp3(ua, fa, 0.75), fa, lerp3(fa, h, 0.5), h]; };
+    const armDeep = (P: Vec3[], rig: Rig, side: "L" | "R", rT: number, rL: number) => { let best = { d: -Infinity, p: ZERO as Vec3, c: ZERO as Vec3 }; for (const p of armPts(P, rig.role, side)) { const c = segPt(p, P[rig.hips]!, P[rig.chestTop]!); const d = rT + rL - len(sub(p, c)); if (d > best.d) best = { d, p, c }; } return best; };
+    const closest = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => { let best = { dist: Infinity, p: a, q: c }; for (let i = 0; i <= 12; i++) { const p = lerp3(a, b, i / 12); const q = segPt(p, c, d); const dd = len(sub(p, q)); if (dd < best.dist) best = { dist: dd, p, q }; } return best; };
+    const kids: number[][] = T.names.map(() => []); for (let i = 0; i < T.n; i++) { const p = T.parent[i]!; if (p >= 0) kids[p]!.push(i); }
+    const below = (i: number): number[] => { const out = [i]; for (let k = 0; k < out.length; k++) out.push(...kids[out[k]!]!); return out; };
+    const chain: Partial<Record<RetargetRole, number[]>> = {};
+    for (const r of ["upperArmL", "upperArmR", "thighL", "thighR"] as const) { const i = T.role[r]; if (i !== undefined) chain[r] = below(i); }
+    const swing = (want: (Quat | null)[], P: Vec3[], W: Quat[], r: "upperArmL" | "upperArmR" | "thighL" | "thighR", p: Vec3, out: Vec3, push: number) => {
+      const A = P[T.role[r]!]!; const v = sub(p, A); const axis = norm(cross(v, out)); if (len(axis) < 0.5) return;
+      const Q = quatFromAxisAngle(axis, Math.atan2(push, len(v)) * (180 / Math.PI));
+      for (const i of chain[r]!) if (want[i]) want[i] = quatNormalize(quatMul(Q, want[i]!)); else if (i === T.role[r]) want[i] = quatNormalize(quatMul(Q, W[i]!));
+    };
+    for (let t = 0; t < nF; t++) {
+      for (let it = 0; it < 3; it++) {
+        const pose = poses[t]!; const want = [...wants[t]!]; let moved = false;
+        for (const side of ["L", "R"] as const) {
+          const tg = armDeep(pose.P, T, side, rTt, rLt); const sd = armDeep(sP[t]!, S, side, rTs, rLs);
+          const e = tg.d - Math.max(0, sd.d) * ratio;
+          if (e > 1e-4 * T.hipH) { let out = norm(sub(tg.p, tg.c)); if (len(out) < 0.5) out = mul(T.body.left, side === "L" ? 1 : -1); swing(want, pose.P, pose.W, `upperArm${side}`, tg.p, out, e * 1.05); moved = true; }
+        }
+        const legT = closest(pose.P[T.role.shinL!]!, pose.P[T.role.footL!]!, pose.P[T.role.shinR!]!, pose.P[T.role.footR!]!);
+        const legS = closest(sP[t]![S.role.shinL!]!, sP[t]![S.role.footL!]!, sP[t]![S.role.shinR!]!, sP[t]![S.role.footR!]!);
+        const eL = (2 * rLt - legT.dist) - Math.max(0, 2 * rLs - legS.dist) * ratio;
+        if (eL > 1e-4 * T.hipH) {
+          let n = norm(sub(legT.p, legT.q)); if (len(n) < 0.5) n = T.body.left;
+          swing(want, pose.P, pose.W, "thighL", legT.p, n, eL * 0.55); swing(want, pose.P, pose.W, "thighR", legT.q, mul(n, -1), eL * 0.55); moved = true;
+        }
+        if (!moved) break;
+        wants[t] = want; poses[t] = fk(T, want, roots[t]!, limits, slack[t]);
+      }
+    }
   }
   // ---- contacts, found on the source
   const contacts: RetargetContact[] = []; const goals: [string, Vec3][][] = source.frames.map(() => []);
@@ -408,6 +462,10 @@ export function retargetClip(
     const runs = (flags: boolean[], minLen: number): [number, number][] => { const out: [number, number][] = []; let s = -1; for (let t = 0; t <= flags.length; t++) { if (t < flags.length && flags[t]) { if (s < 0) s = t; } else if (s >= 0) { if (t - s >= minLen) out.push([s, t - 1]); s = -1; } } return out; };
     const speed = (bi: number, t: number) => { const a = sP[Math.max(0, t - 1)]![bi]!, b = sP[Math.min(nF - 1, t + 1)]![bi]!; const dt = (Math.min(nF - 1, t + 1) - Math.max(0, t - 1)) / fps; return dt > 0 ? len(sub(b, a)) / dt / S.hipH : 0; };
     const blend = Math.max(2, Math.round(fps / 8));
+    // A foot pin follows the recording's own movement (a heel pivot), but not the last couple of
+    // centimetres of capture jitter: within that it stays put. A still hand follows it exactly.
+    const deadband = 0.02 * T.hipH;
+    const follow = (d: Vec3): Vec3 => { const l = len(d); return l <= deadband ? ZERO : mul(d, 1 - deadband / l); };
     // Goals per frame: [bone, goal, weight].
     const legGoal: Map<number, { goal: Vec3; w: number }>[] = source.frames.map(() => new Map());
     const armGoal: Map<number, { goal: Vec3; w: number }>[] = source.frames.map(() => new Map());
@@ -415,7 +473,9 @@ export function retargetClip(
       for (let t = Math.max(0, s - blend); t <= Math.min(nF - 1, e + blend); t++) {
         const w = t < s ? 1 - (s - t) / (blend + 1) : t > e ? 1 - (t - e) / (blend + 1) : 1;
         const cur = store[t]!.get(bi); if (cur && cur.w >= w) continue;
-        store[t]!.set(bi, { goal: pin(Math.min(Math.max(t, s), e)), w });
+        // Outside the span the correction fades, not the position (the limb may be moving fast there).
+        const edge = Math.min(Math.max(t, s), e); const g = pin(edge);
+        store[t]!.set(bi, { goal: t === edge ? g : add(poses[t]!.P[bi]!, sub(g, poses[edge]!.P[bi]!)), w });
       }
     };
     for (const side of ["L", "R"] as const) {
@@ -424,10 +484,34 @@ export function retargetClip(
       const flags = source.frames.map((_f, t) => (dot(sP[t]![sf]!, S.body.up) - sGround) / S.hipH < sRestAnkle + 0.08 && speed(sf, t) < 0.4);
       for (const [s, e] of runs(flags, 3)) {
         contacts.push({ kind: "foot", side, start: s, end: e });
-        let avg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) avg = add(avg, poses[t]!.P[tf]!); avg = mul(avg, 1 / (e - s + 1));
+        // The pin follows the recording's own foot (a heel pivot or a shuffle stays), scaled to the target.
+        let avg: Vec3 = [0, 0, 0], sAvg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) { avg = add(avg, poses[t]!.P[tf]!); sAvg = add(sAvg, sP[t]![sf]!); } avg = mul(avg, 1 / (e - s + 1)); sAvg = mul(sAvg, 1 / (e - s + 1));
         const minUp = T.ground + T.ankleH[side] * 0.9;
         if (dot(avg, up) < minUp) avg = add(avg, mul(up, minUp - dot(avg, up)));
-        addSpan(legGoal, tf, s, e, () => avg);
+        addSpan(legGoal, tf, s, e, (t) => add(avg, follow(mul(rotateVec(M, sub(sP[t]![sf]!, sAvg)), k))));
+      }
+    }
+    // Two planted feet mustn't stand inside each other: where the shorter plant would, it moves
+    // aside as a whole (a constant offset, so it still doesn't slide), no closer than the recording.
+    if (opts.clearance !== false) {
+      const rLs = 0.04 * S.hipH, rLt = 0.04 * T.hipH, ratio = T.hipH / S.hipH;
+      const feet = contacts.filter((c) => c.kind === "foot" && c.side);
+      for (const c of feet) {
+        const side = c.side!; const os = side === "L" ? "R" : "L";
+        const me = T.role[`foot${side}`]!, other = T.role[`foot${os}`]!, sMe = S.role[`foot${side}`]!, sOther = S.role[`foot${os}`]!;
+        let push = 0; let dir: Vec3 = [0, 0, 0];
+        for (let t = c.start; t <= c.end; t++) {
+          const o = feet.find((x) => x.side === os && x.start <= t && x.end >= t);
+          if (!o || o.end - o.start < c.end - c.start || (o.end - o.start === c.end - c.start && side === "L")) continue;
+          const gm = legGoal[t]!.get(me)?.goal, go = legGoal[t]!.get(other)?.goal; if (!gm || !go) continue;
+          const need = 2 * rLt * 1.05 - Math.max(0, 2 * rLs - len(sub(sP[t]![sMe]!, sP[t]![sOther]!))) * ratio;
+          const d = sub(gm, go); const h = sub(d, mul(up, dot(d, up)));
+          dir = add(dir, h);
+          push = Math.max(push, need - len(d));
+        }
+        if (push <= 0) continue;
+        dir = len(dir) > 1e-9 ? norm(dir) : mul(T.body.left, side === "L" ? 1 : -1);
+        for (let t = Math.max(0, c.start - blend); t <= Math.min(nF - 1, c.end + blend); t++) { const g = legGoal[t]!.get(me); if (g) g.goal = add(g.goal, mul(dir, push)); }
       }
     }
     // Hands together.
@@ -448,8 +532,8 @@ export function retargetClip(
       const flags = source.frames.map((_f, t) => speed(sh, t) < 0.1 && !together[t]);
       for (const [s, e] of runs(flags, Math.max(5, Math.round(fps / 4)))) {
         contacts.push({ kind: "hand", side, start: s, end: e });
-        let avg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) avg = add(avg, poses[t]!.P[th]!); avg = mul(avg, 1 / (e - s + 1));
-        for (let t = s; t <= e; t++) if (!armGoal[t]!.has(th)) armGoal[t]!.set(th, { goal: avg, w: 1 });
+        let avg: Vec3 = [0, 0, 0], sAvg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) { avg = add(avg, poses[t]!.P[th]!); sAvg = add(sAvg, sP[t]![sh]!); } avg = mul(avg, 1 / (e - s + 1)); sAvg = mul(sAvg, 1 / (e - s + 1));
+        for (let t = s; t <= e; t++) if (!armGoal[t]!.has(th)) armGoal[t]!.set(th, { goal: add(avg, mul(rotateVec(M, sub(sP[t]![sh]!, sAvg)), k)), w: 1 });
       }
     }
     // ---- solve
@@ -467,25 +551,57 @@ export function retargetClip(
         drop = Math.max(drop, disc >= 0 ? -a - Math.sqrt(disc) : Math.max(0, -a));
       }
       drop = Math.min(drop, 0.5 * T.hipH);
-      if (drop > 0) { roots[t] = sub(roots[t]!, mul(up, drop)); pose = fk(T, wants[t]!, roots[t]!, limits); }
+      if (drop > 0) { roots[t] = sub(roots[t]!, mul(up, drop)); pose = fk(T, wants[t]!, roots[t]!, limits, slack[t]); }
       const want = [...wants[t]!];
-      const W = pose.W, P = pose.P;
-      const solve2 = (upper: number, lower: number, end: number, goal: Vec3, sign: 1 | -1, record: boolean) => {
-        const pole = mul(rotateVec(W[upper]!, rotateVec(quatConj(T.restW[upper]!), T.body.fwd)), sign);
-        const r = twoBone(P[upper]!, P[lower]!, P[end]!, goal, pole, W[upper]!, W[lower]!);
-        want[upper] = r.upper; want[lower] = r.lower; want[end] = W[end]!;
-        if (record) goals[t]!.push([T.names[end]!, goal]);
-      };
+      const jobs: { upper: number; lower: number; end: number; goal: Vec3; sign: 1 | -1; endW: Quat }[] = [];
       for (const { bi, goal, w } of legG) {
         const side = bi === T.role.footL ? "L" : "R";
-        solve2(T.role[`thigh${side}`]!, T.role[`shin${side}`]!, bi, goal, 1, w >= 1);
+        jobs.push({ upper: T.role[`thigh${side}`]!, lower: T.role[`shin${side}`]!, end: bi, goal, sign: 1, endW: pose.W[bi]! });
+        if (w >= 1) goals[t]!.push([T.names[bi]!, goal]);
       }
       for (const [bi, g] of armGoal[t]!) {
         const side = bi === T.role.handL ? "L" : "R";
-        solve2(T.role[`upperArm${side}`]!, T.role[`foreArm${side}`]!, bi, g.goal, -1, true);
+        jobs.push({ upper: T.role[`upperArm${side}`]!, lower: T.role[`foreArm${side}`]!, end: bi, goal: g.goal, sign: -1, endW: pose.W[bi]! });
+        goals[t]!.push([T.names[bi]!, g.goal]);
+      }
+      // Solve, let the joint limits have their say, and solve again from there until the ends land.
+      let cur = pose;
+      for (let it = 0; it < 6; it++) {
+        const W = cur.W, P = cur.P; let worst = 0;
+        for (const j of jobs) {
+          const err = len(sub(P[j.end]!, j.goal)); worst = Math.max(worst, err);
+          if (it > 0 && err < 5e-4 * T.hipH) continue;
+          const pole = mul(rotateVec(W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign);
+          const r = twoBone(P[j.upper]!, P[j.lower]!, P[j.end]!, j.goal, pole, W[j.upper]!, W[j.lower]!);
+          want[j.upper] = r.upper; want[j.lower] = r.lower; want[j.end] = j.endW;
+        }
+        if (it > 0 && worst < 5e-4 * T.hipH) break;
+        cur = fk(T, want, roots[t]!, limits, slack[t]);
+      }
+      // Where a limit still keeps an end off its goal, swing the knee or elbow around the
+      // root–goal line (the bend stays natural, the limb just turns) and keep the closest.
+      if (limits) for (const j of jobs) {
+        const errOf = (p: Pose) => len(sub(p.P[j.end]!, j.goal));
+        let best = errOf(cur); if (best < 5e-4 * T.hipH) continue;
+        const base = cur; let bestWant = want.slice();
+        for (const a of SWIVELS) {
+          const W = base.W, P = base.P; const w2 = bestWant.slice();
+          const axis = norm(sub(j.goal, P[j.upper]!));
+          const pole = rotateVec(quatFromAxisAngle(axis, a), mul(rotateVec(W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign));
+          let p2 = base;
+          for (let k2 = 0; k2 < 5; k2++) {
+            const r = twoBone(p2.P[j.upper]!, p2.P[j.lower]!, p2.P[j.end]!, j.goal, k2 === 0 ? pole : mul(rotateVec(p2.W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign), p2.W[j.upper]!, p2.W[j.lower]!);
+            w2[j.upper] = r.upper; w2[j.lower] = r.lower; w2[j.end] = j.endW;
+            p2 = fk(T, w2, roots[t]!, limits, slack[t]);
+          }
+          const e = errOf(p2);
+          if (e < best - 1e-6 * T.hipH) { best = e; cur = p2; want.splice(0, want.length, ...w2); }
+          if (best < 5e-4 * T.hipH) break;
+        }
+        bestWant = want;
       }
       wants[t] = want;
-      poses[t] = fk(T, want, roots[t]!, limits);
+      poses[t] = cur;
     }
     // Free feet that the settle pushed under the floor come back up.
     for (let t = 0; t < nF; t++) {
@@ -499,7 +615,38 @@ export function retargetClip(
         want[th] = r.upper; want[sh] = r.lower; want[f] = pose.W[f]!;
         changed = true;
       }
-      if (changed) { wants[t] = want; pose = fk(T, want, roots[t]!, limits); poses[t] = pose; }
+      if (changed) { wants[t] = want; pose = fk(T, want, roots[t]!, limits, slack[t]); poses[t] = pose; }
+    }
+  }
+  // ---- knees apart: where the shins still cross deeper than in the recording, turn each leg about
+  // its hip–ankle line (the ankle and foot stay put, so planted feet don't move).
+  if (parts.body && opts.clearance !== false) {
+    const rLs = 0.04 * S.hipH, rLt = 0.04 * T.hipH, ratio = T.hipH / S.hipH;
+    const segPt = (p: Vec3, a: Vec3, b: Vec3): Vec3 => { const ab = sub(b, a); const kk = clamp(dot(sub(p, a), ab) / Math.max(1e-12, dot(ab, ab)), 0, 1); return add(a, mul(ab, kk)); };
+    const closest = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => { let best = { dist: Infinity, p: a, q: c }; for (let i = 0; i <= 16; i++) { const p = lerp3(a, b, i / 16); const q = segPt(p, c, d); const dd = len(sub(p, q)); if (dd < best.dist) best = { dist: dd, p, q }; } return best; };
+    const R = T.role;
+    for (let t = 0; t < nF; t++) {
+      for (let it = 0; it < 4; it++) {
+        const pose = poses[t]!;
+        const legT = closest(pose.P[R.shinL!]!, pose.P[R.footL!]!, pose.P[R.shinR!]!, pose.P[R.footR!]!);
+        const legS = closest(sP[t]![S.role.shinL!]!, sP[t]![S.role.footL!]!, sP[t]![S.role.shinR!]!, sP[t]![S.role.footR!]!);
+        const e = (2 * rLt - legT.dist) - Math.max(0, 2 * rLs - legS.dist) * ratio;
+        if (e <= 1e-4 * T.hipH) break;
+        let n = norm(sub(legT.p, legT.q)); if (len(n) < 0.5) n = T.body.left;
+        const want = [...wants[t]!]; let moved = false;
+        for (const [side, p, out] of [["L", legT.p, n], ["R", legT.q, mul(n, -1)]] as const) {
+          const th = R[`thigh${side}`]!, sh = R[`shin${side}`]!, f = R[`foot${side}`]!;
+          const A = pose.P[th]!; const axis = norm(sub(pose.P[f]!, A));
+          const rad = sub(sub(p, A), mul(axis, dot(sub(p, A), axis))); const rl = len(rad); if (rl < 0.02 * T.hipH) continue;
+          const tang = norm(cross(axis, rad)); const g = dot(tang, out); if (Math.abs(g) < 0.2) continue;
+          const ang = clamp((e * 0.55) / (rl * Math.abs(g)), 0, 0.6) * Math.sign(g) * (180 / Math.PI);
+          const Q = quatFromAxisAngle(axis, ang);
+          want[th] = quatNormalize(quatMul(Q, pose.W[th]!)); want[sh] = quatNormalize(quatMul(Q, pose.W[sh]!)); want[f] = pose.W[f]!;
+          moved = true;
+        }
+        if (!moved) break;
+        wants[t] = want; poses[t] = fk(T, want, roots[t]!, limits, slack[t]);
+      }
     }
   }
   if (!S.role.toeL && T.role.toeL) warnings.push("The source has no toe bones, so the toes stay at rest.");
@@ -515,6 +662,65 @@ export function retargetClip(
     source: S.map, target: T.map, contacts, goals,
     ground: T.ground, up, hipHeight: T.hipH, warnings,
   };
+}
+
+// ---------------------------------------------------------------- checks
+export interface RetargetCheck {
+  /** Worst excess over a joint limit, in degrees (0 = every joint in range). */
+  limit: { over: number; bone?: string; frame?: number };
+  /** Worst sideways slide of a planted foot away from where the recording keeps it (skeleton units). */
+  footSlide: { max: number; side?: "L" | "R"; frame?: number };
+  /** Worst distance of a hand or foot from its contact goal (skeleton units). */
+  contact: { max: number; bone?: string; frame?: number };
+  /** Per frame: how deep any arm point sits inside the torso, or the shins inside each other (skeleton units). */
+  inside: number[];
+  /** Per frame: which part `inside` measures ("left arm", "legs"). */
+  insidePart: string[];
+}
+
+/**
+ * Measures a retargeted clip on its target: joint limits, planted-foot slide, contact error and
+ * limbs inside the body. `torsoRadius` and `limbRadius` default to 0.1 and 0.04 of hip height.
+ * With `baseline` (the same clip retargeted with limits, contacts and clearance off), joint limits
+ * count only how far a joint goes past where the recording itself took it.
+ */
+export function checkRetarget(target: { bones: readonly RigBone[]; overrides?: Partial<Record<RetargetRole, string | null>> }, clip: RetargetClip, opts: { torsoRadius?: number; limbRadius?: number; baseline?: RetargetClip } = {}): RetargetCheck {
+  const T = prepare(target.bones, target.overrides);
+  if ("missing" in T) throw new Error(missingMessage("target", T.missing));
+  const out: RetargetCheck = { limit: { over: 0 }, footSlide: { max: 0 }, contact: { max: 0 }, inside: [], insidePart: [] };
+  const driven = new Set(clip.driven.map((n) => T.idx.get(n)).filter((i): i is number => i !== undefined));
+  clip.rot.forEach((L, t) => {
+    for (const i of driven) {
+      const p = T.parent[i]!; const dl = T.dirL[i]; if (p < 0 || !dl) continue;
+      const base = opts.baseline?.rot[t]?.[i];
+      const own = base ? checkJointLimit(T.limitName[i]!, base, T.rot[i]!, dl, T.restW[p]!, T.body, 0, T.dirL[p] ?? undefined).over : 0;
+      const over = checkJointLimit(T.limitName[i]!, L[i]!, T.rot[i]!, dl, T.restW[p]!, T.body, 0, T.dirL[p] ?? undefined).over - own;
+      if (over > out.limit.over) out.limit = { over, bone: T.names[i]!, frame: t };
+    }
+  });
+  const up = clip.up; const flat = (v: Vec3) => sub(v, mul(up, dot(v, up)));
+  for (const c of clip.contacts) {
+    if (c.kind !== "foot" || !c.side) continue;
+    const f = T.role[`foot${c.side}`]!; const name = T.names[f]!;
+    for (let t = c.start; t <= c.end; t++) { const g = clip.goals[t]!.find(([n]) => n === name)?.[1]; if (!g) continue; const d = len(sub(flat(clip.joints[t]![f]!), flat(g))); if (d > out.footSlide.max) out.footSlide = { max: d, side: c.side, frame: t }; }
+  }
+  clip.goals.forEach((gs, t) => { for (const [name, g] of gs) { const i = T.idx.get(name); if (i === undefined) continue; const d = len(sub(clip.joints[t]![i]!, g)); if (d > out.contact.max) out.contact = { max: d, bone: name, frame: t }; } });
+  const rT = opts.torsoRadius ?? 0.1 * T.hipH, rL = opts.limbRadius ?? 0.04 * T.hipH;
+  const segDist = (p: Vec3, a: Vec3, b: Vec3) => { const ab = sub(b, a); const k = clamp(dot(sub(p, a), ab) / Math.max(1e-12, dot(ab, ab)), 0, 1); return len(sub(p, add(a, mul(ab, k)))); };
+  const segSeg = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => { let m = Infinity; for (let k = 0; k <= 8; k++) { const p = lerp3(a, b, k / 8); m = Math.min(m, segDist(p, c, d)); } return m; };
+  const R = T.role;
+  for (const J of clip.joints) {
+    let deep = 0; let part = "";
+    const hipsP = J[T.hips]!, chest = J[T.chestTop]!;
+    for (const side of ["L", "R"] as const) {
+      const ua = J[R[`upperArm${side}`]!]!, fa = J[R[`foreArm${side}`]!]!, h = J[R[`hand${side}`]!]!;
+      for (const p of [lerp3(ua, fa, 0.75), fa, lerp3(fa, h, 0.5), h]) { const d = rT + rL - segDist(p, hipsP, chest); if (d > deep) { deep = d; part = side === "L" ? "left arm" : "right arm"; } }
+    }
+    const kL = J[R.shinL!]!, aL = J[R.footL!]!, kR = J[R.shinR!]!, aR = J[R.footR!]!;
+    const legs = 2 * rL - segSeg(kL, aL, kR, aR); if (legs > deep) { deep = legs; part = "legs"; }
+    out.inside.push(Math.max(0, deep)); out.insidePart.push(part);
+  }
+  return out;
 }
 
 function missingMessage(side: "source" | "target", missing: Role[]): string {
@@ -547,6 +753,9 @@ function twoBone(A: Vec3, B: Vec3, C: Vec3, T: Vec3, pole: Vec3, upperW: Quat, l
   const r2 = quatArc(rotateVec(Q, sub(C, B)), sub(C2, B2));
   return { upper: quatNormalize(quatMul(Q, upperW)), lower: quatNormalize(quatMul(r2, quatMul(Q, lowerW))) };
 }
+
+/** Knee/elbow swivels tried when a joint limit keeps a hand or foot off its goal: near first, then all round. */
+const SWIVELS = (() => { const out: number[] = []; for (let a = 10; a <= 180; a += 10) out.push(a, -a); return out; })();
 
 // ---------------------------------------------------------------- keys
 /** The Euler (XYZ degrees) closest to `prev` that gives the same turn as `e`. */

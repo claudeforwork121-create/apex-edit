@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  bakeRetarget, checkJointLimit, eulerFromQuat, mapRig, quatConj, quatFromAxisAngle, quatFromEuler, quatMul, quatNormalize,
+  bakeRetarget, checkJointLimit, checkRetarget, eulerFromQuat, mapRig, quatConj, quatFromAxisAngle, quatFromEuler, quatMul, quatNormalize,
   reduceKeys, retargetClip, rotateVec, unwrapEuler,
 } from "../src";
 import type { Quat, RetargetClip, RigBone, SourceFrame, Vec3 } from "../src";
@@ -203,7 +203,7 @@ describe("retargetClip", () => {
     for (const n of ["LeftLeg", "LeftForeArm"]) {
       const i = tgt.findIndex((b) => b.name === n); const b = tgt[i]!; const child = tgt.find((k) => k.parent === n)!;
       const d = mul(child.pos!, 1 / Math.hypot(...child.pos!));
-      expect(checkJointLimit(n, c.rot[0]![i]!, b.rot!, d, restW.get(b.parent!)!, body).over).toBeLessThan(0.01);
+      expect(checkJointLimit(n, c.rot[0]![i]!, b.rot!, d, restW.get(b.parent!)!, body, 0, mul(b.pos!, 1 / Math.hypot(...b.pos!))).over).toBeLessThan(0.01);
     }
   });
 
@@ -222,6 +222,39 @@ describe("retargetClip", () => {
     }
     // Never under the floor.
     for (let t = 0; t < 40; t++) for (const n of ["LeftToeBase", "RightToeBase", "LeftFoot"]) expect(clipJoint(c, t, n)[1]).toBeGreaterThan(c.ground - 1e-6);
+  });
+
+  it("lets a joint go as far past the table as the recording does, and no further", () => {
+    const src = rig(); const tgt = rig({ scale: 1.1 });
+    // Arm swung 75° back: 25° past the table's 50°, which a real performer can do.
+    const f = posed(src, { LeftArm: [[0, 1, 0], 75] });
+    const sp = fkPositions(src, f);
+    const c = ok(retargetClip({ bones: src, frames: [f] }, { bones: tgt }, { fps: 30, contacts: false, faceForward: false }));
+    const want = dirOf(sp.get("LeftArm")!, sp.get("LeftForeArm")!), got = dirOf(clipJoint(c, 0, "LeftArm"), clipJoint(c, 0, "LeftForeArm"));
+    expect(dist(want, got)).toBeLessThan(0.01);
+    const base = ok(retargetClip({ bones: src, frames: [f] }, { bones: tgt }, { fps: 30, contacts: false, faceForward: false, limits: false, clearance: false }));
+    expect(checkRetarget({ bones: tgt }, c).limit.over).toBeGreaterThan(20);
+    expect(checkRetarget({ bones: tgt }, c, { baseline: base }).limit.over).toBeLessThan(0.01);
+  });
+
+  it("keeps the arms out of a wider torso", () => {
+    const src = rig(); const tgt = rig();
+    const f = posed(src, { LeftArm: [[0, 0, 1], -80], RightArm: [[0, 0, 1], 80] }); // arms down at the sides
+    const frames = Array.from({ length: 5 }, () => f);
+    const torsoRadius = 0.25;
+    const off = ok(retargetClip({ bones: src, frames }, { bones: tgt }, { fps: 30, faceForward: false, torsoRadius, clearance: false }));
+    expect(Math.max(...checkRetarget({ bones: tgt }, off, { torsoRadius }).inside)).toBeGreaterThan(0.05);
+    const c = ok(retargetClip({ bones: src, frames }, { bones: tgt }, { fps: 30, faceForward: false, torsoRadius }));
+    expect(Math.max(...checkRetarget({ bones: tgt }, c, { torsoRadius }).inside)).toBeLessThan(0.01);
+  });
+
+  it("reports slide, contacts and limits for a pinned clip", () => {
+    const src = rig(); const tgt = rig({ legScale: 0.8, aPose: true });
+    const frames: SourceFrame[] = Array.from({ length: 40 }, (_v, t) => ({ rot: {}, hips: [0.01 * Math.sin(t / 6), 0.95 - 0.01 * (1 - Math.cos(t / 6)), 0] as Vec3 }));
+    const c = ok(retargetClip({ bones: src, frames }, { bones: tgt }, { fps: 30, faceForward: false }));
+    const k = checkRetarget({ bones: tgt }, c);
+    expect(k.footSlide.max).toBeLessThan(1e-3); expect(k.contact.max).toBeLessThan(1e-3); expect(k.limit.over).toBeLessThan(0.01);
+    expect(k.inside.length).toBe(40);
   });
 
   it("keeps clapping hands together on a wider target", () => {
