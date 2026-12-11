@@ -65,4 +65,18 @@ describe("my moves", () => {
     const hips = (o as { poses: Record<string, { position: { keyframes: { v: number[] }[] } }> }).poses.Hips!.position.keyframes;
     for (const k of hips) expect(Math.abs(k.v[2]!)).toBeLessThan(0.05); // in place
   });
+  it("eases into each repeat when a move doesn't end the way it began", () => {
+    // The arm lifts 0 to 60 degrees and the hips sink 10 cm: repeating it must not snap back.
+    const frames: SourceFrame[] = Array.from({ length: 21 }, (_v, i) => ({ rot: { LeftArm: quatFromAxisAngle([0, 0, 1], 3 * i) }, hips: [0, 1 - 0.005 * i, 0] }));
+    const m = makeMove("m", "Lift", { bones, frames, fps: 20 }, undefined, "");
+    const out = moveFrames(m, { speed: 1, size: 1, repeat: 3 }).frames;
+    expect(out).toHaveLength(61);
+    const arm = out.map((f) => angleZ(f.rot.LeftArm!));
+    const steps = arm.slice(1).map((a, i) => Math.abs(a - arm[i]!));
+    expect(Math.max(...steps)).toBeLessThan(3 * 4); // the move itself turns 3° a frame; a snap would be 57°
+    expect(arm[20]).toBeCloseTo(60, 3); // the seam frame is where the first pass ended
+    expect(arm[60]).toBeCloseTo(60, 3); // and each pass still ends on its own last pose
+    const hy = out.map((f) => f.hips![1]);
+    expect(Math.max(...hy.slice(1).map((h, i) => Math.abs(h - hy[i]!)))).toBeLessThan(0.02);
+  });
 });

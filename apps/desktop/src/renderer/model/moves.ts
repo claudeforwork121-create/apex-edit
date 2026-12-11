@@ -33,7 +33,7 @@ export const moveFile = (id: string) => `${id}.json`;
 export const moveSeconds = (m: Pick<SavedMove, "fps" | "frames">) => Math.max(0, (m.frames.length - 1) / (m.fps || 30));
 export const entryOf = (m: SavedMove): MoveEntry => ({ id: m.id, name: m.name, seconds: Math.round(moveSeconds(m) * 100) / 100, created: m.created, ...(m.from ? { from: m.from } : {}) });
 
-const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+const r5 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 /** A move from frames, rounded so the file stays small. */
 export function makeMove(id: string, name: string, src: { bones: readonly RigBone[]; overrides?: RoleMap; frames: readonly SourceFrame[]; fps: number }, from?: string, created = new Date().toISOString()): SavedMove {
@@ -123,7 +123,8 @@ export function moveFrames(m: SavedMove, o: MoveOptions): MotionFrames {
   const size = Math.max(0, o.size ?? 1);
   const map = mapRig(m.bones, m.overrides);
   const hips = map.roles.hips;
-  let frames = m.frames.map((f) => ({ rot: { ...f.rot }, ...(f.hips ? { hips: [...f.hips] as Vec3 } : {}) }));
+  // Rounding in the file leaves rotations a hair off unit length; the solver expects unit quaternions.
+  let frames = m.frames.map((f) => ({ rot: Object.fromEntries(Object.entries(f.rot).map(([k, q]) => [k, quatNormalize(q)])) as Record<string, Quat>, ...(f.hips ? { hips: [...f.hips] as Vec3 } : {}) }));
   const up = upInHipsParent(m.bones, m.overrides);
   if (Math.abs(size - 1) > 1e-6 && frames.length > 1) {
     const names = new Set<string>(); for (const f of frames) for (const k of Object.keys(f.rot)) names.add(k);
@@ -148,15 +149,30 @@ export function moveFrames(m: SavedMove, o: MoveOptions): MotionFrames {
     const D: Vec3 = p0 && p1 ? (() => { const d: Vec3 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]; if (!up) return d; const k = dotV(d, up); return [d[0] - up[0] * k, d[1] - up[1] * k, d[2] - up[2] * k]; })() : [0, 0, 0];
     const out: typeof frames = [...frames];
     let Rk: Quat = [0, 0, 0, 1]; let Tk: Vec3 = [0, 0, 0];
+    // A move that doesn't end the way it began eases out of where the last pass ended over the
+    // first part of the next, so the repeat doesn't jump.
+    const ease = Math.min(Math.floor((frames.length - 1) / 2), Math.max(1, Math.round(m.fps * 0.4)));
+    const placed = (f: (typeof frames)[number]) => {
+      const rot = { ...f.rot };
+      if (q0 && f.rot[hips]) rot[hips] = quatNormalize(quatMul(Rk, f.rot[hips]!));
+      const hp = f.hips && p0 ? addV(addV(rotateVec(Rk, [f.hips[0] - p0[0], f.hips[1] - p0[1], f.hips[2] - p0[2]]), p0), Tk) : f.hips;
+      return { rot, ...(hp ? { hips: hp } : {}) };
+    };
     for (let k = 1; k < n; k++) {
       Tk = addV(Tk, rotateVec(Rk, D)); Rk = quatNormalize(quatMul(Rk, R));
+      const end = out[out.length - 1]!, begin = placed(frames[0]!);
+      const dRot: Record<string, Quat> = {};
+      for (const [b, q] of Object.entries(begin.rot)) { const e = end.rot[b]; if (e) dRot[b] = quatNormalize(quatMul(e, quatConj(q))); }
+      const dHips: Vec3 | null = end.hips && begin.hips ? [end.hips[0] - begin.hips[0], end.hips[1] - begin.hips[1], end.hips[2] - begin.hips[2]] : null;
       // The last frame of one pass is the first of the next.
       for (let i = 1; i < frames.length; i++) {
-        const f = frames[i]!;
-        const rot = { ...f.rot };
-        if (q0 && f.rot[hips]) rot[hips] = quatNormalize(quatMul(Rk, f.rot[hips]!));
-        const hp = f.hips && p0 ? addV(addV(rotateVec(Rk, [f.hips[0] - p0[0], f.hips[1] - p0[1], f.hips[2] - p0[2]]), p0), Tk) : f.hips;
-        out.push({ rot, ...(hp ? { hips: hp } : {}) });
+        const f = placed(frames[i]!);
+        if (i < ease) {
+          const x = i / ease; const w = 1 - x * x * (3 - 2 * x);
+          for (const [b, d] of Object.entries(dRot)) { const q = f.rot[b]; if (q) f.rot[b] = quatNormalize(quatMul(quatSlerp([0, 0, 0, 1], d, w), q)); }
+          if (dHips && f.hips) f.hips = addV(f.hips, [dHips[0] * w, dHips[1] * w, dHips[2] * w]);
+        }
+        out.push(f);
       }
     }
     frames = out;

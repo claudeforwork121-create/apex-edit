@@ -464,6 +464,16 @@ export function retargetClip(
       }
     }
   }
+  // Which way a knee or elbow bends for leg/arm IK: toward where it already points, so a pin that
+  // barely pulls barely changes the limb; the bone's own forward axis decides only when the limb
+  // is close to straight.
+  const axisPole = (W: readonly Quat[], upper: number, sign: 1 | -1): Vec3 => mul(rotateVec(W[upper]!, rotateVec(quatConj(T.restW[upper]!), T.body.fwd)), sign);
+  const bendPole = (p: Pose, upper: number, lower: number, end: number, sign: 1 | -1): Vec3 => {
+    const A = p.P[upper]!, AB = sub(p.P[lower]!, A); const u = norm(sub(p.P[end]!, A));
+    const off = sub(AB, mul(u, dot(AB, u)));
+    const bone = axisPole(p.W, upper, sign);
+    return add(off, mul(bone, 0.05 * len(AB)));
+  };
   // ---- contacts, found on the source
   const contacts: RetargetContact[] = []; const goals: [string, Vec3][][] = source.frames.map(() => []);
   if (parts.body && opts.contacts !== false && nF >= 3) {
@@ -479,7 +489,9 @@ export function retargetClip(
     const armGoal: Map<number, { goal: Vec3; w: number }>[] = source.frames.map(() => new Map());
     const addSpan = (store: Map<number, { goal: Vec3; w: number }>[], bi: number, s: number, e: number, pin: (t: number) => Vec3) => {
       for (let t = Math.max(0, s - blend); t <= Math.min(nF - 1, e + blend); t++) {
-        const w = t < s ? 1 - (s - t) / (blend + 1) : t > e ? 1 - (t - e) / (blend + 1) : 1;
+        // Eased in and out, so the limb doesn't jolt where a pin starts or ends.
+        const lin = t < s ? 1 - (s - t) / (blend + 1) : t > e ? 1 - (t - e) / (blend + 1) : 1;
+        const w = lin * lin * (3 - 2 * lin);
         const cur = store[t]!.get(bi); if (cur && cur.w >= w) continue;
         // Outside the span the correction fades, not the position (the limb may be moving fast there).
         const edge = Math.min(Math.max(t, s), e); const g = pin(edge);
@@ -528,11 +540,10 @@ export function retargetClip(
     const togetherRuns = runs(together, 3);
     for (const [s, e] of togetherRuns) {
       contacts.push({ kind: "hands", start: s, end: e });
-      for (let t = s; t <= e; t++) {
-        const mid = mul(add(poses[t]!.P[thL]!, poses[t]!.P[thR]!), 0.5);
-        const sep = mul(rotateVec(M, sub(sP[t]![shR]!, sP[t]![shL]!)), k);
-        armGoal[t]!.set(thL, { goal: sub(mid, mul(sep, 0.5)), w: 1 }); armGoal[t]!.set(thR, { goal: add(mid, mul(sep, 0.5)), w: 1 });
-      }
+      const mid = (t: number) => mul(add(poses[t]!.P[thL]!, poses[t]!.P[thR]!), 0.5);
+      const sep = (t: number) => mul(rotateVec(M, sub(sP[t]![shR]!, sP[t]![shL]!)), k);
+      addSpan(armGoal, thL, s, e, (t) => sub(mid(t), mul(sep(t), 0.5)));
+      addSpan(armGoal, thR, s, e, (t) => add(mid(t), mul(sep(t), 0.5)));
     }
     // A hand resting on something: still in the world for a while (not while the hands are together).
     for (const side of ["L", "R"] as const) {
@@ -541,12 +552,15 @@ export function retargetClip(
       for (const [s, e] of runs(flags, Math.max(5, Math.round(fps / 4)))) {
         contacts.push({ kind: "hand", side, start: s, end: e });
         let avg: Vec3 = [0, 0, 0], sAvg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) { avg = add(avg, poses[t]!.P[th]!); sAvg = add(sAvg, sP[t]![sh]!); } avg = mul(avg, 1 / (e - s + 1)); sAvg = mul(sAvg, 1 / (e - s + 1));
-        for (let t = s; t <= e; t++) if (!armGoal[t]!.has(th)) armGoal[t]!.set(th, { goal: add(avg, mul(rotateVec(M, sub(sP[t]![sh]!, sAvg)), k)), w: 1 });
+        addSpan(armGoal, th, s, e, (t) => add(avg, mul(rotateVec(M, sub(sP[t]![sh]!, sAvg)), k)));
       }
     }
     // ---- solve
+    // The swivel each limb used last frame: kept unless another is clearly closer, so a limb held
+    // against its limits doesn't flick between swivels from frame to frame.
+    const lastSwivel = new Map<number, number>();
     for (let t = 0; t < nF; t++) {
-      if (!legGoal[t]!.size && !armGoal[t]!.size) continue;
+      if (!legGoal[t]!.size && !armGoal[t]!.size) { lastSwivel.clear(); continue; }
       let pose = poses[t]!;
       const legG = [...legGoal[t]!].map(([bi, g]) => ({ bi, goal: lerp3(pose.P[bi]!, g.goal, g.w), w: g.w }));
       // Hips settle so planted legs can reach.
@@ -561,16 +575,19 @@ export function retargetClip(
       drop = Math.min(drop, 0.5 * T.hipH);
       if (drop > 0) { roots[t] = sub(roots[t]!, mul(up, drop)); pose = fk(T, wants[t]!, roots[t]!, limits, slack[t]); }
       const want = [...wants[t]!];
-      const jobs: { upper: number; lower: number; end: number; goal: Vec3; sign: 1 | -1; endW: Quat }[] = [];
+      const jobs: { upper: number; lower: number; end: number; goal: Vec3; sign: 1 | -1; endW: Quat; pole: Vec3 }[] = [];
       for (const { bi, goal, w } of legG) {
         const side = bi === T.role.footL ? "L" : "R";
-        jobs.push({ upper: T.role[`thigh${side}`]!, lower: T.role[`shin${side}`]!, end: bi, goal, sign: 1, endW: pose.W[bi]! });
+        const upper = T.role[`thigh${side}`]!, lower = T.role[`shin${side}`]!;
+        jobs.push({ upper, lower, end: bi, goal, sign: 1, endW: pose.W[bi]!, pole: bendPole(pose, upper, lower, bi, 1) });
         if (w >= 1) goals[t]!.push([T.names[bi]!, goal]);
       }
       for (const [bi, g] of armGoal[t]!) {
         const side = bi === T.role.handL ? "L" : "R";
-        jobs.push({ upper: T.role[`upperArm${side}`]!, lower: T.role[`foreArm${side}`]!, end: bi, goal: g.goal, sign: -1, endW: pose.W[bi]! });
-        goals[t]!.push([T.names[bi]!, g.goal]);
+        const goal = lerp3(pose.P[bi]!, g.goal, g.w);
+        const upper = T.role[`upperArm${side}`]!, lower = T.role[`foreArm${side}`]!;
+        jobs.push({ upper, lower, end: bi, goal, sign: -1, endW: pose.W[bi]!, pole: bendPole(pose, upper, lower, bi, -1) });
+        if (g.w >= 1) goals[t]!.push([T.names[bi]!, goal]);
       }
       // Solve, let the joint limits have their say, and solve again from there until the ends land.
       let cur = pose;
@@ -579,7 +596,8 @@ export function retargetClip(
         for (const j of jobs) {
           const err = len(sub(P[j.end]!, j.goal)); worst = Math.max(worst, err);
           if (it > 0 && err < 5e-4 * T.hipH) continue;
-          const pole = mul(rotateVec(W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign);
+          // First from the limb's own bend; where the joint limits push back, from the bone's axis.
+          const pole = it === 0 ? j.pole : bendPole(cur, j.upper, j.lower, j.end, j.sign);
           const r = twoBone(P[j.upper]!, P[j.lower]!, P[j.end]!, j.goal, pole, W[j.upper]!, W[j.lower]!);
           want[j.upper] = r.upper; want[j.lower] = r.lower; want[j.end] = j.endW;
         }
@@ -590,22 +608,25 @@ export function retargetClip(
       // root–goal line (the bend stays natural, the limb just turns) and keep the closest.
       if (limits) for (const j of jobs) {
         const errOf = (p: Pose) => len(sub(p.P[j.end]!, j.goal));
-        let best = errOf(cur); if (best < 5e-4 * T.hipH) continue;
+        let best = errOf(cur); if (best < 5e-4 * T.hipH) { lastSwivel.delete(j.end); continue; }
         const base = cur; let bestWant = want.slice();
-        for (const a of SWIVELS) {
+        const prev = lastSwivel.get(j.end); let chosen: number | undefined;
+        for (const a of prev === undefined ? SWIVELS : [prev, ...SWIVELS.filter((x) => x !== prev)]) {
           const W = base.W, P = base.P; const w2 = bestWant.slice();
           const axis = norm(sub(j.goal, P[j.upper]!));
-          const pole = rotateVec(quatFromAxisAngle(axis, a), mul(rotateVec(W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign));
+          const pole = rotateVec(quatFromAxisAngle(axis, a), axisPole(W, j.upper, j.sign));
           let p2 = base;
           for (let k2 = 0; k2 < 5; k2++) {
-            const r = twoBone(p2.P[j.upper]!, p2.P[j.lower]!, p2.P[j.end]!, j.goal, k2 === 0 ? pole : mul(rotateVec(p2.W[j.upper]!, rotateVec(quatConj(T.restW[j.upper]!), T.body.fwd)), j.sign), p2.W[j.upper]!, p2.W[j.lower]!);
+            const r = twoBone(p2.P[j.upper]!, p2.P[j.lower]!, p2.P[j.end]!, j.goal, k2 === 0 ? pole : axisPole(p2.W, j.upper, j.sign), p2.W[j.upper]!, p2.W[j.lower]!);
             w2[j.upper] = r.upper; w2[j.lower] = r.lower; w2[j.end] = j.endW;
             p2 = fk(T, w2, roots[t]!, limits, slack[t]);
           }
           const e = errOf(p2);
-          if (e < best - 1e-6 * T.hipH) { best = e; cur = p2; want.splice(0, want.length, ...w2); }
+          const margin = prev === undefined || a === prev ? 1e-6 : 2e-3;
+          if (e < best - margin * T.hipH) { best = e; cur = p2; want.splice(0, want.length, ...w2); chosen = a; }
           if (best < 5e-4 * T.hipH) break;
         }
+        if (chosen === undefined) lastSwivel.delete(j.end); else lastSwivel.set(j.end, chosen);
         bestWant = want;
       }
       wants[t] = want;
@@ -618,7 +639,7 @@ export function retargetClip(
         const f = T.role[`foot${side}`]!; const h = dot(pose.P[f]!, up) - T.ground; const need = T.ankleH[side] * 0.9;
         if (h >= need - 1e-6 * T.hipH || legGoal[t]!.has(f)) continue;
         const th = T.role[`thigh${side}`]!, sh = T.role[`shin${side}`]!;
-        const pole = rotateVec(pose.W[th]!, rotateVec(quatConj(T.restW[th]!), T.body.fwd));
+        const pole = bendPole(pose, th, T.role[`shin${side}`]!, f, 1);
         const r = twoBone(pose.P[th]!, pose.P[sh]!, pose.P[f]!, add(pose.P[f]!, mul(up, need - h)), pole, pose.W[th]!, pose.W[sh]!);
         want[th] = r.upper; want[sh] = r.lower; want[f] = pose.W[f]!;
         changed = true;

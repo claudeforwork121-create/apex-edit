@@ -271,6 +271,27 @@ describe("retargetClip", () => {
   });
 });
 
+describe("smoothness", () => {
+  it("doesn't jolt an arm where a resting hand's pin starts and ends", () => {
+    const src = rig(); const tgt = rig({ aPose: true, restTwist: true, scale: 1.2 });
+    // The left arm lowers with a bent elbow, rests, then lifts again (30 fps).
+    const ease = (x: number) => x * x * (3 - 2 * x);
+    const frames = Array.from({ length: 70 }, (_v, t) => {
+      const k = t < 20 ? ease(t / 20) : t < 45 ? 1 : 1 - ease(Math.min(1, (t - 45) / 20));
+      return posed(src, { LeftArm: [[0, 0, 1], -70 * k], LeftForeArm: [[0, 0.6, 0.8], -20 - 50 * k] });
+    });
+    const c = ok(retargetClip({ bones: src, frames }, { bones: tgt }, { fps: 30, faceForward: false }));
+    expect(c.contacts.some((k) => k.kind === "hand" && k.side === "L")).toBe(true);
+    const ang = (q: Quat, r: Quat) => (2 * Math.acos(Math.min(1, Math.abs(q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3]))) * 180) / Math.PI;
+    const mid = (a: Quat, b: Quat): Quat => { const sg = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1; return quatNormalize([a[0] + sg * b[0], a[1] + sg * b[1], a[2] + sg * b[2], a[3] + sg * b[3]]); };
+    for (const bone of ["LeftArm", "LeftForeArm", "LeftHand"]) {
+      const i = c.bones.indexOf(bone); let worst = 0;
+      for (let t = 1; t < 69; t++) worst = Math.max(worst, ang(c.rot[t]![i]!, mid(c.rot[t - 1]![i]!, c.rot[t + 1]![i]!)));
+      expect(worst, bone).toBeLessThan(4); // was 16° on the upper arm before pins eased in
+    }
+  });
+});
+
 describe("keys", () => {
   it("unwraps Euler angles to the nearest equivalent", () => {
     expect(unwrapEuler([-179, 0, 0], [179, 0, 0])).toEqual([181, 0, 0]);
