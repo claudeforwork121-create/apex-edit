@@ -155,3 +155,8 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 
 ## Dec 8 — screen content (engine account)
 - `ModelObject.screen?: ScreenContent` — `{ mediaId?, target? ("screen"), fit? ("cover"|"stretch"), brightness?, start?, offset?, speed?, loop? (default true) }`. The scene graph shows the image/video on meshes whose name or material name contains the target; videos are seeked frame-exactly and the scene reports pending while a frame loads (exports wait).
+
+## 2026-12-11 — retargeting (stage 0, engine account)
+- New module `retarget.ts`: `mapRig`, `retargetClip`, `bakeRetarget`, `roleLabel`, `allRoles`, `vrmAlias`, `quatSlerp`, `quatArc`, `unwrapEuler`, `reduceKeys`, and types `RigBone`, `RigMap`, `RetargetRole`, `SourceFrame`, `RetargetOptions`, `RetargetClip`, `RetargetContact`, `RetargetError`, `BakedBone`, `BakeOptions`. Pure math shared by the editor's Copy from / Bake, the renderer and the proof run.
+- New module `joint-limits.ts`: `JOINT_LIMIT_TABLE`, `limitFor`, `limitSide`, `limitCanon`, `checkJointLimit`, `bodyAxesFrom`, types `JointLimit`, `LimitAxis`, `BodyAxes`. The engine's posing limits now import this table (no change in behaviour).
+- `humanoid.ts`: `mapHumanoidPartial` and `HUMANOID_REQUIRED` (additive; `mapHumanoid` unchanged).
