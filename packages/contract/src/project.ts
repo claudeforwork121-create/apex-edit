@@ -70,6 +70,41 @@ export interface AudioStreamInfo {
   channelLayout?: string;
 }
 
+/** Target bone name → source bone name (null = leave that bone alone). */
+export type BoneMap = Record<string, string | null>;
+/** Which parts a retarget copies. */
+export interface RetargetParts { body: boolean; hands: boolean; face: boolean }
+export interface RetargetOptions {
+  /** Bone pairs; missing = automatic. */
+  map?: BoneMap;
+  /** Source time range copied; missing = the source's whole keyed range. */
+  range?: [Flicks, Flicks];
+  parts?: RetargetParts;
+  /** Shift on the target's timeline (target time = source time + offset). */
+  offset?: Flicks;
+  /** Drop root motion (stay on the spot). */
+  inPlace?: boolean;
+  /** 0 = copy limb directions only, 1 = also adapt to the target's proportions (feet/hand contacts re-solved). Default 1. */
+  proportion?: number;
+}
+/** Live link to a source character. */
+export interface FollowLink extends RetargetOptions { sourceId: Id }
+/** A saved move: keyframes on the Apex mannequin skeleton (bone → pose track) plus root motion. */
+export interface Move {
+  id: Id;
+  name: string;
+  /** Length in flicks at speed 1. */
+  duration: Flicks;
+  /** Bone name (mannequin skeleton) → rotation keyframes, times relative to the move start. */
+  poses: Record<string, Transform3D>;
+  /** Root motion relative to the start (position + yaw), times relative to the move start. */
+  root?: { position: Animatable<Vec3>; rotation: Animatable<Vec3> };
+  /** Face blend shape tracks by ARKit-style name (0..1), relative times. */
+  face?: Record<string, Animatable<number>>;
+  loop?: boolean;
+  createdAt: string;
+}
+
 /** What a model's screen shows. */
 export interface ScreenContent {
   /** Image or video from the media bin; empty = screen off. */
@@ -470,6 +505,12 @@ export interface ModelObject extends SceneObjectBase {
   deletedBones?: string[];
   /** Picture or clip shown on the model's screen faces (TVs, monitors, phones, billboards). */
   screen?: ScreenContent;
+  /** Live link: follow another character's animation (retargeted every frame) until baked. */
+  follow?: FollowLink;
+  /** Saved bone mapping for retargeting onto this model: target bone → source bone (null = leave alone). */
+  boneMap?: BoneMap;
+  /** Marks the built-in Apex mannequin (height/build applied by the scene graph). */
+  mannequin?: { height: number; build: number };
   /**
    * Soft flesh on a rigged character: the skeleton still drives the skin; painted regions wobble
    * when the body moves (bellies, arms, cheeks) and dent when something hits them (a fist on a
@@ -753,6 +794,8 @@ export interface Project {
   parts?: import("./cad").PartDoc[];
   /** CAD assemblies of Part Studio instances joined by mates (see assembly.ts). */
   assemblies?: import("./assembly").AssemblyDoc[];
+  /** My moves: saved animations stored on the Apex mannequin skeleton, reusable on any character. */
+  moves?: Move[];
 }
 
 /** Default covering behaviour from a part name: fabric follows the face, hard gear stays rigid; null = not a covering. */
