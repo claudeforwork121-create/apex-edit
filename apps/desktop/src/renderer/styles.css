@@ -157,7 +157,8 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: var(--bg-3); bord
 .insp-body { padding: 2px 8px 8px; }
 .prop { display: grid; grid-template-columns: 18px 104px 1fr; align-items: center; gap: 4px; min-height: 26px; }
 .prop .label { color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prop .ctrl { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.prop .ctrl { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+.prop .ctrl > select, .prop .ctrl > .input { min-width: 0; max-width: 100%; }
 .prop .ctrl input[type="range"] { flex: 1; min-width: 40px; }
 .stopwatch { width: 18px; height: 18px; border-radius: 4px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; display: grid; place-items: center; padding: 0; }
 .stopwatch:hover { color: var(--text-1); }

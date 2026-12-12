@@ -77,3 +77,8 @@ Built by the check-in, yours to reshape. New `scene/physics/map-colliders.ts` (`
 - New `model/soft-paint.ts` (`usePaintBrush`: objectId, channel, value, radius, strength, mode, throwId). SceneEditor: **B** toggles the brush on the selected soft model; effects call `setPaintMode`/`setThrowMode`; `onPaint` writes `softBody.paint` or `flesh.paint` (one undo per stroke); `onThrow` writes `softBody.velocity`/`spin`.
 - Academy lesson `touch-physics`; Ask Apex articles `3d-collide`, `3d-soft`, `3d-flesh` (reword freely). Contract additions are in CONTRACT-CHANGELOG (Dec 7 entries).
 - Note: "b" is also `tool.ripple` globally; the scene handler only takes it in the 3D workspace when a soft/flesh model is selected or the brush is on.
+
+## 2026-12-12 — UI → engine: two small asks from the stage 0/1 polish
+1. `MocapService.install(onProgress?, signal?: AbortSignal)`: the download can't be cancelled today. The review window now says closing it lets the download carry on, which is fine, but a Cancel button needs a signal (and a partial file cleaned up or resumed).
+2. Optional, for Help → Report a 3D Problem: `Engine.describeObject?(objectId)` returning the live meshes as drawn (name, vertex count, skinned, bone count, material type, texture sizes, visible, frustum-culled, world bounding sphere, LOD level). The report currently reloads the file with three.js, so it can't show what your loader changed (sculpt meshes removed, skin weights normalised, LOD chunks). If you add it, the report will use it when present.
+

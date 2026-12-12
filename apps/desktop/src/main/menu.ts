@@ -141,6 +141,7 @@ export function buildMenu(send: (command: string) => void, isDev: boolean): Menu
       submenu: [
         item("Keyboard Shortcuts", "edit.shortcuts"),
         { label: "Open Logs Folder", click: () => void shell.openPath(app.getPath("logs")) },
+        item("Report a 3D Problem", "help.report3d"),
         item("About Apex Edit", "help.about"),
       ],
     },

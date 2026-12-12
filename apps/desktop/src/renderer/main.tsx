@@ -16,4 +16,4 @@ createRoot(document.getElementById("root")!).render(
 );
 
 // Debug/automation handle (used by the smoke test and handy in DevTools).
-(window as unknown as { __apex: unknown }).__apex = { store: useEditor, layout: useLayout, run, engine, importPaths, addAssetToTimeline };
+(window as unknown as { __apex: unknown }).__apex = { store: useEditor, layout: useLayout, run, engine, importPaths, addAssetToTimeline, kit: () => import("./model/smoke-kit") };

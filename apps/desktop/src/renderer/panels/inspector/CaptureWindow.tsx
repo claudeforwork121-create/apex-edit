@@ -16,6 +16,7 @@ import { applyCapture, bakeCapture, DEFAULT_CAPTURE, solveCapture, type CaptureS
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 const MB = (b: number) => `${Math.round(b / 1e6)} MB`;
+const msg = (e: unknown) => { const m = (e instanceof Error ? e.message : String(e)).trim(); return /[.!?]$/.test(m) ? m : `${m}.`; };
 
 export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject; asset: MediaAsset; apply: Apply; onClose: () => void }) {
   const media = useEditor((s) => s.project.media);
@@ -37,8 +38,13 @@ export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject
   const [partSmooth, setPartSmooth] = useState(0.8);
   const [asTake, setAsTake] = useState(true);
   const [note, setNote] = useState<string | null>(null);
+  const [engErr, setEngErr] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
 
-  useEffect(() => { void mocap?.status().then(setEng).catch(() => setEng(null)); }, [mocap]);
+  useEffect(() => {
+    void mocap?.status().then((st) => { setEng(st); setEngErr(null); })
+      .catch((e) => { setEng(null); setEngErr(`Couldn't check the tracking engine (${e instanceof Error ? e.message : String(e)}). Close this window and open it again; if it keeps happening, restart Apex Edit.`); });
+  }, [mocap]);
   useEffect(() => () => abort.current?.abort(), []);
 
   const fps = video?.video ? video.video.fps.num / video.video.fps.den : 30;
@@ -46,15 +52,38 @@ export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject
   const n = track?.frames.length ?? 0;
   const [a, b] = s.range ?? [0, Math.max(0, n - 1)];
 
-  const res = useMemo(() => (track ? solveCapture(track, s) : null), [track, s]);
+  const res = useMemo(() => {
+    if (!track) return null;
+    try { return solveCapture(track, s); }
+    catch (e) { return { error: `Couldn't solve this take (${e instanceof Error ? e.message : String(e)}). Try a shorter trim, or Track again.` }; }
+  }, [track, s]);
   const solved = res && !("error" in res) ? res : null;
+  const rigNote = T.failed ? `Couldn't read ${asset.name}'s skeleton, so the capture can't go on it. Try Add mannequin, or a character with a humanoid skeleton.` : null;
+  const canApply = !!solved && !!T.motion;
 
+  // Space plays the scrubber at the video's own speed, looping inside the trim.
+  useEffect(() => {
+    if (!playing || !track || n < 2) return;
+    let raf = 0, last = performance.now(), acc = 0;
+    const tick = (now: number) => {
+      acc += ((now - last) / 1000) * track.fps; last = now;
+      const step = Math.floor(acc);
+      if (step > 0) { acc -= step; setFrame((f) => { const lo = s.range?.[0] ?? 0, hi = s.range?.[1] ?? n - 1; const nf = f + step; return nf > hi || nf < lo ? lo : nf; }); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, track, n, s.range]);
+  useEffect(() => { if (!track) setPlaying(false); }, [track]);
+
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
   const download = async () => {
     if (!mocap) return;
     setDl(0); setNote(null);
-    try { await mocap.install((r, t) => setDl(t ? r / t : 0)); setEng(await mocap.status()); }
-    catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
-    finally { setDl(null); }
+    try { await mocap.install((r, t) => { if (live.current) setDl(t ? r / t : 0); }); if (live.current) setEng(await mocap.status()); }
+    catch (e) { if (live.current) setNote(`The download didn't finish (${e instanceof Error ? e.message : String(e)}). Check the internet connection, then click Download engine again; it picks up where it can.`); }
+    finally { if (live.current) setDl(null); }
   };
   const runTrack = async () => {
     if (!mocap || !video) return;
@@ -63,55 +92,84 @@ export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject
     try {
       const t = await mocap.track(video.id, { start: 0, end: seconds, fps, signal: ac.signal, onProgress: (frac, f) => setProg({ frac, fps: f }) });
       setTrack(t); setFrame(0);
-    } catch (e) { if (!ac.signal.aborted) setNote(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      if (ac.signal.aborted) { if (abort.current === ac) setNote("Tracking stopped. Click Track to start again."); }
+      else setNote(`Tracking didn't finish: ${msg(e)} Try Track again, or pick a shorter or brighter video.`);
+    }
     finally { if (abort.current === ac) setProg(null); }
   };
   const bake = (take: boolean) => {
-    if (!solved || !T.motion) return;
-    const r = bakeCapture(solved, video?.name ?? "Capture", { asset, motion: T.motion }, sceneTime, s);
+    if (!solved || !T.motion) { setNote(rigNote ?? (track ? "Nothing to apply yet: fix the problem shown above first." : "Track a video first, then Apply.")); return; }
+    let r: ReturnType<typeof bakeCapture>;
+    try { r = bakeCapture(solved, video?.name ?? "Capture", { asset, motion: T.motion }, sceneTime, s); 
+    } catch (e) { setNote(`Couldn't put the capture on ${obj.name}: ${msg(e)} Try Add mannequin and capture onto that, then Copy from… to this character.`); return; }
     if ("error" in r) { setNote(r.error); return; }
     apply(take ? "Capture from video (new take)" : "Capture from video", (o) => applyCapture(o, r, take));
     setNote(`Put ${flicksToSeconds(r.end - r.start).toFixed(1)} s on ${r.bones} bones from ${flicksToSeconds(r.start).toFixed(2)} s${take ? ", as a new take; the earlier animation is kept as a take you can switch back to" : ""}.${r.warnings.length ? ` ${r.warnings.join(" ")}` : ""}`);
   };
+
+  // Keys: Space plays or pauses the scrubber, Enter applies (Esc closes via the Modal). Typing in a field is left alone.
+  const keys = useRef({ bake, asTake, canApply, hasTrack: !!track });
+  keys.current = { bake, asTake, canApply, hasTrack: !!track };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((t as HTMLInputElement).type)) || t.isContentEditable);
+      if (e.key === " " && !typing) { e.preventDefault(); e.stopPropagation(); if (keys.current.hasTrack) setPlaying((p) => !p); }
+      else if (e.key === "Enter" && !typing && !(t && t.tagName === "BUTTON")) { e.preventDefault(); e.stopPropagation(); keys.current.bake(keys.current.asTake); }
+      else if (!typing && !e.ctrlKey && !e.metaKey && e.key.length === 1) e.stopPropagation(); // keep editor shortcuts out of the window
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // Which result frame the scrubber shows (the solve starts at the trim's first frame).
   const resFrame = solved ? Math.max(0, Math.min(solved.frames.length - 1, frame - solved.range[0])) : 0;
   const poses = track?.frames[frame]?.poses ?? [];
 
   return (
-    <Modal title="Capture from video" onClose={onClose} width={860}
+    <Modal title="Capture from video" onClose={onClose} width={Math.min(860, Math.max(360, window.innerWidth - 40))}
       footer={<>
         <label className="check" title="Keep what the character has now as a take you can switch back to"><input type="checkbox" checked={asTake} onChange={(e) => setAsTake(e.target.checked)} />Add as a new take</label>
         <span style={{ flex: 1 }} />
         <button className="btn" onClick={onClose}>Close</button>
-        <button className="btn primary" data-testid="capture-apply" disabled={!solved || !T.motion} onClick={() => bake(asTake)}>{asTake ? "Apply as new take" : "Apply"}</button>
+        <span className="muted" style={{ fontSize: 11 }} title="Space plays or pauses, Enter applies, Esc closes">Space · Enter · Esc</span>
+        <button className="btn primary" data-testid="capture-apply" disabled={!canApply} title={canApply ? "Enter" : rigNote ?? "Track a video first"} onClick={() => bake(asTake)}>{asTake ? "Apply as new take" : "Apply"}</button>
       </>}>
-      {!mocap && <div className="muted">Motion capture needs the desktop app's engine.</div>}
+      {!mocap && <div className="muted">Motion capture needs the desktop app's engine. Open this project in the Apex Edit desktop app to capture.</div>}
+      {engErr && <div className="muted" data-testid="capture-engine-error">{engErr}</div>}
+      {rigNote && <div className="muted" data-testid="capture-rig-error" style={{ fontSize: 11 }}>{rigNote}</div>}
       {mocap && eng && !eng.installed && (
         <div style={{ margin: "4px 0 10px" }}>
           <div>Motion capture uses a tracking engine that's downloaded once ({MB(eng.downloadBytes)}), then works offline.</div>
           <button className="btn primary" style={{ marginTop: 6 }} data-testid="capture-download" disabled={dl !== null} onClick={() => void download()}>{dl !== null ? `Downloading… ${Math.round(dl * 100)}%` : "Download engine"}</button>
+          {dl !== null && <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>You can close this window; the download carries on and the engine is ready next time you open it.</div>}
         </div>
       )}
       <Row label="Video">
-        <select className="input" style={{ flex: 1 }} data-testid="capture-video" value={videoId ?? ""} onChange={(e) => { setVideoId(e.target.value); setTrack(null); }}>
+        <select className="input" style={{ flex: 1 }} data-testid="capture-video" value={videoId ?? ""} onChange={(e) => { abort.current?.abort(); abort.current = null; setProg(null); setVideoId(e.target.value); setTrack(null); setFrame(0); setNote(null); }}>
           {videos.map((v) => <option key={v.id} value={v.id}>{v.name} ({flicksToSeconds(v.duration).toFixed(1)} s)</option>)}
-          {!videos.length && <option value="">Import a video of yourself first</option>}
+          {!videos.length && <option value="">No videos yet</option>}
         </select>
         <button className="btn" data-testid="capture-track" disabled={!video || !eng?.installed || !!prog} onClick={() => void runTrack()}>{track ? "Track again" : "Track"}</button>
-        {prog && <button className="btn ghost" onClick={() => abort.current?.abort()}>Stop</button>}
+        {prog && <button className="btn ghost" data-testid="capture-stop" onClick={() => abort.current?.abort()}>Stop</button>}
       </Row>
-      {prog && <div className="muted" data-testid="capture-progress" style={{ fontSize: 11 }}>Tracking {Math.round(prog.frac * 100)}% · {prog.fps.toFixed(1)} frames a second on this computer</div>}
+      {!videos.length && <div className="muted" style={{ fontSize: 11 }}>Import a video of yourself (File → Import), whole body in the picture, then come back here.</div>}
+      {video?.video && (video.video.height >= 2000 || fps > 40) && !track && !prog && <div className="muted" style={{ fontSize: 11 }}>{video.video.width}×{video.video.height} at {fps.toFixed(fps % 1 ? 2 : 0)} fps: tracking reads every frame, so this takes about {Math.ceil((seconds * fps) / 600)} min on a typical computer. Trim the clip on the timeline first if you only need part of it.</div>}
+      {prog && <div className="muted" data-testid="capture-progress" style={{ fontSize: 11 }}>Tracking {Math.round(prog.frac * 100)}% · {prog.fps.toFixed(1)} frames a second on this computer{prog.fps > 0 ? ` · about ${Math.max(1, Math.round(((1 - prog.frac) * seconds * fps) / prog.fps))} s left` : ""}</div>}
       {track && !prog && track.speed && <div className="muted" style={{ fontSize: 11 }}>Tracked {n} frames at {track.speed.fps.toFixed(1)} frames a second ({track.speed.device}).</div>}
 
       {track && <>
-        <div style={{ display: "flex", gap: 8, margin: "8px 0 4px" }}>
+        <div style={{ display: "flex", gap: 8, margin: "8px 0 4px", flexWrap: "wrap" }}>
           <VideoView mediaId={video!.id} track={track} frame={frame} person={s.person?.index ?? 0} />
           <BodyView res={solved} frame={resFrame} />
         </div>
-        <input type="range" style={{ width: "100%" }} min={0} max={Math.max(0, n - 1)} value={frame} data-testid="capture-scrub" onChange={(e) => setFrame(Number(e.target.value))} />
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button className="icon-btn small" data-testid="capture-play" title={playing ? "Pause (Space)" : "Play (Space)"} onClick={() => setPlaying(!playing)}>{playing ? "❚❚" : "▶"}</button>
+        <input type="range" style={{ flex: 1 }} min={0} max={Math.max(0, n - 1)} value={frame} data-testid="capture-scrub" onChange={(e) => { setPlaying(false); setFrame(Number(e.target.value)); }} />
+        </div>
         <ConfidenceStrip res={solved} n={n} frame={frame} />
-        <div className="muted" style={{ fontSize: 11, display: "flex", gap: 10 }}>
+        <div className="muted" style={{ fontSize: 11, display: "flex", gap: 10, flexWrap: "wrap" }}>
           <span>{(frame / track.fps).toFixed(2)} s</span>
           {solved && <span>{solved.plants.length} foot plants · floor from {solved.level === "floor" || solved.level === "line" ? "your feet" : solved.level === "standing" ? "standing straight" : "the camera taken as level"}</span>}
         </div>
@@ -172,11 +230,13 @@ export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject
 function VideoView({ mediaId, track, frame, person }: { mediaId: string; track: PoseTrack; frame: number; person: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const want = useRef(0);
+  const [bad, setBad] = useState(false);
   useEffect(() => {
     const c = ref.current; if (!c) return;
     const id = ++want.current;
     void engine.getSourceFrame(mediaId, secondsToFlicks(track.start + frame / track.fps), { maxHeight: 360 }).then((bmp) => {
       if (id !== want.current) { bmp.close(); return; }
+      setBad(false);
       const g = c.getContext("2d")!; c.width = 416; c.height = Math.round((416 * bmp.height) / bmp.width);
       g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
       track.frames[frame]?.poses.forEach((p, k) => {
@@ -186,9 +246,14 @@ function VideoView({ mediaId, track, frame, person }: { mediaId: string; track: 
           g.beginPath(); g.moveTo(p.image[i * 3]! * c.width, p.image[i * 3 + 1]! * c.height); g.lineTo(p.image[j * 3]! * c.width, p.image[j * 3 + 1]! * c.height); g.stroke();
         }
       });
-    }).catch(() => undefined);
+    }).catch(() => { if (id === want.current) setBad(true); });
   }, [mediaId, track, frame, person]);
-  return <canvas ref={ref} width={416} height={234} style={{ width: 416, background: "#000", borderRadius: 6 }} />;
+  return (
+    <div style={{ flex: "1 1 300px", minWidth: 0, position: "relative" }}>
+      <canvas ref={ref} width={416} height={234} style={{ width: "100%", background: "#000", borderRadius: 6, display: "block" }} />
+      {bad && <div className="muted" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 11, textAlign: "center", padding: 8 }}>This frame couldn't be shown. The tracking is fine; scrub to another frame.</div>}
+    </div>
+  );
 }
 
 /** The solved body on the mannequin, seen at three-quarters with the floor and planted feet. */
@@ -213,7 +278,7 @@ function BodyView({ res, frame }: { res: import("@apex/contract").MocapResult | 
       const p0 = pr(J[j]!), p1 = pr(J[i]!); g.beginPath(); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); g.stroke();
     }
   }, [res, frame]);
-  return <canvas ref={ref} width={416} height={234} style={{ width: 416, borderRadius: 6 }} />;
+  return <canvas ref={ref} width={416} height={234} style={{ flex: "1 1 300px", minWidth: 0, width: "100%", borderRadius: 6 }} />;
 }
 
 /** How sure the tracker was along the take (green sure, red unsure), with the playhead. */

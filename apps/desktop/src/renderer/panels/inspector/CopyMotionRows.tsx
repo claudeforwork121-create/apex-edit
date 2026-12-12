@@ -81,7 +81,7 @@ export function CopyMotionRows({ obj, scene, asset, apply }: { obj: ModelObject;
     return (
       <Row label="Copy motion">
         <button className="btn" data-testid="copy-from-open" disabled={!sources.length} title={sources.length ? "Copy another character's motion onto this one" : "Add another rigged character (a mannequin, a motion capture file, a model with clips) to copy its motion"} onClick={() => setOpen(true)}>Copy from…</button>
-        {!sources.length && <span className="muted" style={{ fontSize: 11 }}>No other characters</span>}
+        {!sources.length && <span className="muted" style={{ fontSize: 11 }}>Add a mannequin or another character first</span>}
       </Row>
     );
   }
@@ -173,14 +173,14 @@ export function CopyMotionRows({ obj, scene, asset, apply }: { obj: ModelObject;
       </div>
       {showPairs && (
         <div style={{ maxHeight: 260, overflowY: "auto", fontSize: 11, marginBottom: 6 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 3, alignItems: "center" }} data-testid="copy-from-pair-table">
-            <span className="muted">Part</span><span className="muted">{src?.name ?? "Source"}</span><span className="muted">{obj.name}</span>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1fr) minmax(0,1fr)", gap: 3, alignItems: "center" }} data-testid="copy-from-pair-table">
+            <span className="muted">Part</span><span className="muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={src?.name}>{src?.name ?? "Source"}</span><span className="muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={obj.name}>{obj.name}</span>
             {rows.map((r) => {
               const lacking = r.required && (!r.source || !r.target);
               return [
                 <span key={`${r.role}-l`} style={lacking ? { color: "var(--danger, #e66)" } : undefined}>{r.label}</span>,
-                <select key={`${r.role}-s`} className="input" value={r.source ?? ""} onChange={(e) => savePair("source", r.role, e.target.value || null)}><option value="">—</option>{boneOptions(srcBones)}</select>,
-                <select key={`${r.role}-t`} className="input" value={r.target ?? ""} onChange={(e) => savePair("target", r.role, e.target.value || null)}><option value="">—</option>{boneOptions(tgtBones)}</select>,
+                <select key={`${r.role}-s`} className="input" style={{ minWidth: 0 }} value={r.source ?? ""} onChange={(e) => savePair("source", r.role, e.target.value || null)}><option value="">—</option>{boneOptions(srcBones)}</select>,
+                <select key={`${r.role}-t`} className="input" style={{ minWidth: 0 }} value={r.target ?? ""} onChange={(e) => savePair("target", r.role, e.target.value || null)}><option value="">—</option>{boneOptions(tgtBones)}</select>,
               ];
             })}
           </div>
@@ -188,11 +188,11 @@ export function CopyMotionRows({ obj, scene, asset, apply }: { obj: ModelObject;
         </div>
       )}
 
-      {missing.length > 0 && !loading && <div style={{ color: "var(--danger, #e66)", fontSize: 11, margin: "4px 0" }}>Pick a bone for: {missing.map(([side, r]) => `${side === "source" ? src?.name : obj.name} ${rows.find((x) => x.role === r)?.label ?? r}`).join(", ")}.</div>}
+      {missing.length > 0 && !loading && <div data-testid="copy-from-missing" style={{ color: "var(--danger, #e66)", fontSize: 11, margin: "4px 0" }}>These parts have no bone yet: {missing.map(([side, r]) => `${side === "source" ? src?.name : obj.name} ${rows.find((x) => x.role === r)?.label ?? r}`).join(", ")}. {showPairs ? "Pick one for each in the red rows below." : <button className="btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setShowPairs(true)}>Pick them</button>}</div>}
       {(failed || err) && !loading && <div className="muted" style={{ fontSize: 11, margin: "4px 0" }}>{failed ?? err}</div>}
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
         <button className="btn primary" data-testid="copy-from-bake" disabled={busy || loading || !!failed || !!err || missing.length > 0 || to - from <= 0} onClick={bake}>{busy ? "Copying…" : loading ? "Reading…" : "Bake"}</button>
-        <span className="muted" style={{ fontSize: 11 }}>Writes ordinary keys you can edit.</span>
+        <span className="muted" style={{ fontSize: 11 }}>{busy ? "" : "Writes ordinary keys you can edit."}</span>
       </div>
       {note && <div className="muted" data-testid="copy-from-note" style={{ fontSize: 11, marginTop: 6 }}>{note}</div>}
     </div>

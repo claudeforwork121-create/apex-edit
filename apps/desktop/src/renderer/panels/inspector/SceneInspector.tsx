@@ -248,7 +248,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
         <>
           <Section title="Model">
             <Row label="File"><span className="muted" title={asset?.path} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{asset?.name ?? "missing"}</span></Row>
-            <MannequinRows obj={obj} asset={asset} />
+            <MannequinRows key={`dummy-${obj.id}`} obj={obj} asset={asset} />
             {asset?.model && <Row label="Geometry"><span className="muted">{asset.model.triangleCount.toLocaleString()} tris · {asset.model.meshCount} meshes</span></Row>}
             <Row label="Shadows">
               <label className="check"><input type="checkbox" checked={obj.castShadow} onChange={(e) => apply("Cast shadow", (o) => { if (o.kind === "model") o.castShadow = e.target.checked; })} />Cast</label>
@@ -296,8 +296,8 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                   <label className="check"><input type="checkbox" checked={obj.animation.loop} onChange={(e) => apply("Loop", (o) => { if (o.kind === "model" && o.animation) o.animation.loop = e.target.checked; })} />Loop</label>
                 </Row>
               </>}
-              <CopyMotionRows obj={obj} scene={scene} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
-              <CaptureRows obj={obj} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+              <CopyMotionRows key={`copy-${obj.id}`} obj={obj} scene={scene} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+              <CaptureRows key={`capture-${obj.id}`} obj={obj} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
             </Section>
           )}
 
@@ -327,7 +327,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
           <SkeletonSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <FaceSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <BodyLanguageSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
-          <MovesSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <MovesSection key={`moves-${obj.id}`} obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <ScreenSection obj={obj} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <PhysicsSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
         </>

@@ -650,7 +650,32 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "help.about": { label: "About", run: () => ed().openDialog("about") },
   "help.academy": { label: "Apex Academy (lessons)", run: () => { void import("./panels/Academy").then((m) => m.openAcademy()); } },
   "help.ask": { label: "Ask Apex (help and troubleshooting)", run: () => ed().openDialog("ask", !ed().dialogs.ask) },
+  "help.report3d": { label: "Report a 3D Problem", run: () => void report3dProblem() },
 };
+
+/** Help → Report a 3D problem: WebGL limits, the selected model's meshes and recent warnings, copied to the clipboard. */
+export async function report3dProblem(): Promise<string> {
+  const r = await import("./model/help/report-3d");
+  const s = ed();
+  const objs = s.project.scenes.flatMap((sc) => sc.objects);
+  const obj = objs.find((o) => s.selectedObjects.includes(o.id) && o.kind === "model");
+  const asset = obj && obj.kind === "model" ? s.project.media.find((m) => m.id === obj.mediaId) ?? null : null;
+  let meshes: Awaited<ReturnType<typeof r.describeMeshes>> | { error: string } | null = null;
+  const live = (engine as { describeObject?: (id: string) => Promise<Awaited<ReturnType<typeof r.describeMeshes>> | null> }).describeObject;
+  if (asset && obj && live) { try { meshes = await live.call(engine, obj.id); } catch { meshes = null; } }
+  if (asset && !meshes) {
+    try { meshes = r.describeMeshes(await r.loadForReport(window.apex.mediaUrl(asset.path), asset.path.split(".").pop() ?? "")); }
+    catch (e) { meshes = { error: e instanceof Error ? e.message : String(e) }; }
+  }
+  const text = r.formatReport({ app: `Apex Edit ${window.apex.versions?.app ?? ""} (Electron ${window.apex.versions?.electron ?? "?"})`, platform: navigator.userAgent, gl: r.glInfo(), asset, meshes, log: r.recentLog(50) });
+  try {
+    await navigator.clipboard.writeText(text);
+    s.toast("success", "3D problem report copied", asset ? `It covers ${asset.name}. Paste it into a message to whoever is fixing the bug.` : "No model was selected, so it only has this computer's graphics details. Select the model that won't draw and run it again.");
+  } catch {
+    s.toast("error", "Couldn't copy the report", "Click inside the Apex Edit window so it has focus, then run Help → Report a 3D problem again.");
+  }
+  return text;
+}
 
 async function exportFrameCmd() {
   const q = seq();

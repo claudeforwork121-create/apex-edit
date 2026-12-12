@@ -20,7 +20,7 @@ export function MannequinRows({ obj, asset }: { obj: ModelObject; asset: MediaAs
       const next = await mannequinAsset({ height, build });
       const ed = useEditor.getState();
       ed.apply("Mannequin proportions", (d) => { for (const sc of d.scenes) { const o = sc.objects.find((x) => x.id === obj.id); if (o?.kind === "model") o.mediaId = next.id; } });
-    } catch (err) { useEditor.getState().toast("error", "Couldn't change the mannequin", String((err as Error).message ?? err)); }
+    } catch (err) { useEditor.getState().toast("error", "Couldn't change the mannequin", `${String((err as Error).message ?? err)} The mannequin keeps its old proportions; try the slider again.`); setH(p.height); setB(p.build); }
     finally { setBusy(false); }
   };
   return (
@@ -33,7 +33,7 @@ export function MannequinRows({ obj, asset }: { obj: ModelObject; asset: MediaAs
       <Row label="Build">
         <input type="range" data-testid="mannequin-build" min={0} max={100} step={1} value={Math.round(b * 100)} disabled={busy} style={{ flex: 1 }}
           title="Slim to broad: shoulder and hip width and thickness" onChange={(e) => setB(Number(e.target.value) / 100)} onPointerUp={() => void commit(h, b)} onKeyUp={() => void commit(h, b)} />
-        <span className="muted" style={{ width: 52, textAlign: "right" }}>{b < 0.34 ? "Slim" : b > 0.66 ? "Broad" : "Average"}</span>
+        <span className="muted" style={{ width: 52, textAlign: "right" }}>{busy ? "Updating…" : b < 0.34 ? "Slim" : b > 0.66 ? "Broad" : "Average"}</span>
       </Row>
     </>
   );
