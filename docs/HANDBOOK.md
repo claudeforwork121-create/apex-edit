@@ -312,6 +312,20 @@ Needs a scene with a rigged humanoid (Mixamo, VRM or similar) and the mannequin 
 
 Copied motion and moves are plain keyframes, so anything you change stays editable. Your moves work on any character, whatever its skeleton.
 
+### Capture your own moves · 6 min
+
+*Film yourself, track the video, check the result and put it on your character as a new take.*
+
+Needs a scene with a rigged humanoid and a short video of you: phone on a tripod, whole body in frame, about 3 to 4 m away, one action per take.
+
+1. Import your video. Select your character, open **Animation** and click **Capture from video…**. The first time, click **Download engine** (about 40 MB, once). *(optional)*
+2. Pick your video and click **Track**. The readout shows how many frames a second your computer tracks. You only track once; every setting after this is instant. *(optional)*
+3. Scrub through: your video with the tracked points on the left, the solved body on the right. Red patches in the strip under the scrubber are where the tracker was unsure. *(optional)*
+4. Trim the start and end, set **Smoothing**, keep **Lock feet** on for walks, and pick **In place** or **Moving**. If arms jitter in one part, trim to it and **Re-run** the arms with more smoothing. *(optional)*
+5. Click **Apply as new take**. The character's earlier animation is kept: switch between takes under **Take** in the Animation section. *(optional)*
+
+Captured motion is ordinary keys, so you can fix any frame by hand, save it to My moves or copy it onto another character.
+
 ## CAD parts and assemblies (Advanced)
 
 ### Your first part · 5 min

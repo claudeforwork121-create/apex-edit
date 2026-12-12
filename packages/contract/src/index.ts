@@ -10,3 +10,4 @@ export * from "./humanoid";
 export * from "./joint-limits";
 export * from "./retarget";
 export * from "./mannequin";
+export * from "./mocap";

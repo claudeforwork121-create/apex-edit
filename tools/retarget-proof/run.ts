@@ -98,7 +98,7 @@ export function loadBvh(file: string): Clip {
 }
 
 // ------------------------------------------------------------------ drawing
-class Canvas {
+export class Canvas {
   px: Uint8Array;
   constructor(public w: number, public h: number) { this.px = new Uint8Array(w * h * 3).fill(250); }
   dot(x: number, y: number, c: [number, number, number], r = 1) { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const X = Math.round(x + dx), Y = Math.round(y + dy); if (X < 0 || Y < 0 || X >= this.w || Y >= this.h) continue; const k = (Y * this.w + X) * 3; this.px[k] = c[0]; this.px[k + 1] = c[1]; this.px[k + 2] = c[2]; } }

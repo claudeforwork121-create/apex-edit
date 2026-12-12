@@ -124,7 +124,7 @@ export interface MotionFrames { name: string; bones: readonly RigBone[]; overrid
  * Retarget frames onto a character and bake them as pose keys from `start`: the keys to write,
  * or why it can't be done.
  */
-export function bakeFrames(src: MotionFrames, target: { asset: MediaAsset; motion: ModelMotion }, start: Flicks, opts: { inPlace: boolean; proportion: number; parts?: CopyOptions["parts"] }): CopyResult {
+export function bakeFrames(src: MotionFrames, target: { asset: MediaAsset; motion: ModelMotion }, start: Flicks, opts: { inPlace: boolean; proportion: number; parts?: CopyOptions["parts"]; tolerance?: number }): CopyResult {
   const n = src.frames.length;
   if (n < 2) return { error: "The motion is too short to copy." };
   const clip = retargetClip(
@@ -135,7 +135,7 @@ export function bakeFrames(src: MotionFrames, target: { asset: MediaAsset; motio
   if ("error" in clip) return { error: clip.error.replace(/^(The motion's skeleton|This model)/, clip.side === "source" ? src.name : target.asset.name) };
   // Keys are offsets from the rest the scene applies them to (the file's node transforms).
   const rest = nodeBones(target.asset);
-  const keys = bakeRetarget(rest.length ? rest : target.motion.bones, clip, { fps: src.fps, start, newId });
+  const keys = bakeRetarget(rest.length ? rest : target.motion.bones, clip, { fps: src.fps, start, newId, ...(opts.tolerance !== undefined ? { tolerance: opts.tolerance } : {}) });
   const end = start + Math.round(((n - 1) / src.fps) * FLICKS_PER_SECOND);
   return { keys, start, end, bones: Object.keys(keys).length, warnings: clip.warnings };
 }

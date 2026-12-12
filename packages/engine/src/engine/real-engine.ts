@@ -4,12 +4,13 @@
  * audio engine, exporter and 3D scene renderer.
  */
 import { createCadService } from "../cad/client";
+import { createMocapService } from "./mocap-tracker";
 import {
   type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
   type MediaClip, type ModelMotion, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
-import { FLICKS_PER_SECOND, flicksToSeconds } from "@apex/contract";
+import { FLICKS_PER_SECOND, flicksToSeconds, secondsToFlicks } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
 import { getBridge, mediaUrl } from "../bridge/client";
 import type { EngineBridge, MainEvent } from "../bridge/channels";
@@ -84,6 +85,7 @@ export class RealEngine implements Engine {
   private readonly text = new TextRasterizer();
   /** CAD Part Studio kernel (worker starts on first use). */
   readonly cad = createCadService();
+  readonly mocap = createMocapService(this.bridge, (id, s, maxHeight) => this.getSourceFrame(id, secondsToFlicks(s), { maxHeight }));
   private comp: Compositor | null = null;
   private player: ProgramPlayer | null = null;
   private offline: OfflineRenderer | null = null;

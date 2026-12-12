@@ -12,6 +12,7 @@ import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContex
 import { LensRow } from "./LensRow";
 import { MannequinRows } from "./MannequinRows";
 import { CopyMotionRows } from "./CopyMotionRows";
+import { CaptureRows } from "./CaptureRows";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
 const objIn = (p: Project, sceneId: string | null, objId: string): SceneObject | undefined => sceneIn(p, sceneId)?.objects.find((o) => o.id === objId);
@@ -296,6 +297,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                 </Row>
               </>}
               <CopyMotionRows obj={obj} scene={scene} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+              <CaptureRows obj={obj} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
             </Section>
           )}
 

@@ -335,6 +335,8 @@ export interface Engine {
   getAudioSamples?(mediaId: Id, start: Flicks, end: Flicks, opts?: { sampleRate?: number }): Promise<Float32Array>;
   /** CAD Part Studio kernel (OpenCascade in a worker). */
   cad?: import("./cad").CadService;
+  /** Motion capture from video (tracker download, body tracking). */
+  mocap?: import("./mocap").MocapService;
   generateProxy(mediaId: Id, scale: 0.5 | 0.25): Promise<void>;
   setUseProxies(on: boolean): void;
 

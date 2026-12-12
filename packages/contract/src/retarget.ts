@@ -299,6 +299,10 @@ export interface RetargetOptions {
   clearance?: boolean;
   /** The target's torso radius around the hips–chest line (skeleton units), e.g. measured from its mesh. Default 0.1 × hip height. */
   torsoRadius?: number;
+  /** Planted feet to pin (source frames, inclusive), in place of finding them from the source's own feet. Used by motion capture, which finds them with its own sensitivity setting. */
+  footContacts?: readonly { side: "L" | "R"; start: number; end: number }[];
+  /** Keep hands that touch or rest still with IK. Default true. */
+  handContacts?: boolean;
 }
 export interface RetargetContact { kind: "foot" | "hands" | "hand"; side?: "L" | "R"; start: number; end: number }
 export interface RetargetClip {
@@ -501,8 +505,9 @@ export function retargetClip(
     for (const side of ["L", "R"] as const) {
       const sf = S.role[`foot${side}`]!, tf = T.role[`foot${side}`]!;
       const sRestAnkle = S.ankleH[side] / S.hipH;
-      const flags = source.frames.map((_f, t) => (dot(sP[t]![sf]!, S.body.up) - sGround) / S.hipH < sRestAnkle + 0.08 && speed(sf, t) < 0.4);
-      for (const [s, e] of runs(flags, 3)) {
+      const given = opts.footContacts?.filter((c) => c.side === side).map((c): [number, number] => [Math.max(0, Math.round(c.start)), Math.min(nF - 1, Math.round(c.end))]).filter(([s, e]) => e >= s);
+      const flags = given ? [] : source.frames.map((_f, t) => (dot(sP[t]![sf]!, S.body.up) - sGround) / S.hipH < sRestAnkle + 0.08 && speed(sf, t) < 0.4);
+      for (const [s, e] of given ?? runs(flags, 3)) {
         contacts.push({ kind: "foot", side, start: s, end: e });
         // The pin follows the recording's own foot (a heel pivot or a shuffle stays), scaled to the target.
         let avg: Vec3 = [0, 0, 0], sAvg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) { avg = add(avg, poses[t]!.P[tf]!); sAvg = add(sAvg, sP[t]![sf]!); } avg = mul(avg, 1 / (e - s + 1)); sAvg = mul(sAvg, 1 / (e - s + 1));
@@ -537,7 +542,7 @@ export function retargetClip(
     // Hands together.
     const shL = S.role.handL!, shR = S.role.handR!, thL = T.role.handL!, thR = T.role.handR!;
     const together = source.frames.map((_f, t) => len(sub(sP[t]![shL]!, sP[t]![shR]!)) < 0.12 * S.hipH);
-    const togetherRuns = runs(together, 3);
+    const togetherRuns = opts.handContacts === false ? [] : runs(together, 3);
     for (const [s, e] of togetherRuns) {
       contacts.push({ kind: "hands", start: s, end: e });
       const mid = (t: number) => mul(add(poses[t]!.P[thL]!, poses[t]!.P[thR]!), 0.5);
@@ -548,7 +553,7 @@ export function retargetClip(
     // A hand resting on something: still in the world for a while (not while the hands are together).
     for (const side of ["L", "R"] as const) {
       const sh = S.role[`hand${side}`]!, th = T.role[`hand${side}`]!;
-      const flags = source.frames.map((_f, t) => speed(sh, t) < 0.1 && !together[t]);
+      const flags = source.frames.map((_f, t) => opts.handContacts !== false && speed(sh, t) < 0.1 && !together[t]);
       for (const [s, e] of runs(flags, Math.max(5, Math.round(fps / 4)))) {
         contacts.push({ kind: "hand", side, start: s, end: e });
         let avg: Vec3 = [0, 0, 0], sAvg: Vec3 = [0, 0, 0]; for (let t = s; t <= e; t++) { avg = add(avg, poses[t]!.P[th]!); sAvg = add(sAvg, sP[t]![sh]!); } avg = mul(avg, 1 / (e - s + 1)); sAvg = mul(sAvg, 1 / (e - s + 1));

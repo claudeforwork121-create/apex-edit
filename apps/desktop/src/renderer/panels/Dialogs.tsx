@@ -347,6 +347,7 @@ function AboutDialog() {
       <p className="muted">Electron {window.apex.versions.electron} · Chromium {window.apex.versions.chrome} · Node {window.apex.versions.node}</p>
       <p className="muted">GPU: {caps.gpuName} · {caps.renderBackend.toUpperCase()}<br />Hardware encoders: {caps.encoders.filter((e) => e.hardware).map((e) => e.label).join(", ") || "none detected"}</p>
       <p className="muted">Press {shortcutFor("edit.shortcuts")} for keyboard shortcuts.</p>
+      <p className="muted" style={{ fontSize: 11 }}>Motion capture: Google MediaPipe Tasks Vision 1.3.0 and the Pose Landmarker (heavy) model, Apache License 2.0, downloaded on first use. Test motion in the proof run: CMU Graphics Lab Motion Capture Database.</p>
     </Modal>
   );
 }

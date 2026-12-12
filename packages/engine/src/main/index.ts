@@ -19,6 +19,7 @@ import { binaryVersion, resolveBinary } from "./ffmpeg";
 import { listSystemFonts } from "./fonts";
 import { JobRegistry } from "./jobs";
 import { conformAudio, convertImage, findProxy, makeProxy, stabilize, thumbnail, thumbnailStrip, type ToolContext } from "./media-tools";
+import { MocapModels } from "./mocap-models";
 import { probeFile } from "./probe";
 
 export interface EngineMainContext {
@@ -148,6 +149,14 @@ export function registerEngineMain(ctx: EngineMainContext): void {
       hwaccels: det?.hwaccels ?? [],
     };
   });
+
+  const mocap = new MocapModels(path.join(app.getPath("userData"), "Mocap"));
+  handle("apex-engine:mocap-status", () => mocap.status());
+  handle("apex-engine:mocap-install", () => {
+    let last = 0;
+    return mocap.install((received, total) => { const now = Date.now(); if (now - last > 150 || received === total) { last = now; broadcast({ type: "mocap-download", received, total }); } });
+  });
+  handle("apex-engine:mocap-remove", () => mocap.remove());
 
   handle("apex-engine:subscribe", (e) => {
     const wc = e.sender;

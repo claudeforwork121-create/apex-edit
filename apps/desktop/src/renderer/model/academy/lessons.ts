@@ -395,6 +395,20 @@ export const LESSONS: Lesson[] = [
     outro: "Copied motion and moves are plain keyframes, so anything you change stays editable. Your moves work on any character, whatever its skeleton.",
     articles: ["3d-moves", "3d-posing"],
   },
+  {
+    id: "capture-moves", track: "threeD", title: "Capture your own moves", minutes: 6, practice: "none",
+    goal: "Film yourself, track the video, check the result and put it on your character as a new take.",
+    intro: "Needs a scene with a rigged humanoid and a short video of you: phone on a tripod, whole body in frame, about 3 to 4 m away, one action per take.",
+    steps: [
+      { text: "Import your video. Select your character, open **Animation** and click **Capture from video…**. The first time, click **Download engine** (about 40 MB, once).", optional: true, check: () => true },
+      { text: "Pick your video and click **Track**. The readout shows how many frames a second your computer tracks. You only track once; every setting after this is instant.", optional: true, check: () => true },
+      { text: "Scrub through: your video with the tracked points on the left, the solved body on the right. Red patches in the strip under the scrubber are where the tracker was unsure.", optional: true, check: () => true },
+      { text: "Trim the start and end, set **Smoothing**, keep **Lock feet** on for walks, and pick **In place** or **Moving**. If arms jitter in one part, trim to it and **Re-run** the arms with more smoothing.", optional: true, check: () => true },
+      { text: "Click **Apply as new take**. The character's earlier animation is kept: switch between takes under **Take** in the Animation section.", optional: true, check: (c) => c.s.project.scenes.some((sc) => sc.objects.some((o) => o.kind === "model" && (o.takes?.length ?? 0) > 0)) },
+    ],
+    outro: "Captured motion is ordinary keys, so you can fix any frame by hand, save it to My moves or copy it onto another character.",
+    articles: ["3d-capture", "3d-moves"],
+  },
 
   /* ===== CAD ===== */
   {

@@ -407,6 +407,14 @@ interface SceneObjectBase {
   locked: boolean;
 }
 
+/** One stored version of a character's animation (see `ModelObject.takes`). */
+export interface ModelTake {
+  id: Id;
+  name: string;
+  poses: Record<string, Transform3D>;
+  animation?: ModelObject["animation"];
+}
+
 export interface ModelObject extends SceneObjectBase {
   kind: "model";
   mediaId: Id; // MediaAsset with kind "model3d"
@@ -442,6 +450,13 @@ export interface ModelObject extends SceneObjectBase {
    * name. Applied on top of the embedded animation.
    */
   poses: Record<string, Transform3D>;
+  /**
+   * Other versions of this character's animation (motion capture takes, earlier keys). The live
+   * version is `poses` (+ `animation`), named `takeName`; switching swaps one in from here.
+   */
+  takes?: ModelTake[];
+  /** Name of the version in `poses` when the character has takes. */
+  takeName?: string;
   /** Blend-shape weights by morph-target name (0..1), e.g. jawOpen, mouthSmileLeft, viseme_aa. */
   morphs?: Record<string, Animatable<number>>;
   /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */
