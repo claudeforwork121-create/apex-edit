@@ -197,6 +197,11 @@ export interface InvokeMap {
   "apex-engine:export-cancel": { args: [sessionId: string]; result: void };
   /** Back-pressure: resolves once main has written everything queued so far. */
   "apex-engine:export-drain": { args: [sessionId: string]; result: number };
+  /** Motion capture engine (tracker runtime and model): whether it's downloaded. */
+  "apex-engine:mocap-status": { args: []; result: MocapEngineStatus };
+  /** Download it (progress arrives as "mocap-download" events). */
+  "apex-engine:mocap-install": { args: []; result: MocapEngineStatus };
+  "apex-engine:mocap-remove": { args: []; result: MocapEngineStatus };
 }
 
 /** renderer → main fire-and-forget channels (ipcRenderer.send). */
@@ -231,6 +236,9 @@ export const INVOKE_CHANNELS: readonly InvokeChannel[] = [
   "apex-engine:export-finish",
   "apex-engine:export-cancel",
   "apex-engine:export-drain",
+  "apex-engine:mocap-status",
+  "apex-engine:mocap-install",
+  "apex-engine:mocap-remove",
 ];
 
 export const SEND_CHANNELS: readonly SendChannel[] = ["apex-engine:export-data"];
@@ -241,7 +249,22 @@ export const EVENT_CHANNEL = "apex-engine:event" as const;
 export type MainEvent =
   | { type: "job"; job: JobStatus }
   | { type: "log"; level: "info" | "warn" | "error"; message: string }
-  | { type: "export-progress"; sessionId: string; encodedFrames: number; outTimeSec: number; speed: number };
+  | { type: "export-progress"; sessionId: string; encodedFrames: number; outTimeSec: number; speed: number }
+  | { type: "mocap-download"; received: number; total: number };
+
+/** Version of the pose tracker runtime the engine pins (MediaPipe Tasks Vision). */
+export const MOCAP_RUNTIME_VERSION = "1.3.0";
+export interface MocapEngineStatus {
+  installed: boolean;
+  downloading: boolean;
+  version: string;
+  /** Folder holding the runtime and model (in the app's data folder). */
+  dir: string;
+  /** Total download size in bytes. */
+  downloadBytes: number;
+  model: "heavy";
+  files?: string[];
+}
 
 /** What the preload puts on window.apexEngine. */
 export interface EngineBridge {

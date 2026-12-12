@@ -7,7 +7,8 @@ import { useLayout, SECTIONS, BUILTIN_LAYOUTS } from "./state/layout";
 import { openSection, applyLayoutNamed } from "./ui/sections";
 import { produce } from "immer";
 import type { Project, Flicks, MediaAsset, Clip, Color } from "@apex/contract";
-import { PROJECT_FORMAT_VERSION, secondsToFlicks, snapToFrame } from "@apex/contract";
+import { PROJECT_FORMAT_VERSION, secondsToFlicks, snapToFrame, mannequinParams, type MannequinParams } from "@apex/contract";
+import { mannequinFileName } from "./model/mannequin";
 import { useEditor, activeSequence, frameFlicks, getState } from "./state/store";
 import { engine } from "./engine";
 import {
@@ -464,6 +465,36 @@ function addSceneObject(kind: "camera" | "light" | "empty") {
   ed().set({ selectedObjects: [obj.id] });
 }
 
+/** Writes (once) and imports the built-in mannequin .glb for these proportions. */
+export async function mannequinAsset(p: MannequinParams = {}): Promise<MediaAsset> {
+  const dir = await window.apex.assetLibraryDir?.(); if (!dir) throw new Error("No asset library folder");
+  const file = await window.apex.pathResolve(dir, "Built-in props", mannequinFileName(p));
+  if (!(await window.apex.fileExists(file))) {
+    const [{ buildMannequinModel }, { exportGlb }] = await Promise.all([import("./model/mannequin"), import("./model/starter-maps/install")]);
+    await window.apex.writeBinaryFile(file, await exportGlb(buildMannequinModel(p)));
+  }
+  const have = ed().project.media.find((m) => m.path === file && m.kind === "model3d");
+  if (have) return have;
+  const asset = await engine.importFile(file);
+  const q = mannequinParams(p);
+  asset.name = `Mannequin ${q.height.toFixed(2)} m`;
+  ed().apply("Import mannequin", (d) => { if (!d.media.some((m) => m.id === asset.id)) d.media.push(asset); });
+  return asset;
+}
+
+/** 3D → Add Mannequin: an original posable figure (1.8 m, average build) in the open scene. */
+export async function addMannequin(p: MannequinParams = {}) {
+  if (!ed().editingSceneId) openSceneEditor();
+  if (!ed().editingSceneId) return;
+  try {
+    const asset = await mannequinAsset(p);
+    const n = (ed().project.scenes.find((x) => x.id === ed().editingSceneId)?.objects ?? []).filter((o) => o.kind === "model" && ed().project.media.find((m) => m.id === o.mediaId)?.path?.includes("mannequin-h")).length + 1;
+    addModelToScene(asset);
+    const id = ed().selectedObjects[0];
+    if (id) ed().apply("Name mannequin", (d) => { const o = d.scenes.find((x) => x.id === ed().editingSceneId)?.objects.find((x) => x.id === id); if (o) o.name = n > 1 ? `Mannequin ${n}` : "Mannequin"; });
+  } catch (err) { ed().toast("error", "Couldn't add the mannequin", String((err as Error).message ?? err)); }
+}
+
 export function addModelToScene(asset: MediaAsset) {
   const sceneId = ed().editingSceneId;
   if (!sceneId) return;
@@ -581,6 +612,7 @@ export const COMMANDS: Record<string, { label: string; run: Handler }> = {
   "scene.addCamera": { label: "Add Camera", run: () => addSceneObject("camera") },
   "scene.addLight": { label: "Add Light", run: () => addSceneObject("light") },
   "scene.addEmpty": { label: "Add Empty", run: () => addSceneObject("empty") },
+  "scene.addMannequin": { label: "Add Mannequin", run: () => void addMannequin() },
   "scene.toggleAutoKey": { label: "Toggle Auto-Key", run: () => { ed().set({ autoKey: !ed().autoKey }); ed().toast("info", `Auto-key ${ed().autoKey ? "on" : "off"}`); } },
 
   "view.zoomIn": { label: "Zoom In", run: () => ed().set({ pxPerSecond: Math.min(ed().pxPerSecond * 1.5, 20000) }) },

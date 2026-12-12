@@ -4,11 +4,15 @@ import { secondsToFlicks, flicksToSeconds, constant, evaluate, isAngleDof, MATE_
 const MATE_DOF_NAMES: Record<string, string> = { rz: "angle", tz: "offset", tx: "X", ty: "Y", ry: "tilt", rx: "roll", turn: "turn" };
 import { useEditor, editingScene } from "../../state/store";
 import { colorToHex, hexToColor } from "../../ui/common";
-import { SkeletonSection, FaceSection, BodyLanguageSection, ActionsSection } from "./CharacterSections";
+import { SkeletonSection, FaceSection, BodyLanguageSection } from "./CharacterSections";
+import { MovesSection } from "./MovesSection";
 import { PhysicsSection, ScenePhysicsSection } from "./PhysicsSections";
 import { ScreenSection } from "./ScreenSection";
 import { Section, NumberProp, VecProp, ColorProp, BoolProp, Row, type PropContext, type Locator } from "./props";
 import { LensRow } from "./LensRow";
+import { MannequinRows } from "./MannequinRows";
+import { CopyMotionRows } from "./CopyMotionRows";
+import { CaptureRows } from "./CaptureRows";
 
 const sceneIn = (p: Project, id: string | null): Scene3D | undefined => p.scenes.find((s) => s.id === id);
 const objIn = (p: Project, sceneId: string | null, objId: string): SceneObject | undefined => sceneIn(p, sceneId)?.objects.find((o) => o.id === objId);
@@ -244,6 +248,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
         <>
           <Section title="Model">
             <Row label="File"><span className="muted" title={asset?.path} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{asset?.name ?? "missing"}</span></Row>
+            <MannequinRows obj={obj} asset={asset} />
             {asset?.model && <Row label="Geometry"><span className="muted">{asset.model.triangleCount.toLocaleString()} tris · {asset.model.meshCount} meshes</span></Row>}
             <Row label="Shadows">
               <label className="check"><input type="checkbox" checked={obj.castShadow} onChange={(e) => apply("Cast shadow", (o) => { if (o.kind === "model") o.castShadow = e.target.checked; })} />Cast</label>
@@ -271,9 +276,9 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
             </Section>
           )}
 
-          {(asset?.model?.animations.length ?? 0) > 0 && (
-            <Section title="Animation">
-              <Row label="Clip">
+          {((asset?.model?.animations.length ?? 0) > 0 || (asset?.model?.bones?.length ?? 0) > 0) && (
+            <Section title="Animation" defaultOpen={(asset?.model?.animations.length ?? 0) > 0} remember={`animation:${obj.id}`}>
+              {(asset?.model?.animations.length ?? 0) > 0 && <Row label="Clip">
                 <select className="input" style={{ flex: 1 }} value={obj.animation?.clipName ?? ""} onChange={(e) => apply("Animation clip", (o) => {
                   if (o.kind !== "model") return;
                   if (!e.target.value) { delete o.animation; return; }
@@ -282,7 +287,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                   <option value="">(none — bind pose)</option>
                   {asset!.model!.animations.map((a) => <option key={a.name} value={a.name}>{a.name} ({flicksToSeconds(a.duration).toFixed(1)} s)</option>)}
                 </select>
-              </Row>
+              </Row>}
               {obj.animation && <>
                 <NumberProp label="Speed" a={obj.animation.speed} locate={loc((o) => o.kind === "model" ? o.animation?.speed : undefined) as Locator<number>} ctx={ctx} step={0.01} decimals={2} scale={100} unit="%" />
                 <NumberProp label="Weight" a={obj.animation.weight} locate={loc((o) => o.kind === "model" ? o.animation?.weight : undefined) as Locator<number>} ctx={ctx} step={0.01} min={0} max={1} decimals={2} slider={[0, 1]} />
@@ -291,6 +296,8 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
                   <label className="check"><input type="checkbox" checked={obj.animation.loop} onChange={(e) => apply("Loop", (o) => { if (o.kind === "model" && o.animation) o.animation.loop = e.target.checked; })} />Loop</label>
                 </Row>
               </>}
+              <CopyMotionRows obj={obj} scene={scene} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+              <CaptureRows obj={obj} asset={asset} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
             </Section>
           )}
 
@@ -320,7 +327,7 @@ export function SceneObjectInspector({ objectId }: { objectId: string | null }) 
           <SkeletonSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <FaceSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <BodyLanguageSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
-          <ActionsSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
+          <MovesSection obj={obj} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <ScreenSection obj={obj} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
           <PhysicsSection obj={obj} scene={scene} asset={asset} ctx={ctx} apply={(label, fn) => apply(label, (o) => { if (o.kind === "model") fn(o); })} />
         </>

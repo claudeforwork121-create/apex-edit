@@ -103,6 +103,7 @@ export function buildMenu(send: (command: string) => void, isDev: boolean): Menu
         item("Add Camera", "scene.addCamera"),
         item("Add Light", "scene.addLight"),
         item("Add Empty", "scene.addEmpty"),
+        item("Add Mannequin", "scene.addMannequin"),
         sep,
         item("Toggle Auto-Key", "scene.toggleAutoKey", "Shift+K"),
       ],

@@ -7,3 +7,7 @@ export * from "./cad";
 export * from "./assembly";
 export * from "./soft";
 export * from "./humanoid";
+export * from "./joint-limits";
+export * from "./retarget";
+export * from "./mannequin";
+export * from "./mocap";

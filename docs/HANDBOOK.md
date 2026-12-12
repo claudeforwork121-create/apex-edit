@@ -300,17 +300,31 @@ Needs a scene with a rigged character and any other model (a prop, a slice of pi
 
 Everything here bakes with the rest of the physics, so renders and exports show exactly what you saw. Memory (soft bodies) decides whether dents stay: 0 springs back like flesh, 1 keeps them like clay.
 
-### Ready-made actions · 4 min
+### Copy motion and build your moves · 5 min
 
-*Make a character walk, stop, wave and sit down in under a minute, then fine-tune it.*
+*Copy a walk onto your character, save it as a move, then reuse it bigger, faster and in place.*
 
-Needs a scene with a rigged humanoid (Mixamo, VRM or similar).
+Needs a scene with a rigged humanoid (Mixamo, VRM or similar) and the mannequin or a motion capture file to copy from.
 
-1. Select the character and open **Actions**. Click **Walk** with **Repeat** at 3: it walks forward on its own. *(optional)*
-2. Move the playhead to the end of the walk and click **Wave**, then **Sit on a chair**. *(optional)*
-3. Try **Size** on smaller or bigger, and **In place** for moves that shouldn't travel. Press **[** and **]** to hop between keys and tweak a pose. *(optional)*
+1. Select your character, open **Animation** and click **Copy from…**. Pick the mannequin or your motion capture file and a clip, then click **Bake**. *(optional)*
+2. Open **My moves**, click **Save as move…**, give it a name and click **Save move**. *(optional)*
+3. Move the playhead on, set **Repeat** to 3 and **Size** to bigger, then click your move. Try **In place** for moves that shouldn't travel, and **[** and **]** to hop between keys and tweak a pose. *(optional)*
 
-Actions are plain keyframes, so anything you change stays editable. Stack them back to back to build a scene.
+Copied motion and moves are plain keyframes, so anything you change stays editable. Your moves work on any character, whatever its skeleton.
+
+### Capture your own moves · 6 min
+
+*Film yourself, track the video, check the result and put it on your character as a new take.*
+
+Needs a scene with a rigged humanoid and a short video of you: phone on a tripod, whole body in frame, about 3 to 4 m away, one action per take.
+
+1. Import your video. Select your character, open **Animation** and click **Capture from video…**. The first time, click **Download engine** (about 40 MB, once). *(optional)*
+2. Pick your video and click **Track**. The readout shows how many frames a second your computer tracks. You only track once; every setting after this is instant. *(optional)*
+3. Scrub through: your video with the tracked points on the left, the solved body on the right. Red patches in the strip under the scrubber are where the tracker was unsure. *(optional)*
+4. Trim the start and end, set **Smoothing**, keep **Lock feet** on for walks, and pick **In place** or **Moving**. If arms jitter in one part, trim to it and **Re-run** the arms with more smoothing. *(optional)*
+5. Click **Apply as new take**. The character's earlier animation is kept: switch between takes under **Take** in the Animation section. *(optional)*
+
+Captured motion is ordinary keys, so you can fix any frame by hand, save it to My moves or copy it onto another character.
 
 ## CAD parts and assemblies (Advanced)
 

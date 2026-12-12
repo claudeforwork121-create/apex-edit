@@ -4,12 +4,13 @@
  * audio engine, exporter and 3D scene renderer.
  */
 import { createCadService } from "../cad/client";
+import { createMocapService } from "./mocap-tracker";
 import {
   type Engine, type EngineCapabilities, type EngineEvents, type EncoderInfo, type EffectDescriptor, type ExportHandle,
   type ExportJob, type ExportPreset, type ExportProgress, type Flicks, type Id, type MediaAsset, type PlaybackState,
-  type MediaClip, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
+  type MediaClip, type ModelMotion, type Project, type SceneViewport, type SourcePlayer, type TransitionDescriptor,
 } from "@apex/contract";
-import { FLICKS_PER_SECOND, flicksToSeconds } from "@apex/contract";
+import { FLICKS_PER_SECOND, flicksToSeconds, secondsToFlicks } from "@apex/contract";
 import type { AudioDriver } from "../audio/driver";
 import { getBridge, mediaUrl } from "../bridge/client";
 import type { EngineBridge, MainEvent } from "../bridge/channels";
@@ -47,6 +48,7 @@ export interface SceneModule {
   renderThumbnail(sceneId: Id, t: Flicks, width: number, height: number): Promise<ImageBitmap>;
   modelPoster(asset: MediaAsset, width: number, height: number, opts?: { framing?: "object" | "map" }): Promise<ImageBitmap>;
   inspectModel(path: string): Promise<MediaAsset["model"]>;
+  modelMotion(asset: MediaAsset, opts?: { clipName?: string; fps?: number }): Promise<ModelMotion | null>;
   setProject(project: Project): void;
   /** Called when a model finishes loading (re-render frames that show it). */
   setOnChange(cb: () => void): void;
@@ -83,6 +85,7 @@ export class RealEngine implements Engine {
   private readonly text = new TextRasterizer();
   /** CAD Part Studio kernel (worker starts on first use). */
   readonly cad = createCadService();
+  readonly mocap = createMocapService(this.bridge, (id, s, maxHeight) => this.getSourceFrame(id, secondsToFlicks(s), { maxHeight }));
   private comp: Compositor | null = null;
   private player: ProgramPlayer | null = null;
   private offline: OfflineRenderer | null = null;
@@ -310,6 +313,12 @@ export class RealEngine implements Engine {
     if (!asset) throw new Error("Unknown media");
     if (!this.scenes) throw new Error("3D isn't available");
     return this.scenes.modelPoster(asset, width, height, opts);
+  }
+
+  async modelMotion(mediaId: Id, opts?: { clipName?: string; fps?: number }): Promise<ModelMotion | null> {
+    const asset = this.project?.media.find((m) => m.id === mediaId) ?? this.media.asset(mediaId);
+    if (!asset || !this.scenes) return null;
+    return this.scenes.modelMotion(asset, opts);
   }
 
   private async modelPoster(asset: MediaAsset, w: number, h: number): Promise<ImageBitmap> {

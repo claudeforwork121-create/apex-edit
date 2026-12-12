@@ -181,6 +181,11 @@ async function parseModelWith(format: Model3DFormat, data: ArrayBuffer, url: Res
       const root = vrm?.scene ?? gltf.scene;
       return { root, animations: gltf.animations, parts: partsOf(root), ...(vrm ? { vrm } : {}) };
     }
+    case "bvh": {
+      const { parseBvh } = await import("./bvh");
+      const m = await parseBvh(text(data));
+      return { root: m.root, animations: m.animations, parts: partsOf(m.root) };
+    }
     case "fbx": {
       const { FBXLoader } = await import("three/examples/jsm/loaders/FBXLoader.js");
       const root = new FBXLoader(manager).parse(data, "");

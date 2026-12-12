@@ -3,7 +3,7 @@
 export interface ImportExts { video: string[]; audio: string[]; image: string[]; model3d: string[] }
 
 /** Most complete format first when a zip carries the same model more than once. */
-const MODEL_PRIORITY = ["glb", "gltf", "fbx", "dae", "vrm", "usdz", "usdc", "usd", "usda", "obj", "3mf", "ply", "stl", "3ds", "step", "stp", "iges", "igs", "amf", "vox"];
+const MODEL_PRIORITY = ["glb", "gltf", "fbx", "dae", "vrm", "usdz", "usdc", "usd", "usda", "obj", "3mf", "ply", "stl", "3ds", "step", "stp", "iges", "igs", "amf", "vox", "bvh"];
 
 const ext = (p: string) => (/\.([^./\\]+)$/.exec(p)?.[1] ?? "").toLowerCase();
 const stem = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.[^.]+$/, "").toLowerCase();

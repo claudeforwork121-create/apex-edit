@@ -111,7 +111,9 @@ export interface Model3DInfo {
 
 export type Model3DFormat =
   | "stl" | "obj" | "fbx" | "gltf" | "glb" | "ply" | "3mf" | "dae"
-  | "usdz" | "3ds" | "step" | "iges" | "vrm" | "vox" | "amf";
+  | "usdz" | "3ds" | "step" | "iges" | "vrm" | "vox" | "amf"
+  /** Motion capture (skeleton + one clip, no mesh): CMU and other BVH libraries. */
+  | "bvh";
 
 export interface MediaAsset {
   id: Id;
@@ -137,6 +139,11 @@ export interface MediaAsset {
    * across clips. `colors` overrides the default caption colour per speaker.
    */
   speakers?: { names: string[]; colors?: (Color | null)[]; segments: { start: Flicks; end: Flicks; speaker: number }[] };
+  /**
+   * Bone pairing used when motion is copied onto or from this model, by role (`RetargetRole`):
+   * a bone name, or null for "no bone". Roles left out use the automatic pairing.
+   */
+  rigMap?: Partial<Record<import("./retarget").RetargetRole, string | null>>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -400,6 +407,14 @@ interface SceneObjectBase {
   locked: boolean;
 }
 
+/** One stored version of a character's animation (see `ModelObject.takes`). */
+export interface ModelTake {
+  id: Id;
+  name: string;
+  poses: Record<string, Transform3D>;
+  animation?: ModelObject["animation"];
+}
+
 export interface ModelObject extends SceneObjectBase {
   kind: "model";
   mediaId: Id; // MediaAsset with kind "model3d"
@@ -435,6 +450,13 @@ export interface ModelObject extends SceneObjectBase {
    * name. Applied on top of the embedded animation.
    */
   poses: Record<string, Transform3D>;
+  /**
+   * Other versions of this character's animation (motion capture takes, earlier keys). The live
+   * version is `poses` (+ `animation`), named `takeName`; switching swaps one in from here.
+   */
+  takes?: ModelTake[];
+  /** Name of the version in `poses` when the character has takes. */
+  takeName?: string;
   /** Blend-shape weights by morph-target name (0..1), e.g. jawOpen, mouthSmileLeft, viseme_aa. */
   morphs?: Record<string, Animatable<number>>;
   /** CAD assemblies: exploded-view factor 0..1 (0 = assembled). */

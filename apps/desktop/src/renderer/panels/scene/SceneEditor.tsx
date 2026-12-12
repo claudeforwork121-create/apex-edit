@@ -74,6 +74,7 @@ function Outliner({ scene, tabs }: { scene: Scene3D; tabs: ReactNode }) {
         <button className="icon-btn small" title="Add camera" onClick={() => run("scene.addCamera")}><Icon name="camera" /></button>
         <button className="icon-btn small" title="Add light" onClick={() => run("scene.addLight")}><Icon name="light" /></button>
         <button className="icon-btn small" title="Add empty (group)" onClick={() => run("scene.addEmpty")}><Icon name="empty" /></button>
+        <button className="icon-btn small" title="Add mannequin (a posable figure)" data-testid="add-mannequin" onClick={() => run("scene.addMannequin")}><Icon name="person" /></button>
         <button className="icon-btn small" title="Import 3D model into scene" onClick={() => void importModelsIntoScene()}><Icon name="import" /></button>
       </div>
       <div className="panel-body" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (dragId) reparent(dragId, undefined); setDragId(null); }}

@@ -32,6 +32,9 @@ describe("Ask Apex search", () => {
   it("answers how-to questions in people's own words", () => {
     const cases: [string, string][] = [
       ["how do i add subtitles", "captions"],
+      ["copy the walk from one character to another", "3d-moves"],
+      ["use motion capture on my character", "3d-moves"],
+      ["save an animation to reuse later", "3d-moves"],
       ["auto transcribe my video", "captions"],
       ["cut the clip in half", "split"],
       ["slowmo", "speed"],
