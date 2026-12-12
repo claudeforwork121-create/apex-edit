@@ -264,6 +264,8 @@ export interface MocapEngineStatus {
   downloadBytes: number;
   model: "heavy";
   files?: string[];
+  /** Apex Edit's depth model, shipped inside the app (resources/engine/mocap/depth.bin). */
+  depthPath?: string;
 }
 
 /** What the preload puts on window.apexEngine. */

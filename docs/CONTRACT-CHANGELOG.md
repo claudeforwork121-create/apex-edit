@@ -181,3 +181,7 @@ Added optional `MediaClip.speedRamp` (keyframed speed, time remapping) and contr
 - `ModelObject.takes?: ModelTake[]` and `takeName?` (additive): other versions of a character's animation; switching swaps `poses`/`animation`.
 - Desktop: Inspector → Animation → Capture from video… (`CaptureWindow`, `CaptureRows`, `model/mocap-capture.ts`): engine download, Track with frames-a-second readout, video + tracked points and solved body with one scrubber, confidence strip, Trim, Person, Smoothing, Lock feet + sensitivity, Moving/In place, Height match, Facing, Keys (every frame / reduced 0.5°), Re-run part (arms or legs), Apply / Apply as new take (default). `bakeFrames` takes `tolerance`. About lists the MediaPipe licence.
 - `tools/mocap-proof`: CMU clips on the mannequin, rendered with skin and clothes at 1280×720, tracked with the pinned model (Python, CPU), solved and retargeted to the test rigs.
+
+## Dec 12 — motion capture depth model (engine account)
+- New `mocap-depth.ts`: `parseDepthModel`, `runDepthModel`, `liftWithModel`. `MocapOptions.depthModel?: DepthModel | DepthModel[]` replaces the tracker's 3D guess with Apex Edit's own depth model (then skips the picture snap unless `lift: true`). Results are cached per track, person and range.
+- `MocapService.depthModel?()` loads it; `MocapEngineStatus.depthPath?` points at `resources/engine/mocap/depth.bin` (shipped in the installer, 4.4 MB; `.gitignore` now keeps `packages/engine/resources/mocap/`).

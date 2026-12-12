@@ -6,5 +6,6 @@ release/
 .DS_Store
 .vite/
 coverage/
-packages/engine/resources/
+packages/engine/resources/*
+!packages/engine/resources/mocap/
 packages/engine/tools/headless/www/

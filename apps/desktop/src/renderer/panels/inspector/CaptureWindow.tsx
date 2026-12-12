@@ -5,7 +5,7 @@
  * that only re-solves. Apply bakes the result onto the character, as a new take by default.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { MediaAsset, MocapEngineState, MocapPart, ModelObject, PoseTrack } from "@apex/contract";
+import type { DepthModel, MediaAsset, MocapEngineState, MocapPart, ModelObject, PoseTrack } from "@apex/contract";
 import { flicksToSeconds, POSE_CONNECTIONS, secondsToFlicks } from "@apex/contract";
 import { useEditor } from "../../state/store";
 import { engine } from "../../engine";
@@ -52,11 +52,14 @@ export function CaptureWindow({ obj, asset, apply, onClose }: { obj: ModelObject
   const n = track?.frames.length ?? 0;
   const [a, b] = s.range ?? [0, Math.max(0, n - 1)];
 
+  // Apex Edit's depth model (shipped with the app) sharpens how far toward or away from the camera each limb points.
+  const [depth, setDepth] = useState<DepthModel | null>(null);
+  useEffect(() => { void mocap?.depthModel?.().then(setDepth).catch(() => setDepth(null)); }, [mocap]);
   const res = useMemo(() => {
     if (!track) return null;
-    try { return solveCapture(track, s); }
+    try { return solveCapture(track, depth ? { ...s, depthModel: depth } : s); }
     catch (e) { return { error: `Couldn't solve this take (${e instanceof Error ? e.message : String(e)}). Try a shorter trim, or Track again.` }; }
-  }, [track, s]);
+  }, [track, s, depth]);
   const solved = res && !("error" in res) ? res : null;
   const rigNote = T.failed ? `Couldn't read ${asset.name}'s skeleton, so the capture can't go on it. Try Add mannequin, or a character with a humanoid skeleton.` : null;
   const canApply = !!solved && !!T.motion;

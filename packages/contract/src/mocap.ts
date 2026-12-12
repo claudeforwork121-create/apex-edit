@@ -23,6 +23,7 @@
 import type { Vec3 } from "./project";
 import { quatConj, quatFromAxisAngle, quatFromBasis, quatMul, quatNormalize, rotateVec, type Quat } from "./assembly";
 import { buildMannequin } from "./mannequin";
+import { liftWithModel, type DepthModel } from "./mocap-depth";
 import { quatSlerp, retargetClip, type RetargetClip, type RigBone, type SourceFrame } from "./retarget";
 
 // ---------------------------------------------------------------- landmarks
@@ -263,6 +264,8 @@ const HEAD_POINTS = {
 
 // ---------------------------------------------------------------- options and result
 export interface MocapOptions {
+  /** Apex Edit's depth model (parseDepthModel of resources/mocap/depth.bin): replaces the tracker's 3D guess. */
+  depthModel?: DepthModel | DepthModel[];
   /** 0 snappy … 1 smooth (default 0.5). */
   smoothing?: number;
   /** Pin planted feet (default true). */
@@ -646,6 +649,8 @@ interface RawSolve { frames: SourceFrame[]; ground: number; hipsY: number[]; pla
  * Turn a clip's tracking into body motion on the mannequin. `track` is the tracker's output for
  * the clip; the result's frames are at the clip's own frame rate.
  */
+const DEPTH_CACHE = new WeakMap<PoseTrack, { model: DepthModel | DepthModel[]; byKey: Map<string, (PoseLandmarks | null)[]> }>();
+
 export function solveMocap(track: PoseTrack, opts: MocapOptions = {}): MocapResult | MocapError {
   const fps = track.fps > 0 ? track.fps : 30;
   const nAll = track.frames.length;
@@ -655,7 +660,16 @@ export function solveMocap(track: PoseTrack, opts: MocapOptions = {}): MocapResu
   const aspect = track.width > 0 && track.height > 0 ? track.width / track.height : 16 / 9;
   const followed = followPerson(track, opts.person).slice(a, b + 1);
   const unswapped = opts.fixSwaps === false ? followed : fixSwaps(followed);
-  const people = opts.lift === false ? unswapped : liftToPicture(unswapped, aspect, opts.fov ?? 70);
+  // The depth model is the slow step (about a second a minute of video): kept per track and choice of person and range.
+  let modelled = unswapped;
+  if (opts.depthModel) {
+    const key = JSON.stringify([a, b, opts.person ?? null, opts.fixSwaps ?? true, opts.fov ?? 70]);
+    let per = DEPTH_CACHE.get(track); if (!per || per.model !== opts.depthModel) { per = { model: opts.depthModel, byKey: new Map() }; DEPTH_CACHE.set(track, per); }
+    modelled = per.byKey.get(key) ?? liftWithModel(unswapped, aspect, opts.fov ?? 70, opts.depthModel);
+    per.byKey.set(key, modelled);
+  }
+  // The depth model already agrees with the picture; snapping its points onto the picture again only adds the picture's noise.
+  const people = opts.lift === false || (opts.depthModel && opts.lift !== true) ? modelled : liftToPicture(modelled, aspect, opts.fov ?? 70);
   const foundCount = people.filter(Boolean).length;
   if (foundCount < Math.max(3, 0.2 * people.length)) return { error: "No one was found in enough of the clip. Make sure your whole body is in the picture." };
   const warnings: string[] = [];
@@ -975,4 +989,6 @@ export interface MocapService {
    * never tracks again. `onProgress` reports the share done and frames a second on this computer.
    */
   track(mediaId: string, opts: { start: number; end: number; fps: number; signal?: AbortSignal; onProgress?: (fraction: number, fps: number) => void }): Promise<PoseTrack>;
+  /** Apex Edit's depth model, shipped with the app (null when it can't be read). */
+  depthModel?(): Promise<DepthModel | null>;
 }

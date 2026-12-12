@@ -151,7 +151,8 @@ export function registerEngineMain(ctx: EngineMainContext): void {
   });
 
   const mocap = new MocapModels(path.join(app.getPath("userData"), "Mocap"));
-  handle("apex-engine:mocap-status", () => mocap.status());
+  const depthPath = path.join(ctx.engineResourcesDir, "mocap", "depth.bin");
+  handle("apex-engine:mocap-status", async () => ({ ...(await mocap.status()), ...(fs.existsSync(depthPath) ? { depthPath } : {}) }));
   handle("apex-engine:mocap-install", () => {
     let last = 0;
     return mocap.install((received, total) => { const now = Date.now(); if (now - last > 150 || received === total) { last = now; broadcast({ type: "mocap-download", received, total }); } });

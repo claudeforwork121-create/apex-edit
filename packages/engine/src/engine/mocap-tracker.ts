@@ -5,7 +5,8 @@
  * Frames come from the engine's exact source decoder at about 720p; tracks are cached per asset
  * and range (memory, then IndexedDB) so changing a setting only re-solves.
  */
-import type { MocapEngineState, MocapService, PoseLandmarks, PoseTrack } from "@apex/contract";
+import type { DepthModel, MocapEngineState, MocapService, PoseLandmarks, PoseTrack } from "@apex/contract";
+import { parseDepthModel } from "@apex/contract";
 import type { EngineBridge, MocapEngineStatus } from "../bridge/channels";
 import { mediaUrl } from "../bridge/client";
 
@@ -54,7 +55,17 @@ export function createMocapService(bridge: EngineBridge | null, sourceFrame: (me
     catch { return { lm: (await make("CPU")) as unknown as PoseLandmarkerLike, device: "CPU" }; }
   }
 
+  let depth: Promise<DepthModel | null> | null = null;
   return {
+    depthModel() {
+      depth ??= (async () => {
+        const st = await need().invoke("apex-engine:mocap-status");
+        if (!st.depthPath) return null;
+        const res = await fetch(mediaUrl(st.depthPath)); if (!res.ok) return null;
+        return parseDepthModel(new Uint8Array(await res.arrayBuffer()));
+      })().catch(() => { depth = null; return null; });
+      return depth;
+    },
     async status() { return toState(await need().invoke("apex-engine:mocap-status")); },
     async install(onProgress) {
       const off = onProgress ? need().onEvent((e) => { if (e.type === "mocap-download") onProgress(e.received, e.total); }) : () => undefined;
@@ -62,6 +73,7 @@ export function createMocapService(bridge: EngineBridge | null, sourceFrame: (me
     },
     async remove() {
       if (landmarker) { try { (await landmarker).lm.close(); } catch { /* already gone */ } landmarker = null; }
+      depth = null;
       await need().invoke("apex-engine:mocap-remove");
     },
     async track(mediaId, { start, end, fps, signal, onProgress }) {

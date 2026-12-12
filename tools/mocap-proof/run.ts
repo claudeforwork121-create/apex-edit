@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
 import * as readline from "node:readline";
-import { checkRetarget, mapRig, MOCAP_CHECK_BONES, mocapAngleError, mocapJointAngleError, mocapJoints, POSE_CONNECTIONS, projectLandmarks, mannequinLandmarks, retargetClip, solveMocap, type MocapOptions, type PoseTrack, type Vec3 } from "@apex/contract";
+import { parseDepthModel, checkRetarget, mapRig, MOCAP_CHECK_BONES, mocapAngleError, mocapJointAngleError, mocapJoints, POSE_CONNECTIONS, projectLandmarks, mannequinLandmarks, retargetClip, solveMocap, type MocapOptions, type PoseTrack, type Vec3 } from "@apex/contract";
 import { Canvas, loadRig } from "../retarget-proof/run";
 import { dressMannequin, Renderer } from "./render";
 import { truthFromBvh, type Truth } from "./truth";
@@ -33,6 +33,8 @@ async function track(T: Truth, model: string, python: string, script: string, ke
   return { version: 1, fps: 30, width: R.w, height: R.h, start: 0, model: path.basename(model).includes("heavy") ? "heavy" : "full", frames, speed: { fps: frames.length / (ms / 1000), device: "CPU (Python, this machine)", trackMs: ms / frames.length } };
 }
 
+let depthModel: ReturnType<typeof parseDepthModel> | undefined;
+
 async function main() {
   const clipDir = get("--clips")[0]!, out = get("--out")[0] ?? "mocap-proof-out", model = get("--model")[0]!, python = get("--python")[0] ?? "python3";
   const tracks = get("--tracks")[0]; const only = get("--only"); const max = Number(get("--max")[0] ?? 600);
@@ -45,14 +47,14 @@ async function main() {
   const all: number[] = []; const allDir: number[] = []; const byBone: Record<string, number[]> = {}; let fails = 0; let speed = { frames: 0, ms: 0 };
   const thumbs: { name: string; imgs: Uint8Array[]; T: Truth; solved: Map<string, Vec3>[]; track: PoseTrack; at: number[] }[] = [];
   for (const f of files) {
-    const T = truthFromBvh(path.join(clipDir, f), { maxFrames: max });
+    const T = truthFromBvh(path.join(clipDir, f), { maxFrames: max, ...(get("--width")[0] ? { width: Number(get("--width")[0]), height: Number(get("--height")[0]) } : {}) });
     const cache = tracks ? path.join(tracks, `${T.name}.json`) : "";
     const at = [0.15, 0.4, 0.65, 0.9].map((x) => Math.floor((T.frames.length - 1) * x)); const imgs: Uint8Array[] = [];
     let tr: PoseTrack;
     if (cache && fs.existsSync(cache)) { tr = JSON.parse(fs.readFileSync(cache, "utf8")); const R = new Renderer(T.camera); const m = dressMannequin(); for (const i of at) imgs.push(Uint8Array.from(R.render(m, T.frames[i]!))); }
     else { tr = await track(T, model, python, path.join(here, "track.py"), (i, px) => { if (at.includes(i)) imgs.push(Uint8Array.from(px)); }); if (cache) fs.writeFileSync(cache, JSON.stringify(tr)); }
     speed.frames += tr.frames.length; speed.ms += (tr.speed?.trackMs ?? 0) * tr.frames.length;
-    const opts: MocapOptions = { ...JSON.parse(get("--opts")[0] ?? "{}"), ...(smoothing ? { smoothing: Number(smoothing) } : {}), ...(get("--nolift").length ? { lift: false } : {}) };
+    const opts: MocapOptions = { ...(get("--depth")[0] ? { depthModel: depthModel ??= parseDepthModel(fs.readFileSync(get("--depth")[0]!)) } : {}), ...JSON.parse(get("--opts")[0] ?? "{}"), ...(smoothing ? { smoothing: Number(smoothing) } : {}), ...(get("--nolift").length ? { lift: false } : {}) };
     const res = solveMocap(tr, opts);
     if ("error" in res) { lines.push(`| ${T.name} | ${T.frames.length} | **FAIL** ${res.error} | | | | ${rigs.map(() => "").join(" | ")} |`); fails++; console.log(T.name, res.error); continue; }
     const solved = mocapJoints(res.bones, res.frames);
