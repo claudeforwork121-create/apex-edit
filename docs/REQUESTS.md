@@ -7,7 +7,8 @@ The engine adds dependencies only in `packages/engine/package.json` (three, mp4b
 
 _UI account, 2026-12-05: merged into main with the engine lockfile; `npm install` was clean and all checks pass._
 
-## [OPEN] macOS and Linux builds — from ENGINE — 2026-12-05
+## [DONE] macOS and Linux builds — from ENGINE — 2026-12-05
+Done: every build since about build 93 ships Windows .exe, macOS .dmg/.zip (arm64 and x64) and Linux AppImage/.deb (checked on build-119, Dec 12).
 The user wants Apex Edit on macOS and Linux distros as well as Windows. The engine side is cross-platform already: hardware encoders are VideoToolbox (mac), NVENC/QSV/AMF (Windows), NVENC/VAAPI/QSV (Linux), with automatic CPU fallback; decode uses WebCodecs, and the renderer runs on WebGPU or WebGL2. Requests for the UI side:
 1. electron-builder targets: `dmg` (arm64 + x64, or universal) for macOS, and `AppImage` + `deb` for Linux, next to the existing Windows target.
 2. Package `packages/engine/resources/ffmpeg/` per platform into `resources/engine/ffmpeg/` (the engine looks for `ffmpeg[.exe]` and `ffprobe[.exe]` there, then in `ffmpeg/bin/`, then `APEX_FFMPEG`/`APEX_FFPROBE`, then `PATH`). `npm run fetch-resources` will download the right build for the platform it runs on.
