@@ -12,6 +12,8 @@ import { bakeFrames, poseKeySpan, prepareSource, roleOverrides, writeBaked } fro
 import { makeMove, moveFrames, searchMoves } from "../../model/moves";
 import { loadMove, removeMove, renameMove, saveMove, useMoves } from "../../model/moves-store";
 import { newId } from "../../model/factory";
+import type { MoveEntry } from "../../model/moves";
+import { ArmaExportRows, HandShapeRows } from "./ArmaRows";
 
 type Apply = (label: string, fn: (o: ModelObject) => void) => void;
 const POSES = "__poses__";
@@ -83,6 +85,8 @@ export function MovesSection({ obj, asset, ctx, apply }: { obj: ModelObject; ass
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [shapeFor, setShapeFor] = useState<MoveEntry | null>(null);
+  const [arma, setArma] = useState(false);
   const T = useMotion(asset, null);
   if (!asset?.model?.bones?.length) return null;
   const hits = searchMoves(list, q);
@@ -115,7 +119,12 @@ export function MovesSection({ obj, asset, ctx, apply }: { obj: ModelObject; ass
       <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Motion you've saved, ready for any character. Click a move to key it from the playhead as ordinary keyframes you can edit.</div>
       {saving
         ? <SaveMoveRows obj={obj} asset={asset} onDone={(msg) => { setSaving(false); if (msg) setNote(msg); }} />
-        : <button className="btn" data-testid="save-move-open" onClick={() => { setSaving(true); setNote(null); }} title="Save this character's clip or keyed poses as a move">Save as move…</button>}
+        : <div style={{ display: "flex", gap: 4 }}>
+            <button className="btn" data-testid="save-move-open" onClick={() => { setSaving(true); setNote(null); }} title="Save this character's clip or keyed poses as a move">Save as move…</button>
+            {list.length > 0 && <button className="btn" data-testid="arma-export-open" onClick={() => { setArma(!arma); setNote(null); }} title="Write moves as Arma 3 gestures in a mod folder the Arma 3 Launcher loads">Export for Arma 3…</button>}
+          </div>}
+      {arma && <ArmaExportRows list={list} onDone={(msg) => { setArma(false); if (msg) setNote(msg); }} />}
+      {shapeFor && <HandShapeRows key={shapeFor.id} entry={shapeFor} onDone={(msg) => { setShapeFor(null); if (msg) setNote(msg); }} />}
       <input className="input" data-testid="moves-search" placeholder="Search my moves" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ width: "100%", margin: "8px 0 6px" }} />
       {slider("Speed", speed, setSpeed, 0.25, 3, 0.05, (n) => `${n.toFixed(2)}×`, "Playback speed")}
       {slider("Size", size, setSize, 0.3, 1.8, 0.05, (n) => (n < 0.95 ? "smaller" : n > 1.05 ? "bigger" : "normal"), "Smaller (subtle) to bigger (exaggerated)")}
@@ -129,6 +138,7 @@ export function MovesSection({ obj, asset, ctx, apply }: { obj: ModelObject; ass
             {renaming?.id === e.id
               ? <input className="input" autoFocus style={{ flex: 1 }} value={renaming.name} onChange={(ev) => setRenaming({ id: e.id, name: ev.target.value })} onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter") { void renameMove(e.id, renaming.name); setRenaming(null); } if (ev.key === "Escape") setRenaming(null); }} onBlur={() => { void renameMove(e.id, renaming.name); setRenaming(null); }} />
               : <button className="btn" style={{ flex: 1, textAlign: "left" }} data-testid={`move-${e.id}`} disabled={busy !== null} title={`${(e.seconds * repeat / speed).toFixed(1)} s${e.from ? ` · from ${e.from}` : ""}`} onClick={() => void put(e.id, e.name)}>{busy === e.id ? "Keying…" : e.name}<span className="muted" style={{ float: "right", fontSize: 11 }}>{e.seconds.toFixed(1)} s</span></button>}
+            <button className="icon-btn small" title="Hand shape (fist, point, flat hand…)" data-testid={`move-hand-${e.id}`} onClick={() => setShapeFor(e)}>✋</button>
             <button className="icon-btn small" title="Rename" onClick={() => setRenaming({ id: e.id, name: e.name })}>✎</button>
             <button className="icon-btn small" title="Remove from my moves" onClick={() => { if (window.confirm(`Remove "${e.name}" from your moves?`)) void removeMove(e.id); }}>×</button>
           </div>

@@ -16,6 +16,7 @@ _Last updated 2026-12-08 (gear, rack, screw and linear relations in CAD assembli
 - **Quality:** strict TypeScript, 23 unit tests, and a headless smoke test (`npm run smoke`) that clicks through every workspace and fails on any console error. CI runs all of it.
 
 ## Added since
+- **Arma 3 export** (Dec 21): My moves → ✋ Hand shape (finger presets over a time range) and Export for Arma 3… (writes a loadable `@ApexMoves` mod: RTM animations + PBO, no other tools). See `docs/ARMA.md`; game checks still to do there.
 - **Sound library** (Sounds tab): scans `Documents/Apex Edit/Sound Library` (Sound Effects + Music) plus user-added folders, with categories from subfolders, search, SFX/Music/favorites, preview (loop, volume, ↑/↓/Space/Enter), and drag or double-click onto a free audio track.
 - **Branding:** the AAA-2 monogram is the app/installer/document icon and the in-app logo. Theme is soft black, with colour only on clip types and interactive UI.
 - **Installers for all three platforms**, built on every push to `main` (`.github/workflows/installers.yml`): Windows NSIS (desktop shortcut, `.apex` association), macOS dmg/zip (arm64 + x64, ad-hoc signed, so the first launch needs right-click → Open), Linux AppImage + deb. Each bundles a checksum-verified FFmpeg (`npm run fetch-resources -w @apex/engine`).
